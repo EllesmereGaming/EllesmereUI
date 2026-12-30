@@ -42,8 +42,9 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
 
     ---------------------------------------------------------------------------
     --  Top action buttons: Open Calculator + Clear Upgrade Cache
+    --  (not in the hidden pre-build)
     ---------------------------------------------------------------------------
-    do
+    if not EllesmereUI._prebuilding then
         local BTN_W = 312
         local BTN_H = 38
         local GAP = 40
@@ -82,7 +83,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
     end
 
     -- Reposition hint
-    do
+    if not EllesmereUI._prebuilding then
         local fontPath = (EllesmereUI.GetFontPath()) or "Fonts\\FRIZQT__.TTF"
         local infoFrame = CreateFrame("Frame", nil, parent)
         infoFrame:SetSize(parent:GetWidth(), 20)
@@ -154,16 +155,24 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
           getValue = function() return "__placeholder" end,
           setValue = function() end }
     )
+    local function SlotOn(k)
+        local sf = GetAddonDB().slotFilter
+        return sf == nil or sf[k] ~= false
+    end
+    local function CrestOn(k)
+        local cf = GetAddonDB().crestFilter
+        return cf == nil or cf[k] ~= false
+    end
+    -- Compare Profiles reads the boxes, hidden build included.
+    EllesmereUI.CompareCheckItems(filterRow._leftRegion, "Slot Groups", SLOT_GROUP_ITEMS, SlotOn)
+    EllesmereUI.CompareCheckItems(filterRow._rightRegion, "Crest Rows", CREST_TRACK_ITEMS, CrestOn)
     if not EllesmereUI._prebuilding then
         local leftRgn = filterRow._leftRegion
         if leftRgn._control then leftRgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             leftRgn, 210, leftRgn:GetFrameLevel() + 2,
             SLOT_GROUP_ITEMS,
-            function(k)
-                local sf = GetAddonDB().slotFilter
-                return sf == nil or sf[k] ~= false
-            end,
+            SlotOn,
             function(k, v)
                 local db = GetAddonDB()
                 db.slotFilter = db.slotFilter or {}
@@ -182,10 +191,7 @@ local function BuildUpgradeCalcPage(pageName, parent, yOffset)
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 210, rightRgn:GetFrameLevel() + 2,
             CREST_TRACK_ITEMS,
-            function(k)
-                local cf = GetAddonDB().crestFilter
-                return cf == nil or cf[k] ~= false
-            end,
+            CrestOn,
             function(k, v)
                 local db = GetAddonDB()
                 db.crestFilter = db.crestFilter or {}

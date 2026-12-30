@@ -42,6 +42,9 @@ local function FilterKeeps(words, label)
     return shown ~= label and HasAllWords(words, shown) or false
 end
 
+-- Compare Profiles' map filters its elements by the same rules.
+EllesmereUI._unlockFilter = { Parse = ParseFilter, Keeps = FilterKeeps }
+
 -- Banner art (media/eui-unlocked-banner-2*.png, 1144x120): slanted ends in
 -- columns 0-58 and 1085-1143, the logo in 519-621, plain bar (identical
 -- columns with the accent line) in 59-518 and 622-1084.

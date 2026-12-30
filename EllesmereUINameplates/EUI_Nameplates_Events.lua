@@ -150,8 +150,7 @@ local function LiftNameOnlyFrame(nameplate, db)
     local uf = nameplate.UnitFrame
     local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
     if yOff ~= 0 and uf then
-        uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-        uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
+        ns.NP_SeatBlizzardFrame(nameplate, yOff)
         _npYOffsetState[nameplate] = true
     end
 end
@@ -431,16 +430,15 @@ function ns.RefreshFriendlyNameOnlyOffset()
     local nameOnlyYOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
     for unit, nameplate in pairs(pendingUnits) do
         if nameplate.UnitFrame then
-            local uf = nameplate.UnitFrame
+            -- Players only, as on the spawn path: an NPC's name is our overlay, not this frame.
             -- Party & Raid Only's Name Only fallback takes the offset per player.
-            local yOff = (nameOnly or ns.FriendlyFallbackName(unit)) and nameOnlyYOff or 0
+            local yOff = UnitIsPlayer(unit) and (nameOnly or ns.FriendlyFallbackName(unit))
+                and nameOnlyYOff or 0
             if yOff ~= 0 then
-                uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-                uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
+                ns.NP_SeatBlizzardFrame(nameplate, yOff)
                 _npYOffsetState[nameplate] = true
             elseif _npYOffsetState[nameplate] then
-                uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, 0)
-                uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, 0)
+                ns.NP_SeatBlizzardFrame(nameplate, 0)
                 _npYOffsetState[nameplate] = nil
             end
         end

@@ -1726,7 +1726,13 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             if keptFv then tracked, pf._buffDispGroups = keptFv, dispFv end
         end
-        local count = #tracked
+        -- Compare Profiles: places kept after the last icon for the spells only
+        -- the other profile has on this bar (it draws them there); 0 otherwise.
+        -- count is the layout's, spells the slots that hold one.
+        local spells = #tracked
+        local extra = EllesmereUI.CompareExtraIcons and EllesmereUI.CompareExtraIcons(bd.key) or 0
+        self._spellCount, self._extraAsked = spells, extra
+        local count = spells + math.max(0, math.min(extra, MAX_PREVIEW_ICONS - spells))
 
         -- Use the same stride logic as the runtime (ComputeTopRowStride).
         -- Top and Bottom custom-row overrides are mutually exclusive; the
@@ -1785,6 +1791,8 @@ local function BuildCDMLivePreview(parent, yOff)
         -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
         local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
+        -- Compare Profiles' preview of the other profile's bar is read only: grey "+"
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
         if isVert then
             local totalCols = numRows + addCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
@@ -1875,7 +1883,7 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             PosAtGrid(slot, col, row)
 
-            if i <= count then
+            if i <= spells then
                 -- Spell slot
                 local id = tracked[i]
                 slot._previewSpellID = nil  -- reset each update
@@ -2044,7 +2052,7 @@ local function BuildCDMLivePreview(parent, yOff)
             -- Talent Conditions corner mark (built on first use; slots are shared across bars, so always
             -- repainted once it exists). After the style pass: it sits just under the text overlay's level.
             if tcSet or slot._tcMark then
-                ns.PaintTalentCondMark(slot, tcSet and i <= count and tcSet[tracked[i]] or nil)
+                ns.PaintTalentCondMark(slot, tcSet and i <= spells and tcSet[tracked[i]] or nil)
             end
             -- For custom shapes, ensure the square highlight border stays hidden
             -- (ApplyShapeToCDMIcon hides the slot's own PP border but not _hlBrd)
@@ -2071,7 +2079,7 @@ local function BuildCDMLivePreview(parent, yOff)
 
             -- Stack count preview text
             if slot._stackText then
-                if i <= count then
+                if i <= spells then
                     -- Show charge count for charge-based spells (default: on)
                     -- Match real bar styling exactly (RefreshCDMIconAppearance)
                     local scFont = ns.GetCDMFont and ns.GetCDMFont() or FONT_PATH
@@ -2137,7 +2145,7 @@ local function BuildCDMLivePreview(parent, yOff)
                 ns.ShowCDMKeybindBadge(slot._keybindText, bd)
             end
 
-            if i <= count then
+            if i <= spells then
                 slot:Show()
             else
                 slot:Hide()
@@ -2168,7 +2176,8 @@ local function BuildCDMLivePreview(parent, yOff)
         if PP.GetBorders(addBtn) then PP.SetBorderSize(addBtn, 1) end
         local ar, ag, ab = EllesmereUI.GetAccentColor()
 
-        addLbl:SetTextColor(ar, ag, ab, 0.6)
+        if readOnly then addLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) else addLbl:SetTextColor(ar, ag, ab, 0.6) end
+        addBtn:SetAlpha(readOnly and 0.45 or 1)
         addBtn:Show()
 
         -- Second "+" (buff) button sits one slot right of the standard "+", on CD/utility bars only (buff-family/custom_buff/focuskick bars track buffs their own way).
@@ -2176,6 +2185,8 @@ local function BuildCDMLivePreview(parent, yOff)
             PP.Size(buffAddBtn, iconSize, iconH); buffAddBtn:ClearAllPoints()
             PP.Point(buffAddBtn, "TOPLEFT", self._gridOrigin, "TOPLEFT", addPx + iconSize + spacing, addPy)
             if PP.GetBorders(buffAddBtn) then PP.SetBorderSize(buffAddBtn, 1) end
+            if readOnly then buffAddLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) else buffAddLbl:SetTextColor(BUFF_ADD_R, BUFF_ADD_G, BUFF_ADD_B, 0.7) end
+            buffAddBtn:SetAlpha(readOnly and 0.45 or 1)
             buffAddBtn:Show()
         else
             buffAddBtn:Hide()
@@ -2234,6 +2245,11 @@ local function BuildCDMLivePreview(parent, yOff)
                 text = "Drag to Reorder. Click to remove spells. Per-spell settings are not part of the override system."
             end
             local rh = self._reorderHintText
+            if readOnly then
+                rh:Hide()
+                self:SetHeight(totalH + 20)
+                return
+            end
             rh:SetText(EllesmereUI.L(text))
             rh:ClearAllPoints()
             rh:SetPoint("TOP", self, "TOPLEFT", self:GetWidth() / 2, -(totalH + 14))

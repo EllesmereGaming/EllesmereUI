@@ -3576,6 +3576,19 @@ function EMT:OnInitialize()
     -- runtimeFrame is now event-driven (registered above); no OnUpdate needed.
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the timer of the profile in
+-- use, read only. Its mover exists only once the timer was on this session.
+-- The size is an estimate: the frame grows with its dungeon.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIMythicTimer = function()
+    local p = db and db.profile
+    if not p then return {} end
+    local at, k = p.standalonePos, p.scale or 1
+    at = at and at.centerX and at.centerY and at
+    return { { key = "EMT_MythicTimer", label = "Mythic+ Timer", off = not p.enabled, w = 260 * k, h = 200 * k, est = true,
+        point = at and "CENTER", x = at and at.centerX, y = at and at.centerY } }
+end
+
 function EMT:OnEnable()
     -- Mythic+ Tools features initialize BEFORE the timer's own enable guard:
     -- they carry their own per-feature enable flags and must work with the

@@ -949,7 +949,9 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
 
     -- Spec Overrides capture: the gradient's settings belong to the slot the
     -- swatch sits in (AddCaptureAccessor dedupes by getter, so an end color a
-    -- multiSwatch row already listed joins once).
+    -- multiSwatch row already listed joins once). cmpGate: Compare Profiles
+    -- (EUI_Profiles_Compare.lua) skips these while the gradient is off in both
+    -- profiles, since nothing of it shows then.
     if EllesmereUI.AddCaptureAccessor and not parentFrame._noCapture then
         local function Notified(fn)
             return function(...)
@@ -959,48 +961,14 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
                 EllesmereUI._settingsChanged = true
             end
         end
-        EllesmereUI.AddCaptureAccessor(parentFrame, {
-            type = "colorpicker", text = "Gradient End Color", hasAlpha = sc.hasAlpha,
-            getValue = sc.getValue, setValue = Notified(sc.setValue),
-        })
-        if gp.captureStart and gp.setStart then
-            EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "colorpicker", text = "Gradient Start Color", hasAlpha = gp.startHasAlpha,
-                getValue = gp.start, setValue = Notified(gp.setStart),
-            })
+        -- A multiSwatch half listed the end colour before this swatch was
+        -- built; that entry wins the dedupe below, so it gets the gate.
+        local cc = parentFrame._captureCfg
+        for _, a in ipairs(cc and (cc.accessors or { cc }) or {}) do
+            if a.getValue == sc.getValue then a.cmpGate = gp.enabled end
         end
-        if not gp.noOff then
-            EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "toggle", text = "Enable Gradient",
-                getValue = gp.enabled, setValue = Notified(gp.setEnabled),
-            })
-            EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "dropdown", text = "Gradient Direction",
-                values = DIR_VALUES, order = DIR_ORDER,
-                getValue = gp.dir, setValue = Notified(gp.setDir),
-            })
-        end
-        -- The End mode: "custom" is the key unset, both ways.
-        local list = gp.endModes
-        if list and #list > 0 then
-            local values, order = { custom = "Custom" }, { "custom" }
-            for i = 1, #list do
-                local e = list[i]
-                values[e.id] = e.label or e.id
-                order[#order + 1] = e.id
-            end
-            EllesmereUI.AddCaptureAccessor(parentFrame, {
-                type = "dropdown", text = "Gradient End Color Mode",
-                values = values, order = order,
-                getValue = function()
-                    local e = ActiveEntry(list)
-                    return e and e.id or "custom"
-                end,
-                setValue = Notified(function(v)
-                    local e = v ~= "custom" and FindEntry(list, v) or nil
-                    if e then e.set() elseif list.clear then list.clear() end
-                end),
-            })
+        for _, acc in ipairs(EllesmereUI._GradientCaptureAccessors(sc, Notified)) do
+            EllesmereUI.AddCaptureAccessor(parentFrame, acc)
         end
     end
 
@@ -1008,4 +976,57 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
 end
 
 EllesmereUI.BuildGradientSwatch = BuildGradientSwatch
+
+-- The settings a gradient swatch adds to its slot, in order. notified wraps
+-- each setter (the live slot's write notice); the Compare Profiles row pass
+-- (EllesmereUI._PrebuildCapture) reads them without building the swatch.
+function EllesmereUI._GradientCaptureAccessors(sc, notified)
+    local gp = sc.gradientPicker
+    notified = notified or function(fn) return fn end
+    local out = {}
+    out[#out + 1] = {
+        type = "colorpicker", text = "Gradient End Color", hasAlpha = sc.hasAlpha,
+        getValue = sc.getValue, setValue = notified(sc.setValue), cmpGate = gp.enabled,
+    }
+    if gp.captureStart and gp.setStart then
+        out[#out + 1] = {
+            type = "colorpicker", text = "Gradient Start Color", hasAlpha = gp.startHasAlpha,
+            getValue = gp.start, setValue = notified(gp.setStart), cmpGate = gp.enabled,
+        }
+    end
+    if not gp.noOff then
+        out[#out + 1] = {
+            type = "toggle", text = "Enable Gradient",
+            getValue = gp.enabled, setValue = notified(gp.setEnabled),
+        }
+        out[#out + 1] = {
+            type = "dropdown", text = "Gradient Direction",
+            values = DIR_VALUES, order = DIR_ORDER,
+            getValue = gp.dir, setValue = notified(gp.setDir), cmpGate = gp.enabled,
+        }
+    end
+    -- The End mode: "custom" is the key unset, both ways.
+    local list = gp.endModes
+    if list and #list > 0 then
+        local values, order = { custom = "Custom" }, { "custom" }
+        for i = 1, #list do
+            local e = list[i]
+            values[e.id] = e.label or e.id
+            order[#order + 1] = e.id
+        end
+        out[#out + 1] = {
+            type = "dropdown", text = "Gradient End Color Mode",
+            values = values, order = order, cmpGate = gp.enabled,
+            getValue = function()
+                local e = ActiveEntry(list)
+                return e and e.id or "custom"
+            end,
+            setValue = notified(function(v)
+                local e = v ~= "custom" and FindEntry(list, v) or nil
+                if e then e.set() elseif list.clear then list.clear() end
+            end),
+        }
+    end
+    return out
+end
 end  -- end deferred init

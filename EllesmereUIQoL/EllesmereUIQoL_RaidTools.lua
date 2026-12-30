@@ -2123,6 +2123,33 @@ end
 -- returning nil keeps an element out of unlock mode, which is also how
 -- one-window mode collapses the feature to a single element: the Markers
 -- entry vanishes and the Group entry moves the combined window via pos.Group.
+-- Which shells the mode and the Show as choice put on screen: One Window /
+-- Only Group & Pull = the Group element alone, Two Windows = both, Only
+-- Markers = the Markers element alone, Compact Band = its own.
+local function InUse(key)
+    if Mode() == "never" then return false end
+    local showAs = ShowAs()
+    if key == "Compact" then return showAs == "compact" end
+    if key == "Group" then return showAs ~= "compact" and showAs ~= "markers" end
+    return showAs == "two" or showAs == "markers"
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the shells of the profile in
+-- use as plain geometry in UIParent units, read only. The windows' height is
+-- an estimate: it is known once they are built.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.RaidTools = function()
+    local out, s, at = {}, WindowScale(), (P() or {}).pos or {}
+    local function Add(key, label, w, h, est)
+        local p = at[key] or {}
+        out[#out + 1] = { key = UNLOCK_KEY .. key, label = label, off = not InUse(key), w = w * s, h = h * s, est = est,
+            point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+    end
+    for _, key in ipairs(SECTION_KEYS) do Add(key, SECTION_LABEL[key], PANEL_W, 60, true) end
+    Add("Compact", "Compact Band", CompactWidth(), CompactHeight())
+    return out
+end
+
 local unlockRegistered
 local function RegisterUnlock()
     if unlockRegistered then return end
@@ -2140,18 +2167,9 @@ local function RegisterUnlock()
             order    = 540 + i,
             noResize = true,
             getFrame = function()
-                if Mode() == "never" then return nil end
                 -- Nothing to move while the assist gate has the whole feature
-                -- off the screen -- same opt-out as the modes below.
-                if AssistSuppressed() then return nil end
-                -- Offer exactly the shells the Show as choice puts on screen:
-                -- One Window / Only Group & Pull = the Group element alone,
-                -- Two Windows = both, Only Markers = the Markers element alone.
-                local showAs = ShowAs()
-                if key == "Group" and (showAs == "compact" or showAs == "markers") then
-                    return nil
-                end
-                if key == "Markers" and showAs ~= "two" and showAs ~= "markers" then return nil end
+                -- off the screen -- same opt-out as the modes.
+                if not InUse(key) or AssistSuppressed() then return nil end
                 BuildAll()
                 return sections[key]
             end,
@@ -2206,7 +2224,7 @@ local function RegisterUnlock()
         group    = "Raid Tools",
         order    = 540,
         getFrame = function()
-            if Mode() == "never" or AssistSuppressed() or ShowAs() ~= "compact" then
+            if not InUse("Compact") or AssistSuppressed() then
                 return nil
             end
             BuildAll()

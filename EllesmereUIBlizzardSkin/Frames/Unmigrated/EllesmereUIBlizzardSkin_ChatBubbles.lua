@@ -1071,6 +1071,10 @@ local function UpdatePreview(force)
     if previewOnResize then previewOnResize(preview:GetHeight()) end
 end
 
+-- The sample alone, never a live bubble: Compare Profiles' peek reads the
+-- other profile here.
+function CB.RepaintPreview() UpdatePreview() end
+
 -- Built lazily the first time the options page asks. onResize gets the bubble height.
 function CB.ShowPreview(parent, onResize)
     if not preview then

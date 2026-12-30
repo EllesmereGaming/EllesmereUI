@@ -45,6 +45,9 @@ initFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
 
     EllesmereUI:RegisterModule("EllesmereUIForeverEssentials", {
+        -- Compare Profiles has nothing to compare there; General holds the
+        -- Name Format of the modules, a profile's own.
+        accountWide = { [PAGE_TRAVEL] = true, [PAGE_THREAT] = true, [PAGE_LOOT] = true, [PAGE_MACROS] = true },
         title       = "Forever Essentials",
         description = "Essential tools for WoW Forever.",
         pages       = { PAGE_GENERAL, PAGE_TRAVEL, PAGE_THREAT, PAGE_LOOT, PAGE_MACROS },

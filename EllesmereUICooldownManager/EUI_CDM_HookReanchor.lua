@@ -2654,6 +2654,8 @@ local function CollectAndReanchor()
     -- WoW Forever Shamans: Fire Nova reads unusable with no Fire totem down
     -- (EUI_CDM_ForeverFireNova.lua) on the icons this pass placed.
     if ns.CDM_FireNovaSync then ns.CDM_FireNovaSync() end
+    -- WoW Forever: the Recently Bandaged wait is followed while a bandage icon is placed.
+    if ns.CDM_BandageSync then ns.CDM_BandageSync() end
     -- Tracking Bars: a spell change's owed re-sync, once Blizzard's viewers settled.
     if ns.TBBDecimals_PayOwed then ns.TBBDecimals_PayOwed() end
 end

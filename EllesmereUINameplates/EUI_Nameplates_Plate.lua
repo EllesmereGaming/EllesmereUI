@@ -1100,7 +1100,7 @@ function NameplateFrame:SetUnit(unit, nameplate)
                 end
                 self._stackBounds = sb
                 sb:ClearAllPoints()
-                sb:SetPoint("CENTER", np, "CENTER", 0, GetNameplateYOffset())
+                sb:SetPoint("CENTER", np, "CENTER", 0, GetNameplateYOffset() + GetHitboxYShift())
                 sb:SetSize(GetHealthBarWidth(), ns.NP_StackHeight())
                 sb:Show()
                 np:SetStackingBoundsFrame(sb)

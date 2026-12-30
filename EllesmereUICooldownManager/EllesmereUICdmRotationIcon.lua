@@ -218,6 +218,17 @@ local function RegisterMover()
     EllesmereUI:RegisterUnlockModeListener(frame, OnUnlock)
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the icon of the profile in use,
+-- read only. Its mover exists only while the icon is live.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.RotationAssistIcon = function()
+    local cfg = Settings()
+    if not (cfg and cfg.enabled and ns.RotationAssistAvailable()) then return { { key = moverKey, off = true } } end
+    local size, at = cfg.iconSize or 48, cfg.position or DEFAULT_POS
+    return { { key = moverKey, label = "Rotation Assist Icon", w = size, h = size, own = true,
+        point = at.point or "CENTER", relPoint = at.relPoint or "CENTER", x = at.x, y = at.y } }
+end
+
 -- Live = enabled with Blizzard's Assisted Highlight on. Off it, nothing but
 -- the highlight-state callback stays armed (no events, mover or listener).
 -- Going live arms the combat edges; the next Update arms the rest.

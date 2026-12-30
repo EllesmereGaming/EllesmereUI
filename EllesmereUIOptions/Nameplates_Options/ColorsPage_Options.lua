@@ -570,12 +570,18 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             end,
             tooltip=SINGLE_TIP }
     end
+    local function StateGet(cell) return function() return MissingOf(cell) and "missing" or "applied" end end
+    local function StateSet(cell) return function(v) SetMissing(cell, v == "missing") end end
+    -- The state joins its row's settings (Compare Profiles, Spec Overrides).
+    local function CaptureState(rgn, cell)
+        EllesmereUI.AddCaptureAccessor(rgn, { type = "dropdown", text = "State", values = STATE_VALUES,
+            order = STATE_ORDER, getValue = StateGet(cell), setValue = StateSet(cell) })
+    end
     -- Applied / Missing, beside the spell menu; a state a same-spell row holds is
     -- greyed, and Missing once MAX_MISSING rows use it.
     local function StateDropdown(rgn, cell)
         local dd = EllesmereUI.BuildDropdownControl(rgn, 90, rgn:GetFrameLevel() + 3, STATE_VALUES, STATE_ORDER,
-            function() return MissingOf(cell) and "missing" or "applied" end,
-            function(v) SetMissing(cell, v == "missing") end,
+            StateGet(cell), StateSet(cell),
             function(key)
                 local singles, missing = Read(cell.class), key == "missing"
                 local e = singles[cell.n]
@@ -588,18 +594,8 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         rgn._lastInline = dd
         EllesmereUI.RegisterWidgetRefresh(dd._refreshLabel)
     end
-    local function SingleChrome(rgn, cell)
-        ReorderArrows(rgn, cell)
-        -- The menu rebuilds only when its custom spells change.
-        local function Sync()
-            local ctrl = rgn._control
-            if cell.syncCustoms() and ctrl._invalidateMenu then ctrl._invalidateMenu() end
-            if ctrl._refreshLabel then ctrl._refreshLabel() end
-        end
-        Sync()
-        EllesmereUI.RegisterWidgetRefresh(Sync)
-        StateDropdown(rgn, cell)
-        EllesmereUI.BuildInlineSwatches(rgn, { {
+    local function SingleSwatch(cell)
+        return { {
             tooltip = "Debuff Color",
             getValue = function()
                 local e = Read(cell.class)[cell.n]
@@ -615,7 +611,21 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             end,
             disabled = function() return SpellOf(cell) == 0 end,
             disabledTooltip = "This option requires a debuff to be selected",
-        } })
+        } }
+    end
+    local function SingleChrome(rgn, cell)
+        ReorderArrows(rgn, cell)
+        -- The menu rebuilds only when its custom spells change.
+        local function Sync()
+            local ctrl = rgn._control
+            if cell.syncCustoms() and ctrl._invalidateMenu then ctrl._invalidateMenu() end
+            if ctrl._refreshLabel then ctrl._refreshLabel() end
+        end
+        Sync()
+        EllesmereUI.RegisterWidgetRefresh(Sync)
+        StateDropdown(rgn, cell)
+        CaptureState(rgn, cell)
+        EllesmereUI.BuildInlineSwatches(rgn, SingleSwatch(cell))
     end
 
     -- A combo: a checkbox list of its class's debuffs (two to four checked),
@@ -646,6 +656,24 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
                 SetComboSpells(cell, spells)
             end,
             tooltip=COMBO_TIP }
+    end
+    local function ComboSwatch(cell)
+        return { {
+            tooltip = "Combo Color",
+            getValue = function()
+                local _, combos = Read(cell.class)
+                local k = combos[cell.n]
+                local c = k and k.color or DC.COMBO_COLOR
+                return c.r, c.g, c.b
+            end,
+            setValue = function(r, g, b)
+                local singles, combos = Read(cell.class)
+                local k = combos[cell.n]
+                if not k then return end
+                k.color = { r = r, g = g, b = b }
+                Write(cell.class, singles, combos)
+            end,
+        } }
     end
     local function ComboChrome(rgn, cell)
         ReorderArrows(rgn, cell)
@@ -709,22 +737,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         rgn._lastInline = nil
         EllesmereUI.RegisterWidgetRefresh(cbRefresh)
         pulse = EllesmereUI.AttachEmptyFilterWarn(rgn, cbDD, EllesmereUI.L("Pick at least two debuffs"), Valid)
-        EllesmereUI.BuildInlineSwatches(rgn, { {
-            tooltip = "Combo Color",
-            getValue = function()
-                local _, combos = Read(cell.class)
-                local k = combos[cell.n]
-                local c = k and k.color or DC.COMBO_COLOR
-                return c.r, c.g, c.b
-            end,
-            setValue = function(r, g, b)
-                local singles, combos = Read(cell.class)
-                local k = combos[cell.n]
-                if not k then return end
-                k.color = { r = r, g = g, b = b }
-                Write(cell.class, singles, combos)
-            end,
-        } })
+        EllesmereUI.BuildInlineSwatches(rgn, ComboSwatch(cell))
     end
 
     -- Add Class opens the classes that have no card yet (the standard
@@ -779,14 +792,21 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         return c.kind == "combo" and ComboCfg(c) or SingleCfg(c)
     end
     local function CellChrome(rgn, c)
-        if EllesmereUI._prebuilding or c == nil then return end
+        local pre = EllesmereUI._prebuilding
+        if c == nil or (pre and not EllesmereUI._comparePrebuild) then return end
         if c.type then
             if c.type == "button" then c.rgn = rgn end
             return
         end
         c.rgn = rgn
-        if rgn._captureCfg then
-            rgn._captureCfg = setmetatable({ text = FullLabel(c) }, { __index = rgn._captureCfg })
+        local cap = rawget(rgn, "_captureCfg")
+        if cap then
+            rawset(rgn, "_captureCfg", setmetatable({ text = FullLabel(c) }, { __index = cap }))
+        end
+        if pre then   -- Compare Profiles' row pass: the settings the chrome adds
+            if c.kind ~= "combo" then CaptureState(rgn, c) end
+            EllesmereUI.BuildInlineSwatches(rgn, c.kind == "combo" and ComboSwatch(c) or SingleSwatch(c))
+            return
         end
         if c.kind == "combo" then ComboChrome(rgn, c) else SingleChrome(rgn, c) end
         -- The entry Add just made: its own row takes the write (its slot read now,
@@ -869,9 +889,69 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         end
     end
 
+    -- Compare Profiles: the cards' entries read the profile being read, so an
+    -- entry only A has reads as unset there. A class without a card here, an
+    -- entry of a closed card or one past an open card's rows counts on the Mode
+    -- row as an element (its saved text); one A has a place for can be imported.
+    if debuffColorOpen[playerClass] == nil then debuffColorOpen[playerClass] = true end
+    if EllesmereUI.CompareItems and modeRow then
+        local built = {}
+        for _, e in ipairs(listed) do
+            local open = debuffColorOpen[e.class]
+            built[e.class] = { open and #e.singles or 0, open and #e.combos or 0 }
+        end
+        local function Chip(color, spells, missing)
+            local names = {}
+            for i, id in ipairs(spells) do names[i] = SpellName(id > 0 and id, id > 0 and "Spell " .. id or EllesmereUI.L("None")) end
+            return ("#%02x%02x%02x "):format(color.r * 255 + 0.5, color.g * 255 + 0.5, color.b * 255 + 0.5)
+                .. table.concat(names, " + ") .. (missing and " (" .. EllesmereUI.L("Missing") .. ")" or "")
+        end
+        local function Place(key)
+            local class, kind, n = key:match("^(%w+)|([sc])(%d+)$")
+            if not class then return end
+            local singles, combos = Read(class)
+            return tonumber(n), kind == "c" and combos or singles, singles, combos, class
+        end
+        EllesmereUI.CompareItems(modeRow._leftRegion, "Debuff Coloring", function()
+            local out = {}
+            for _, class in ipairs(ORDER) do
+                local singles, combos = Read(class)
+                local b = built[class]
+                if not b then
+                    if #singles > 0 or #combos > 0 then
+                        out[#out + 1] = { key = class, text = NAME[class], value = true,
+                            chip = #singles .. " / " .. #combos }
+                    end
+                else
+                    for n = b[1] + 1, #singles do
+                        local e = singles[n]
+                        out[#out + 1] = { key = class .. "|s" .. n, value = DC.Encode({ e }, {}),
+                            chip = Chip(e.color, { e.spell }, e.missing),
+                            text = NAME[class] .. ": " .. EllesmereUI.L(DEBUFFS) .. " " .. n }
+                    end
+                    for n = b[2] + 1, #combos do
+                        local k = combos[n]
+                        out[#out + 1] = { key = class .. "|c" .. n, value = DC.Encode({}, { k }),
+                            chip = Chip(k.color, k.spells),
+                            text = NAME[class] .. ": " .. EllesmereUI.L(COMBOS) .. " " .. n }
+                    end
+                end
+            end
+            return out
+        end, function(key, text)
+            local n, list, singles, combos, class = Place(key)
+            local s, c = DC.Parse(text)
+            if not (list and list[n]) then return end
+            list[n] = s[1] or c[1]
+            Write(class, singles, combos)
+        end, function(key)
+            local n, list = Place(key)
+            if not (list and list[n]) then return "This list cannot be imported yet" end
+        end)
+    end
+
     -- The cards (the house module card, as on Global Settings > Fonts), the
     -- first right under the settings above.
-    if debuffColorOpen[playerClass] == nil then debuffColorOpen[playerClass] = true end
     for _, entry in ipairs(listed) do
         local class, singles, combos = entry.class, entry.singles, entry.combos
         local tile = { key = class, display = NAME[class],
@@ -882,8 +962,9 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
             searchDesc = "Debuff Coloring",
             glyph = function(hdr) ClassGlyph(hdr, class) end })
         -- The card's title (its description line hangs off it) takes the
-        -- class color at full strength.
-        local _, title = tile._descFS:GetPoint(1)
+        -- class color at full strength (the index pass makes no card).
+        local _, title
+        if tile._descFS then _, title = tile._descFS:GetPoint(1) end
         if title and title.SetTextColor then
             local c = EllesmereUI.GetClassColor(class)
             title:SetTextColor(c.r, c.g, c.b, 1)
@@ -1000,7 +1081,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
 
     -- Change Color's flat color (MaybeDarken), inline beside the dropdown while
     -- that mode is picked.
-    if not EllesmereUI._prebuilding and OOCMode() == "color" then
+    if OOCMode() == "color" then
         EllesmereUI.BuildInlineSwatches(enemyTypesRow._rightRegion, {
             { tooltip = "Out of Combat Color",
               getValue = function()
@@ -1086,16 +1167,17 @@ local function BuildColorsPage(pageName, parent, yOffset)
           end });  y = y - h
 
     -- Inline Quest Mob Color swatch
+    local questColorGet = function()
+        local c = DB().questMobColor or defaults.questMobColor
+        return c.r, c.g, c.b
+    end
+    local questColorSet = function(r, g, b)
+        DB().questMobColor = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
+    EllesmereUI.PrebuildSwatchCapture(neutralMiniRow._rightRegion, questColorGet, questColorSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = neutralMiniRow._rightRegion
-        local questColorGet = function()
-            local c = DB().questMobColor or defaults.questMobColor
-            return c.r, c.g, c.b
-        end
-        local questColorSet = function(r, g, b)
-            DB().questMobColor = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
         local isQuestOff = function() return DBVal("questMobColorEnabled") ~= true end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, questColorGet, questColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
@@ -1176,22 +1258,20 @@ local function BuildColorsPage(pageName, parent, yOffset)
                 TypeRow("Uninterruptible Applies To", "castingUnint"),
             },
         })
-        if not EllesmereUI._prebuilding then
-            EllesmereUI.BuildInlineSwatches(rgn, {
-                { tooltip = "Interruptible Caster",
-                  getValue = function() return DBColor("castingIntColor") end,
-                  setValue = function(r, g, b)
-                    DB().castingIntColor = { r = r, g = g, b = b }
-                    RefreshAllPlates()
-                  end },
-                { tooltip = "Uninterruptible Caster",
-                  getValue = function() return DBColor("castingUnintColor") end,
-                  setValue = function(r, g, b)
-                    DB().castingUnintColor = { r = r, g = g, b = b }
-                    RefreshAllPlates()
-                  end },
-            }, { disabled = isCastingOff, disabledTooltip = "Color Casting Enemies" })
-        end
+        EllesmereUI.BuildInlineSwatches(rgn, {
+            { tooltip = "Interruptible Caster",
+              getValue = function() return DBColor("castingIntColor") end,
+              setValue = function(r, g, b)
+                DB().castingIntColor = { r = r, g = g, b = b }
+                RefreshAllPlates()
+              end },
+            { tooltip = "Uninterruptible Caster",
+              getValue = function() return DBColor("castingUnintColor") end,
+              setValue = function(r, g, b)
+                DB().castingUnintColor = { r = r, g = g, b = b }
+                RefreshAllPlates()
+              end },
+        }, { disabled = isCastingOff, disabledTooltip = "Color Casting Enemies" })
     end
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -1397,6 +1477,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                   set=function(v) DB().dpsNoAggroOverrideBoss = v; RefreshAllPlates() end },
             },
         })
+        EllesmereUI.PrebuildSwatchCapture(rgn, dpsNoAggroColorGet, dpsNoAggroColorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, dpsNoAggroColorGet, dpsNoAggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -1436,13 +1517,14 @@ local function BuildColorsPage(pageName, parent, yOffset)
           end });  y = y - h
 
     -- Inline "Has Aggro" color swatch next to Classic Tank Aggro toggle
+    local aggroColorGet = function() return DBColor("tankHasAggro") end
+    local aggroColorSet = function(r, g, b)
+        DB().tankHasAggro = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
+    EllesmereUI.PrebuildSwatchCapture(tankAggroRow._leftRegion, aggroColorGet, aggroColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = tankAggroRow._leftRegion
-        local aggroColorGet = function() return DBColor("tankHasAggro") end
-        local aggroColorSet = function(r, g, b)
-            DB().tankHasAggro = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, aggroColorGet, aggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isClassicTankAggroDisabled, "Classic Tank Aggro")
@@ -1483,6 +1565,7 @@ local function BuildColorsPage(pageName, parent, yOffset)
                   set=function(v) DB().tankHasAggroOverrideBoss = v; RefreshAllPlates() end },
             },
         })
+        EllesmereUI.PrebuildSwatchCapture(rgn, tankAggroColorGet, tankAggroColorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, tankAggroColorGet, tankAggroColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -1542,13 +1625,14 @@ local function BuildColorsPage(pageName, parent, yOffset)
         offTankRightCfg);  y = y - h
 
     -- Inline "Off-Tank" color swatch next to the Off-Tank toggle
+    local otColorGet = function() return DBColor("offTankAggro") end
+    local otColorSet = function(r, g, b)
+        DB().offTankAggro = { r = r, g = g, b = b }
+        RefreshAllPlates()
+    end
+    EllesmereUI.PrebuildSwatchCapture(offTankRow._leftRegion, otColorGet, otColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = offTankRow._leftRegion
-        local otColorGet = function() return DBColor("offTankAggro") end
-        local otColorSet = function(r, g, b)
-            DB().offTankAggro = { r = r, g = g, b = b }
-            RefreshAllPlates()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, otColorGet, otColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._control, "LEFT", -12, 0)
         LockThreatSwatch(swatch, updateSwatch, isOffTankDisabled, 'Tank: Show Special "Off-Tank" Color')
@@ -1579,36 +1663,43 @@ local function BuildColorsPage(pageName, parent, yOffset)
 
     -- Replace the Show Threat On placeholder with a multi-select checkbox dropdown,
     -- in whichever half of chanRow was built from chanCfg.
+    local function ThreatOn(k)
+        if k == "health" then return ns.GetThreatColorHealth() end
+        if k == "border" then return ns.GetThreatColorBorder() end
+        if k == "name"   then return ns.GetThreatColorName() end
+        return false
+    end
+    -- A locked Border also drops out of the summary, which then reads what is drawn.
+    local function isThreatBorderLocked()
+        return not (ns.IsBorderEnabled() or ns.IsCustomBorderEnabled())
+    end
+    local chanItems = {
+        { key = "health", label = "Health Bar" },
+        { key = "border", label = "Border",
+          lockedFn = isThreatBorderLocked,
+          excludeFromSummaryFn = isThreatBorderLocked,
+          lockedTooltip = function()
+            if EllesmereUI.BlizzStyle.Get("nameplates") then
+                return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("nameplates"), "disabled")
+            end
+            return "This option requires a Border to be selected"
+          end },
+        { key = "name",   label = "Name" },
+    }
+    do
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local l = chanRow._leftRegion
+        local held = (rawget(l, "_cfg") == chanCfg or rawget(l, "_widgetCfg") == chanCfg) and l or chanRow._rightRegion
+        EllesmereUI.CompareCheckItems(held, "Show Threat On", chanItems, ThreatOn)
+    end
     if not EllesmereUI._prebuilding then
         local rgn = chanRow._rightRegion
         if chanRow._leftRegion._cfg == chanCfg then rgn = chanRow._leftRegion end
         if rgn._control then rgn._control:Hide() end
-        -- A locked Border also drops out of the summary, which then reads what is drawn.
-        local function isThreatBorderLocked()
-            return not (ns.IsBorderEnabled() or ns.IsCustomBorderEnabled())
-        end
-        local chanItems = {
-            { key = "health", label = "Health Bar" },
-            { key = "border", label = "Border",
-              lockedFn = isThreatBorderLocked,
-              excludeFromSummaryFn = isThreatBorderLocked,
-              lockedTooltip = function()
-                if EllesmereUI.BlizzStyle.Get("nameplates") then
-                    return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("nameplates"), "disabled")
-                end
-                return "This option requires a Border to be selected"
-              end },
-            { key = "name",   label = "Name" },
-        }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 170, rgn:GetFrameLevel() + 2,
             chanItems,
-            function(k)
-                if k == "health" then return ns.GetThreatColorHealth() end
-                if k == "border" then return ns.GetThreatColorBorder() end
-                if k == "name"   then return ns.GetThreatColorName() end
-                return false
-            end,
+            ThreatOn,
             function(k, v)
                 if k == "health" then DB().threatColorHealth = v
                 elseif k == "border" then DB().threatColorBorder = v

@@ -103,7 +103,24 @@ local function BarSpellsSpecSensitive()
     return type(p) == "table" and type(p.abSpells) == "table"
 end
 
+-- Compare Profiles: bar spells for this character in one profile only, or
+-- other ones, count once, on the Visibility row of the first bar (the section
+-- is the same on every bar's page, which the page sum would add up).
+local function BarSpellsCompare(rgn)
+    local CI, PV = EllesmereUI.CompareItems, EllesmereUI.PageVariants
+    local P = ns.Populate
+    if not (CI and PV and EllesmereUI.CompareProfileRoot and P and P.DataIn) then return end
+    local v = PV("EllesmereUIActionBars", "Bar Display")
+    if not (v and v.keys[1] ~= nil and v.keys[1] == v.currentKey) then return end
+    CI(rgn, "ACTION BAR SPELLS", function()
+        local d = P.DataIn(EllesmereUI.CompareProfileRoot())
+        if not d then return {} end
+        return { { key = "abSpells", text = "ACTION BAR SPELLS", value = d.slots, chip = tostring(d.n) } }
+    end)
+end
+
 -- Used by EUI_ActionBars_Options.lua
 ns.ABO_BuildBarSpells = BuildBarSpells
+ns.ABO_BarSpellsCompare = BarSpellsCompare
 ns.ABO_BarSpellsStale = BarSpellsStale
 ns.ABO_BarSpellsSpecSensitive = BarSpellsSpecSensitive

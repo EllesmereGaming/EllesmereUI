@@ -2864,6 +2864,7 @@ L["No spec macros for "] = "Нет макросов специализации �
 L["Drink"] = "Напиток"
 L["Heal Potion"] = "Лечебное зелье"
 L["Mana Potion"] = "Зелье маны"
+L["Bandage"] = "Бинты"
 L["Healing Potion"] = "Лечебное зелье"
 L["Spellblasting Potion"] = "Зелье взрывных чар"
 L["Frenzy Potion"] = "Зелье бешенства"

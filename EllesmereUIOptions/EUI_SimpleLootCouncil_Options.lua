@@ -23,6 +23,7 @@ initFrame:SetScript("OnEvent", function(self)
     if ns.slcInert then
         local PAGE_INERT = "General"
         EllesmereUI:RegisterModule(ADDON_NAME, {
+            accountWide = true,   -- Compare Profiles has nothing to compare here
             title       = "Simple Loot Council",
             description = MODULE_DESC,
             pages       = { PAGE_INERT },
@@ -1941,6 +1942,7 @@ initFrame:SetScript("OnEvent", function(self)
 
 
     EllesmereUI:RegisterModule(ADDON_NAME, {
+        accountWide = true,   -- Compare Profiles has nothing to compare here
         title       = "Simple Loot Council",
         description = MODULE_DESC,
         pages       = PAGES,

@@ -76,6 +76,15 @@ local function DM()
     return p and p.dmDebuff
 end
 
+-- What the raid frames show. Compare Profiles has the standard Debuff Manager live
+-- on its page while a spec's or condition's own one is set aside
+-- (SpecOverrides_BaseManagers); the frames stay on a copy of that one. Both count
+-- their tiles from 1 and share style keys, and an aura button cannot be resized
+-- while auras are secret: a pull would leave the standard one's sizes on it.
+local function FrameDM()
+    return EllesmereUI._soDmHeld and ns._dmHeld or DM()
+end
+
 -- One-shot v2 filter-model upgrade per profile: checked categories now SUBTRACT from Show All instead of being
 -- blocked by it. Old profiles carry add-mode category keys that Show All used to ignore; left alone they would
 -- suddenly subtract content. Show All profiles reset every category key (nothing subtracted; cc nil = cc lead/glow group stays
@@ -165,6 +174,23 @@ local function EnsureMigrated()
     EnsureFilterLanes(dm)
 end
 
+-- Called when the set-aside manager changes. dm: its layer, or nil for the live one,
+-- which still is the own one when a comparison starts.
+function _G._ERF_DMTipHold(dm)
+    ns._dmHeld, ns._dmHeldSpec = nil, nil
+    dm = EllesmereUI._soDmHeld and (dm or DM())
+    if type(dm) ~= "table" then return end
+    dm = CopyTable(dm)
+    EnsureFilterV2(dm)
+    EnsureFilterLanes(dm)
+    ns._dmHeld = dm
+    -- WoW Forever: the fork's spec, else (a condition's) the one with data in this copy.
+    if EllesmereUI.IS_FOREVER then
+        ns._dmHeldSpec = EllesmereUI.SpecOverrides_DmForkSpecID
+            or EllesmereUI.ForeverClassSpec(nil, ns.DM_BucketHasData, dm.specTiles)
+    end
+end
+
 function ns.DM_Active()
     -- ALWAYS ON: the manager IS the 12.1 debuff system, no disable (an empty grid is expressed via filters); kept
     -- as a function for the containers delegation and as the migration hook. Show All + cc default on for legacy parity.
@@ -174,9 +200,7 @@ end
 
 -- Mirrors the containers file's tiny per-button helpers (that file is at its local cap; duplicating two 4-line lookups beats exporting them).
 local function SettingsFor(d)
-    if d._isParty then return ns._scaledPartyProxy end
-    if d._isExtra then return ns._scaledExtraProxy end
-    return ns._scaledProfile
+    return ns.RF_DebuffSettings(d)
 end
 
 local function ClassToken(d)
@@ -688,12 +712,12 @@ end
 
 -- Base fx accessors for the containers file (base debuff style build + FP).
 function ns.DM_FxList()
-    local dm = DM()
+    local dm = FrameDM()
     if dm then FxHeal(dm) end
     return FxListView(dm and dm.fxList)
 end
 function ns.DM_FxFP()
-    local dm = DM()
+    local dm = FrameDM()
     if dm then FxHeal(dm) end
     return FxListFP(dm and dm.fxList)
 end
@@ -727,7 +751,7 @@ end
 -- nothing: eaters park hidden and the header driver is released.
 -------------------------------------------------------------------------------
 function ns.DM_TipMod()
-    local p = ns.db and ns.db.profile
+    local p = ns.RF_DebuffSettings()
     local m = p and p.debuffTooltipModifier
     if m == "shift" or m == "control" or m == "alt" then return m end
     return "none"
@@ -750,11 +774,11 @@ end
 -- Is any debuff display actually in the "Shown on Modifier" mode? Base row
 -- plus enabled grid tiles' overrides (nil override inherits the base).
 local function TipModeInUse()
-    local p = ns.db and ns.db.profile
+    local p = ns.RF_DebuffSettings()
     if not p then return false end
     if p.debuffHideTooltips == "modifier" then return true end
     -- The tiles the current spec renders (every bucket), as the apply pass sees them.
-    local tiles = ns.DM_ActiveTiles()
+    local tiles = ns.DM_ActiveTiles(FrameDM())
     if tiles then
         for i = 1, #tiles do
             local t = tiles[i]
@@ -1067,7 +1091,7 @@ function ns.DM_TipModEnsure(button, d, s)
     tipPass = tipPass + 1
     local hosts = d.dmTiles
     if hosts then
-        local list = ns.DM_ActiveTiles()
+        local list = ns.DM_ActiveTiles(FrameDM())
         if list then
             for i = 1, #list do
                 local t = list[i]
@@ -1115,16 +1139,16 @@ end
 -- profile table) are untouched. Read-only by construction.
 local BASE_OFF_VIEW = { all = false }
 local function BaseView(dm)
-    if ns.DM_CurrentSpecBaseOff and ns.DM_CurrentSpecBaseOff() then return BASE_OFF_VIEW end
+    if ns.DM_CurrentSpecBaseOff and ns.DM_CurrentSpecBaseOff(dm) then return BASE_OFF_VIEW end
     return dm
 end
 
 function ns.DM_CfgFP()
     EnsureMigrated() -- profile switches re-fingerprint before rendering
-    local dm = DM() or {}
+    local dm = FrameDM() or {}
     FxHeal(dm)
     local bv = BaseView(dm)
-    local prof = ns.db and ns.db.profile
+    local prof = ns.RF_DebuffSettings()
     local neg = bv.neg
     local parts = {
         "on",
@@ -1164,7 +1188,7 @@ function ns.DM_CfgFP()
     -- Fingerprint the ACTIVE union: spec swaps, bucket edits and per-spec
     -- disables all land here, so the containers re-apply exactly when the
     -- rendered tile set changes (edits to buckets other specs own don't).
-    local tiles = ns.DM_ActiveTiles()
+    local tiles = ns.DM_ActiveTiles(dm)
     if tiles then
         for i = 1, #tiles do
             local t = tiles[i]
@@ -1255,7 +1279,8 @@ end
 -- category must still be excluded from every other record). Also resolves
 -- claims[cat] = tile table (first enabled claimer wins). Match All grid tiles
 -- claim nothing: they come back as a list instead (nil when there are none).
-local function EffectiveState(dm, matchOn)
+-- root: the manager's table (dm is its base view); nil = the live one.
+local function EffectiveState(dm, matchOn, root)
     -- Every category key is an explicit checkbox (true/nil); cc's base-grid default-on lives in the apply pass's Show All branch, not here.
     -- Show-lane checkboxes are DORMANT while Show All is on (the dropdown dims the
     -- lane and lanes persist across mode flips): a dormant pick must not leak into
@@ -1279,7 +1304,7 @@ local function EffectiveState(dm, matchOn)
     -- disables applied): claims follow whatever the current spec renders.
     -- claimsAll hosts a tile catch-all record, with the tile's hide lane and
     -- duration modifier folded in by BuildRecords.
-    local claims, claimsAll, matchTiles = ClaimMap(ns.DM_ActiveTiles())
+    local claims, claimsAll, matchTiles = ClaimMap(ns.DM_ActiveTiles(root))
     for cat in pairs(claims) do eff[cat] = true end
     return eff, claims, claimsAll, matchTiles
 end
@@ -1314,7 +1339,7 @@ local function BuildRecords(s, dm)
     -- spec switched the All Specs base grid off); dm keeps the shared flavor.
     local bv = BaseView(dm)
     local matchOn = MatchOn(bv)
-    local eff, claims, claimsAll, matchTiles = EffectiveState(bv, matchOn)
+    local eff, claims, claimsAll, matchTiles = EffectiveState(bv, matchOn, dm)
     -- EFFECTS routing: per-filter icon effects need their categories as
     -- SEPARATE base records even under Show All (like claims, but rendering in
     -- the base container) so the effect can target exactly those buttons
@@ -1437,7 +1462,7 @@ local function BuildRecords(s, dm)
     if ns.RFC_AlwaysHideDebuffs then
         for id in pairs(ns.RFC_AlwaysHideDebuffs) do ex[id] = true end
     end
-    local prof = ns.db and ns.db.profile
+    local prof = ns.RF_DebuffSettings()
     if (not prof or prof.hideLustDebuff ~= false) and ns.RFC_SatedDebuffs then
         for id in pairs(ns.RFC_SatedDebuffs) do ex[id] = true end
     end
@@ -1784,7 +1809,7 @@ local function BuildRecords(s, dm)
     do
         local deadTile, deadBlocked
         if allOn then deadBlocked = true end
-        local dtiles = ns.DM_ActiveTiles()
+        local dtiles = ns.DM_ActiveTiles(dm)
         if dtiles then
             for i = 1, #dtiles do
                 local t = dtiles[i]
@@ -2613,7 +2638,7 @@ local function EnsureTileStyle(d, s, t, szOv, szCat)
         -- Match All gate inputs (FxApply): on, and whether the set can match at all
         -- (reads the tile's lanes and the shared dispel / Non-Player flavors).
         local mOn = TileMatchOn(t)
-        local mLive = mOn and not TileMatchEmpty(t, DM() or {})
+        local mLive = mOn and not TileMatchEmpty(t, FrameDM() or {})
         v = table.concat({ tostring(t.type), tostring(t.glowType), tostring(t.glowLines),
             tostring(t.glowThickness), tostring(t.glowSpeed), tostring(t.glowColorMode),
             ns.RF_GlowClassFP(t.glowColorMode),
@@ -2727,7 +2752,7 @@ function ns.DM_RefreshSizedStyles(baseStyleKey, s)
         end
     end
     -- Grid tiles view the same base style keys; refresh them on this edge too.
-    local act = ns.DM_ActiveTiles and ns.DM_ActiveTiles()
+    local act = ns.DM_ActiveTiles and ns.DM_ActiveTiles(FrameDM())
     if act then
         local byId = {}
         for i = 1, #act do byId[act[i].id] = act[i] end
@@ -2823,7 +2848,7 @@ local function EnsureTileContainer(d, t)
         if not (button and health) then return end
         -- Re-resolve from the ACTIVE union: a tile that left it between
         -- queue and run (delete, spec swap, per-spec disable) builds nothing.
-        local act = ns.DM_ActiveTiles()
+        local act = ns.DM_ActiveTiles(FrameDM())
         local t2
         if act then
             for i = 1, #act do
@@ -2845,7 +2870,7 @@ local function EnsureTileContainer(d, t)
         end
         -- EffectFilterFor below reads dm (dispelMode); the active-union
         -- re-resolve above no longer carries it.
-        local dm2 = DM() or {}
+        local dm2 = FrameDM() or {}
         local styleKey = EnsureTileStyle(d, s2, t2)
         local container = AK.CreateContainerShell(button, {
             point = { "CENTER", health, "CENTER" },
@@ -2921,7 +2946,7 @@ end
 function ns.DM_ApplyDebuffConfig(container, d, s, styleKey)
     AK = AK or EllesmereUI.AuraKit
     -- Default-ON: no dmDebuff table yet = the defaults (Show All + cc on).
-    local dm = DM() or {}
+    local dm = FrameDM() or {}
     local declared = d.rfcDebuffGroups
     if not (AK and declared) then return end
 
@@ -3090,7 +3115,7 @@ function ns.DM_ApplyDebuffConfig(container, d, s, styleKey)
             local declared2 = d.rfcDebuffGroups
             if not (c2 and declared2 and ns.DM_Active()) then return end
             local s2 = SettingsFor(d)
-            local dm2 = DM() or {}
+            local dm2 = FrameDM() or {}
             if not s2 then return end
             local recs2 = BuildRecords(s2, dm2)
             for i = 1, #recs2 do
@@ -3144,7 +3169,7 @@ function ns.DM_ApplyDebuffConfig(container, d, s, styleKey)
     -- The ACTIVE union: tiles from buckets the current spec doesn't render
     -- (spec swaps, per-spec disables) fall out of `present` below and park
     -- their containers exactly like a deleted tile.
-    local dmTiles = ns.DM_ActiveTiles()
+    local dmTiles = ns.DM_ActiveTiles(dm)
     local live = d.dmTiles
     if dmTiles then
         for i = 1, #dmTiles do
@@ -3206,12 +3231,12 @@ function ns.DM_ApplyDebuffConfig(container, d, s, styleKey)
                                     local decl2 = tc2 and tc2._dmDecl
                                     if not (decl2 and ns.DM_Active()) then return end
                                     local s2 = SettingsFor(d)
-                                    local dm2 = DM() or {}
+                                    local dm2 = FrameDM() or {}
                                     if not s2 then return end
                                     -- Active-union re-resolve (delete/spec
                                     -- swap/per-spec disable between queue and
                                     -- run = skip).
-                                    local act = ns.DM_ActiveTiles()
+                                    local act = ns.DM_ActiveTiles(FrameDM())
                                     local t2
                                     if act then
                                         for ti2 = 1, #act do
@@ -3331,7 +3356,7 @@ function ns.DM_ApplyDebuffConfig(container, d, s, styleKey)
                                     local decl2 = tc2 and tc2._dmDecl
                                     if not (decl2 and ns.DM_Active()) then return end
                                     local s2 = SettingsFor(d)
-                                    local dm2 = DM() or {}
+                                    local dm2 = FrameDM() or {}
                                     if not s2 then return end
                                     local recs2 = BuildRecords(s2, dm2)
                                     for ri = 1, #recs2 do
@@ -3662,13 +3687,13 @@ end
 
 -- Runtime read for the player's CURRENT spec (record synthesis + FP). No
 -- specTiles = buckets never used = zero cost.
-function ns.DM_CurrentSpecBaseOff()
-    local dm = DM()
+function ns.DM_CurrentSpecBaseOff(dm)
+    dm = dm or DM()
     local st = dm and dm.specTiles
     if not st then return false end
     local idx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
     local sid = idx and C_SpecializationInfo.GetSpecializationInfo(idx) or nil
-    if EllesmereUI.IS_FOREVER then sid = ns.DM_ForeverSpecID() end
+    if EllesmereUI.IS_FOREVER then sid = dm == ns._dmHeld and ns._dmHeldSpec or ns.DM_ForeverSpecID() end
     local b = sid and st["spec" .. sid] or nil
     return (b and b.baseOff) and true or false
 end
@@ -3721,13 +3746,14 @@ local function UnionFor(dm, sid)
     return out
 end
 
--- The ACTIVE union: every tile the CURRENT spec renders (UnionFor).
-function ns.DM_ActiveTiles()
-    local dm = DM()
+-- The ACTIVE union: every tile the CURRENT spec renders (UnionFor), of the live
+-- manager or of the one passed in (FrameDM).
+function ns.DM_ActiveTiles(dm)
+    dm = dm or DM()
     if not dm then return nil end
     local idx = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
     local sid = idx and C_SpecializationInfo.GetSpecializationInfo(idx) or nil
-    if EllesmereUI.IS_FOREVER then sid = ns.DM_ForeverSpecID() end
+    if EllesmereUI.IS_FOREVER then sid = dm == ns._dmHeld and ns._dmHeldSpec or ns.DM_ForeverSpecID() end
     return UnionFor(dm, sid)
 end
 

@@ -793,10 +793,13 @@ initFrame:SetScript("OnEvent", function(self)
         glowLive.pending = false
         if not (EllesmereUI:IsShown() and EllesmereUI:GetActiveModule() == ADDON_NAME
                 and EllesmereUI:GetActivePage() == PAGE_BAR_GLOWS) then return end
+        -- Hold to Peek shows the other profile: its release builds the page again.
+        if EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking() then return end
         if _glowSelectedButton or next(_bgPreviewGlowOverlays) then
             EllesmereUI:RefreshPage(true)
         else
             EllesmereUI:SetContentHeader(_glowHeaderBuilder)
+            if EllesmereUI.CompareGlowMarks then EllesmereUI.CompareGlowMarks() end
         end
     end
     function glowLive.OnEvent()
@@ -812,6 +815,77 @@ initFrame:SetScript("OnEvent", function(self)
         glowLive.frame:UnregisterAllEvents()
     end
 
+    -- Compare Profiles (EUI_Profiles_Compare.lua): the preview's buttons, the
+    -- glow types' names, the buff menu's close, and the page's bars with the
+    -- glow keys of their buttons: { { value, label, shaped, keys = { key, ... } } }.
+    -- A bar's keys also cover what it does not show right now: a Cooldown
+    -- Manager bar's hidden icons, the form and paged slots of Action Bar 1.
+    ns._barGlowButtons = _glowBtnFrames
+    ns.BarGlowStyleNames = GetGlowStyleValues
+    -- The preview drawn again (Compare Profiles' row under it changed); with a
+    -- button selected or a preview glow lit the page is built again, as on paging.
+    function ns.BarGlowHeaderRedraw()
+        if _glowSelectedButton or next(_bgPreviewGlowOverlays) then EllesmereUI:RefreshPage(true)
+        elseif _glowHeaderBuilder then EllesmereUI:SetContentHeader(_glowHeaderBuilder) end
+    end
+    function ns.BarGlowClosePicker()
+        if _bgSpellPickerMenu then _bgSpellPickerMenu:Hide() end
+    end
+    function ns.BarGlowCompareTargets()
+        local out, placed, pool = {}, {}, {}
+        local buffs
+        local ok, EAB = pcall(EllesmereUI.Lite.GetAddon, "EllesmereUIActionBars")
+        local abBars = ok and EAB and EAB.db and EAB.db.profile and EAB.db.profile.bars
+        for _, t in ipairs(BuildBGTargetList()) do
+            local keys, seen = {}, {}
+            local function Add(key)
+                if key and not seen[key] then
+                    seen[key], placed[key] = true, true
+                    keys[#keys + 1] = key
+                end
+            end
+            if type(t.value) == "string" then
+                for _, icon in ipairs(ns.cdmBarIcons and ns.cdmBarIcons[t.value] or {}) do
+                    if not IsNonGlowableCDMIcon(icon) then
+                        local cd = icon.cooldownID
+                        if cd and not (issecretvalue and issecretvalue(cd)) then Add("cdm_" .. cd) end
+                    end
+                end
+                for _, sp in ipairs(ns.GetCDMSpellsForBar and ns.GetCDMSpellsForBar(t.value) or {}) do
+                    local cd = sp.cdID
+                    if cd and not (issecretvalue and issecretvalue(cd)) then
+                        if sp.onEUIBar then Add("cdm_" .. cd)
+                        elseif t.value == "buffs" then pool[#pool + 1] = "cdm_" .. cd end
+                    end
+                end
+                if t.value == "buffs" then buffs = Add end
+            else
+                local prefix, bar = BAR_BUTTON_PREFIXES[t.value], abBars and abBars[({ "MainBar", "Bar2", "Bar3",
+                    "Bar4", "Bar5", "Bar6", "Bar7", "Bar8" })[t.value]]
+                local n = tonumber(bar and bar.overrideNumIcons) or 0
+                for i = 1, n > 0 and n < 12 and n or 12 do
+                    Add(ns.BarGlowAbilityKey(prefix and _G[prefix .. i]) or (t.value .. "_" .. i))
+                end
+                if t.value == 1 and ns.SlotSpellID then
+                    for _, r in ipairs({ { 1, 24 }, { 73, 120 } }) do
+                        for slot = r[1], r[2] do
+                            local sid = ns.SlotSpellID(slot)
+                            if type(sid) == "number" and not (issecretvalue and issecretvalue(sid)) and sid > 0 then
+                                Add("spell_" .. (C_Spell.GetBaseSpell(sid) or sid))
+                            end
+                        end
+                    end
+                end
+            end
+            out[#out + 1] = { value = t.value, label = t.label, shaped = BarHasCustomShape(t.value), keys = keys }
+        end
+        -- a tracked buff on no bar of its own shows on the default buff bar
+        for _, key in ipairs(buffs and pool or {}) do
+            if not placed[key] then buffs(key) end
+        end
+        return out
+    end
+
     local function BuildBarGlowsPage(pageName, parent, yOffset)
         local W = EllesmereUI.Widgets
         local y = yOffset
@@ -820,7 +894,10 @@ initFrame:SetScript("OnEvent", function(self)
         local bg = ns.GetBarGlows()
         local curBar = NormalizeSelectedBar(bg.selectedBar or "cooldowns")
         local curBtn = _glowSelectedButton  -- nil = no selection
-        if not EllesmereUI._prebuilding then _glowPageRoot = parent end
+        if not EllesmereUI._prebuilding then
+            _glowPageRoot = parent
+            ns._barGlowHeads, ns._barGlowKey = {}, nil
+        end
         -- Undo: a step keeps this target and button and undo selects them
         -- again (the rows write the assignment they were built for).
         do
@@ -938,6 +1015,15 @@ initFrame:SetScript("OnEvent", function(self)
                     iLbl:SetJustifyH("LEFT"); iLbl:SetWordWrap(false); iLbl:SetMaxLines(1)
                     iLbl:SetPoint("LEFT", item, "LEFT", 10, 0)
                     iLbl:SetText(t.label)
+                    -- Compare Profiles: how many of the bar's buttons differ
+                    local cmpNote = EllesmereUI.CompareMenuNote
+                        and EllesmereUI.CompareMenuNote("EllesmereUICooldownManager", PAGE_BAR_GLOWS, entryVal)
+                    if cmpNote then
+                        local pill = EllesmereUI.DropdownNotePill(item, cmpNote, EllesmereUI.CompareMenuTip
+                            and EllesmereUI.CompareMenuTip("EllesmereUICooldownManager", PAGE_BAR_GLOWS, entryVal))
+                        pill:SetPoint("RIGHT", item, "RIGHT", -8, 0)
+                        iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                    end
                     local iHl = item:CreateTexture(nil, "ARTWORK")
                     iHl:SetAllPoints(); iHl:SetColorTexture(1, 1, 1, 1)
                     local isCurrent = (entryVal == sel)
@@ -969,6 +1055,11 @@ initFrame:SetScript("OnEvent", function(self)
             end)
             ddBtn:SetScript("OnClick", function() if ddMenu and ddMenu:IsShown() then ddMenu:Hide() else BuildDDMenu() end end)
             ddBtn:HookScript("OnHide", function() if ddMenu then ddMenu:Hide() end end)
+            ddBtn._invalidateMenu = function() if ddMenu then ddMenu:Hide() end end
+            ddBtn._compareMenuOpen = function() return ddMenu ~= nil and ddMenu:IsShown() end
+            if EllesmereUI.CompareTrackMenu then
+                EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUICooldownManager", PAGE_BAR_GLOWS)
+            end
             PP.Point(ddBtn, "TOP", headerFrame, "TOP", 0, -20)
 
             -- (i) next to the picker: what the page does, on hover
@@ -1390,7 +1481,10 @@ initFrame:SetScript("OnEvent", function(self)
             tipFS:SetPoint("TOP", headerFrame, "TOP", 0, -(20 + DD_H + 20 + scaledBtnH + 20))
             tipFS:SetText(EllesmereUI.L("Left click a button to edit its glow, right click to add a new glow"))
 
-            return 20 + DD_H + 20 + scaledBtnH + 20 + 14 + 15
+            -- Compare Profiles: glows of the other profile whose spell is on none of the bars
+            local hgt = 20 + DD_H + 20 + scaledBtnH + 20 + 14 + 15
+            if EllesmereUI.CompareGlowRow then hgt = hgt + EllesmereUI.CompareGlowRow(headerFrame, hgt - 6, width) end
+            return hgt
         end
 
         EllesmereUI:SetContentHeader(_glowHeaderBuilder)
@@ -1443,18 +1537,21 @@ initFrame:SetScript("OnEvent", function(self)
                 assignKey = ns.BarGlowAbilityKey(curRealBtn) or (curBar .. "_" .. curBtn)
             end
             local buffList = bg.assignments[assignKey] or {}
+            if not EllesmereUI._prebuilding then ns._barGlowKey = assignKey end
             parent._showRowDivider = true
 
             if #buffList == 0 then
                 _, h = W:Spacer(parent, y, 8);  y = y - h
-                local emptyFrame = CreateFrame("Frame", nil, parent)
-                emptyFrame:SetSize(parent:GetWidth(), 30)
-                emptyFrame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
-                local emptyText = emptyFrame:CreateFontString(nil, "OVERLAY")
-                emptyText:SetFont(FONT_PATH, 12, GetCDMOptOutline())
-                emptyText:SetTextColor(0.5, 0.5, 0.5, 1)
-                emptyText:SetPoint("LEFT", 22, 0)
-                emptyText:SetText(EllesmereUI.L("No buffs assigned. Right click a button in the preview to assign buffs."))
+                if not EllesmereUI._prebuilding then
+                    local emptyFrame = CreateFrame("Frame", nil, parent)
+                    emptyFrame:SetSize(parent:GetWidth(), 30)
+                    emptyFrame:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, y)
+                    local emptyText = emptyFrame:CreateFontString(nil, "OVERLAY")
+                    emptyText:SetFont(FONT_PATH, 12, GetCDMOptOutline())
+                    emptyText:SetTextColor(0.5, 0.5, 0.5, 1)
+                    emptyText:SetPoint("LEFT", 22, 0)
+                    emptyText:SetText(EllesmereUI.L("No buffs assigned. Right click a button in the preview to assign buffs."))
+                end
                 y = y - 30
             else
                 local glowLabels, glowOrder = GetGlowStyleValues()
@@ -1474,7 +1571,8 @@ initFrame:SetScript("OnEvent", function(self)
                         -- WoW Forever: late in the Main Hand swing
                         -- (EllesmereUICdmBarGlowSwing.lua; absent elsewhere).
                         if ns.BarGlowSwingPass then
-                            _, h = W:DualRow(parent, y,
+                            local swingRow
+                            swingRow, h = W:DualRow(parent, y,
                                 { type = "toggle", text = "Glow Late in Swing",
                                   tooltip = "Glows only in the last seconds of your main hand swing.",
                                   getValue = function() return tonumber(entry.swingWindow) ~= nil end,
@@ -1495,6 +1593,8 @@ initFrame:SetScript("OnEvent", function(self)
                                       -- Writes on every drag step: the glow pass only.
                                       ns.RequestBarGlowUpdate()
                                   end })
+                            ns.BarGlowCompareRow("Glow Late in Swing", swingRow._leftRegion)
+                            ns.BarGlowCompareRow("Seconds Before Swing", swingRow._rightRegion)
                             y = y - h
                         end
 
@@ -1561,6 +1661,9 @@ initFrame:SetScript("OnEvent", function(self)
                               end,
                             }
                         );  y = y - h
+                        ns.BarGlowCompareRow(usable and "Require Resource" or "At Stacks", stackRow._leftRegion)
+                        ns.BarGlowCompareRow("Glow Type", stackRow._rightRegion)
+                        ns.BarGlowCompareRow("Opacity", stackRow._rightRegion)
                         if not usable then
                             local rgn = stackRow._leftRegion
                             EllesmereUI.BuildInlineCog(rgn, {
@@ -1698,14 +1801,17 @@ initFrame:SetScript("OnEvent", function(self)
                         if EllesmereUI.IS_FOREVER then
                             colorRow, h = W:DualRow(parent, y, ns.BarGlowCombatCfg(entry, Refresh), glowColorCfg);  y = y - h
                             colorRgn = colorRow._rightRegion
+                            ns.BarGlowCompareRow("Only In Combat", colorRow._leftRegion)
                             local removeRow
                             removeRow, h = W:DualRow(parent, y, removeCfg, ns.BarGlowStanceCfg(entry) or EllesmereUI.BlankRowCfg());  y = y - h
                             removeRgn = removeRow._leftRegion
+                            ns.BarGlowCompareRow("Show Regardless of Form/Stance", removeRow._rightRegion)
                         else
                             y = ns.BuildBarGlowCombatRow(W, parent, y, entry, Refresh)
                             colorRow, h = W:DualRow(parent, y, glowColorCfg, removeCfg);  y = y - h
                             colorRgn, removeRgn = colorRow._leftRegion, colorRow._rightRegion
                         end
+                        ns.BarGlowCompareRow("Glow Color", colorRgn)
 
                         -- Inline color swatch for glow color
                         if not EllesmereUI._prebuilding then
@@ -1811,7 +1917,6 @@ initFrame:SetScript("OnEvent", function(self)
             optState._cdmPreview:Update()
         end
     end
-
     local function UpdateCDMPreviewAndResize()
         UpdateCDMPreview()
         if optState._cdmPreview and optState._cdmHeaderFixedH > 0 then
@@ -1820,6 +1925,13 @@ initFrame:SetScript("OnEvent", function(self)
                              or math.min(optState._cdmPreview:GetHeight() * (optState._cdmPreview:GetScale() or 1), 200)
             EllesmereUI:UpdateContentHeaderHeight(optState._cdmHeaderFixedH + wrapperH)
         end
+    end
+    -- Compare Profiles' peek repaints the header preview under the other profile,
+    -- with the header height (B's bar can be taller; release sizes it back to A).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    -- Only on its own page: the other pages keep it hidden, and its height is not theirs.
+    EllesmereUI._comparePreview.EllesmereUICooldownManager = function()
+        if EllesmereUI:GetActivePage() == PAGE_CDM_BARS then UpdateCDMPreviewAndResize() end
     end
 
     -- Panel shown, or unfolded from its mini window (the panel stayed shown
@@ -2093,7 +2205,7 @@ initFrame:SetScript("OnEvent", function(self)
                       set = function(v) BD().keybindPadding = v; RefreshKeybindStyle() end },
                     -- Global, not per-bar: there is one shared keybind cache
                     -- for every CDM bar, so this toggle is labelled as such.
-                    { type = "toggle", label = "Keep Keys on Bar Swap (global)",
+                    { cmpShared = true, type = "toggle", label = "Keep Keys on Bar Swap (global)",
                       tooltip = "Keeps keybind text the same when your bar swaps, such as stealth or forms.",
                       get = function()
                           local p = DB()
@@ -2111,14 +2223,17 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local keybindColorGet = function() return BD().keybindR or 1, BD().keybindG or 1, BD().keybindB or 1, BD().keybindA or 0.9 end
+            local keybindColorSet = function(r, g, b, a)
+                BD().keybindR = r; BD().keybindG = g; BD().keybindB = b; BD().keybindA = a
+                RefreshKeybindStyle()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, keybindColorGet, keybindColorSet, true)
             if not EllesmereUI._prebuilding then
                 local kbSwatch, updateKbSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, kbRow:GetFrameLevel() + 3,
-                    function() return BD().keybindR or 1, BD().keybindG or 1, BD().keybindB or 1, BD().keybindA or 0.9 end,
-                    function(r, g, b, a)
-                        BD().keybindR = r; BD().keybindG = g; BD().keybindB = b; BD().keybindA = a
-                        RefreshKeybindStyle()
-                    end,
+                    keybindColorGet,
+                    keybindColorSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(kbSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = kbSwatch
@@ -2365,6 +2480,10 @@ initFrame:SetScript("OnEvent", function(self)
                     return BuildRotationAssistIconPage(pageName, parent, yOffset)
                 elseif pageName == PAGE_BAR_GLOWS then
                     return BuildBarGlowsPage(pageName, parent, yOffset)
+                elseif pageName == PAGE_BUFF_BARS and EllesmereUI._comparePrebuild then
+                    -- Compare Profiles only: the builder skips every live part
+                    -- (bars, placeholders, popout, header) while _prebuilding.
+                    return BuildBuffBarsPage(pageName, parent, yOffset)
                 end
                 return
             end
@@ -2419,8 +2538,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- unsearchable until the player visits them live. Build once per distinct bar
         -- SHAPE (cooldowns/utility/buffs/ custom_buff/focuskick), not per bar instance:
         -- several custom bars of one shape expose identical options, so indexing more
-        -- than one of a shape would be a wasted rebuild.
-        getPrebuildVariants = function(pageName)
+        -- than one of a shape would be a wasted rebuild. allInstances (Compare
+        -- Profiles, EllesmereUI.WalkPageRows): every bar, since two profiles can
+        -- differ on any one of them.
+        getPrebuildVariants = function(pageName, allInstances)
+            -- Tracking Bars: Compare Profiles only (one variant per bar).
+            if pageName == PAGE_BUFF_BARS then
+                return allInstances and ns._TBBCompareVariants and ns._TBBCompareVariants() or nil
+            end
             if pageName ~= PAGE_CDM_BARS then return nil end
             local p = DB()
             local bars = p and p.cdmBars and p.cdmBars.bars
@@ -2429,18 +2554,35 @@ initFrame:SetScript("OnEvent", function(self)
             local keys = {}
             for _, b in ipairs(bars) do
                 local shape = (b.key == "focuskick") and "focuskick" or b.barType
+                if allInstances then shape = b.key end
                 if shape and not seenShapes[shape] then
                     seenShapes[shape] = true
                     keys[#keys + 1] = b.key
                 end
             end
+            -- Compare Profiles reads this under the other profile too: the clamp
+            -- in SelectedCDMBar then moves the shared index, restore puts it back.
+            local selIdx = optState.selectedCDMBarIndex
             local currentBar = SelectedCDMBar()
             return {
                 setter = EllesmereUI._setCDMBar,
+                restore = function() optState.selectedCDMBarIndex = selIdx end,
                 keys = keys,
                 currentKey = currentBar and currentBar.key,
+                -- The bar's menu name (Compare Profiles lists B's bars missing
+                -- in A); nil for the ghost bar, which the menu never lists.
+                label = allInstances and function(key)
+                    for _, b in ipairs(bars) do
+                        if b.key == key then
+                            return (not b.isGhostBar) and EllesmereUI.L(b.name or b.key) or nil
+                        end
+                    end
+                end or nil,
             }
         end,
+        -- Another bar of the cached page may be built hidden: that build keeps
+        -- the live preview and header builder (keepLive in BuildCDMBarsPage).
+        comparePrebuildCached = true,
         onPageCacheRestore = function(pageName)
             -- Same flag management as buildPage
             if pageName ~= PAGE_BUFF_BARS and ns._tbbPlaceholderMode then

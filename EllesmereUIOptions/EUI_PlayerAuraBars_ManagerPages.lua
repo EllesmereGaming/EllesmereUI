@@ -350,6 +350,133 @@ local function DedupedFilterItems()
     end
     return SortFiltersCanonical(out)
 end
+-- Every filter in that order, same-named ones too: the Unit Frames player Buff
+-- Filter (SharedCastAuras_Options.lua), where each needs its own row.
+function ns.PABMP_SortedFilters()
+    return SortFiltersCanonical((ns.PAB_Filters and ns.PAB_Filters()) or {})
+end
+
+-- Compare Profiles: a buff list's filter lanes paired by filter NAME (each
+-- profile numbers its filters itself). head: the list's items (or a function);
+-- its filter rows (dual) give way to one row per name. Get(id, neg) and
+-- Set(id, v, neg) are the dropdown's own; Get reads the profile Compare shows.
+-- A filter only the other profile uses here is an element of its own; its
+-- import creates the filter in A, then sets its lane. A filter of A's names also
+-- compares its spells ("s:" key); that import replaces A's spells with B's.
+-- black: the list's Buff Blacklist: { store(), key, idle(), changed() }.
+function ns.PABMP_CompareFilters(rgn, label, head, Get, Set, black)
+    local function FilterOf(name)
+        local list = (ns.PAB_Filters and ns.PAB_Filters()) or {}
+        for i = 1, #list do
+            if list[i].name == name then return list[i] end
+        end
+    end
+    local function IdOf(name)
+        local f = FilterOf(name)
+        return f and f.id
+    end
+    local function NameOf(k) return type(k) == "string" and k:match("^n:(.*)$") or nil end
+    local function SpellsOf(k) return type(k) == "string" and k:match("^s:(.*)$") or nil end
+    local function Lane(id)
+        if Get(id, true) then return "hide" end
+        if Get(id) then return "show" end
+    end
+    local function Copy(v)
+        if type(v) ~= "table" then return v end
+        local t = {}
+        for k, x in pairs(v) do t[k] = Copy(x) end
+        return t
+    end
+    -- Made when Compare reads the boxes, which it does before the elements.
+    local boxed, names = {}, {}
+    local function Items()
+        if type(head) == "function" then head = head() end
+        local items = {}
+        for _, it in ipairs(type(head) == "table" and head or {}) do
+            if not it.dual then items[#items + 1] = it end
+        end
+        for _, f in ipairs(DedupedFilterItems()) do
+            boxed[f.name] = true
+            names[#names + 1] = f.name
+            items[#items + 1] = { key = "n:" .. f.name, label = f.name, dual = true }
+        end
+        return items
+    end
+    EllesmereUI.CompareCheckItems(rgn, label, Items, function(k, neg)
+        local name = NameOf(k)
+        if not name then return Get(k, neg) end
+        local id = IdOf(name)
+        return id ~= nil and Get(id, neg) or false
+    end, nil, function(k, v, neg)
+        local name = NameOf(k)
+        if not name then return Set(k, v, neg) end
+        local id = IdOf(name)
+        if id ~= nil then Set(id, v, neg) end
+    end)
+    if not EllesmereUI.CompareItems then return end
+    EllesmereUI.CompareItems(rgn, label, function()
+        local out, seen = {}, {}
+        for _, f in ipairs((ns.PAB_Filters and ns.PAB_Filters()) or {}) do
+            local lane = not (boxed[f.name] or seen[f.name]) and Lane(f.id)
+            if lane then
+                seen[f.name] = true
+                -- without its number: A holds the filter under its own
+                local data = {}
+                for k, v in pairs(f) do if k ~= "id" then data[k] = v end end
+                out[#out + 1] = { key = "n:" .. f.name, text = f.name, value = lane,
+                    chip = EllesmereUI.L(lane == "hide" and "Hide" or "Show"), copy = { lane = lane, filter = data } }
+            end
+        end
+        for _, name in ipairs(names) do
+            local f = FilterOf(name)
+            if f then
+                -- ticked ones count; the import takes the unticked along
+                local ticked, n = {}, 0
+                for id, on in pairs(f.spells or {}) do if on then ticked[id], n = true, n + 1 end end
+                out[#out + 1] = { key = "s:" .. name, text = EllesmereUI.Lf("Filter '%1$s': spells", name),
+                    value = ticked, copy = Copy(f.spells or {}),
+                    chip = n == 1 and EllesmereUI.L("1 spell") or EllesmereUI.Lf("%1$d spells", n),
+                    idle = Lane(f.id) == nil, pairOnly = true, diffTip = EllesmereUI.CompareSpellDiff }
+            end
+        end
+        if black then
+            out[#out + 1] = EllesmereUI.CompareSpellList({ key = "blacklist", text = EllesmereUI.L("Buff Blacklist"),
+                idle = black.idle() }, black.store()[black.key])
+        end
+        return out
+    end, function(key, data)
+        if key == "blacklist" and black and type(data) == "table" then
+            black.store()[black.key] = next(data.ids) and data.ids or nil
+            black.changed()
+            return
+        end
+        local sname = SpellsOf(key)
+        if sname then
+            local f = FilterOf(sname)
+            if f and type(data) == "table" then f.spells = Copy(data) end
+            return
+        end
+        local name = NameOf(key)
+        if not name then return end
+        local id = IdOf(name)
+        if type(data) ~= "table" then
+            -- an undo without the import's step: the lanes go off
+            if id ~= nil then Set(id, false, true); Set(id, false) end
+            return
+        end
+        if id == nil and ns.PAB_AddFilter and type(data.filter) == "table" then
+            local f = ns.PAB_AddFilter(name)
+            if not f then return end
+            for k, v in pairs(data.filter) do
+                if k ~= "id" and k ~= "name" then f[k] = Copy(v) end
+            end
+            id = f.id
+        end
+        if id == nil then return end
+        if data.lane == "hide" then Set(id, false); Set(id, true, true)
+        else Set(id, false, true); Set(id, true) end
+    end, nil, true)
+end
 
 -- Custom buff bar sidebar tile subtitle -- was a flat "N spells" (the
 -- RESOLVED spell count, filters expanded), which didn't tell the user
@@ -480,7 +607,18 @@ end
 -- "Selected" plus the "Custom Spell ID" action -- no "Presets" group, there is
 -- nothing to browse. Used by BOTH the default Buffs bar and every custom buff bar
 -- (unified onto one model).
+-- Compare Profiles: the bar a detail pane shows, looked up again in the profile
+-- that shows (EllesmereUI.CompareRebind). resolve is set while a pane builds;
+-- each field builder below points its own cfg parameter at the result.
+local CmpBar = {}
+function CmpBar.Rebind(set)
+    local resolve = CmpBar.resolve
+    if not resolve then return end
+    EllesmereUI.CompareRebind(function() local c = resolve(); if c then set(c) end end)
+end
+
 local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefault)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -595,7 +733,8 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
                 apply()
             end
             if cbRefresh then cbRefresh(true) end
-            EllesmereUI:RefreshPage()
+            -- Compare Profiles names the filters as the page is built
+            EllesmereUI:RefreshPage(EllesmereUI.ProfileCompareActive() or nil)
         end
         local function FilterItems()
             local filters = DedupedFilterItems()
@@ -641,68 +780,71 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             end
             return items
         end
+        local function FilterGet(k, neg)
+            if k == PAB_ALL_BUFFS_KEY then return AllBuffsOn() end
+            if k == PAB_HAS_DURATION_KEY then return cfg.hasDuration == true end
+            if neg then
+                local nf = cfg.negFilters
+                return nf and nf[k] == true
+            end
+            local f = cfg.filters
+            return f and f[k] == true
+        end
+        local function FilterSet(k, v, neg)
+            if k == PAB_ALL_BUFFS_KEY then
+                cfg.showAllBuffs = v
+                -- Mutually exclusive with Has Duration -- both are broad-content
+                -- modes. The show/hide lanes PERSIST across mode flips (the hide
+                -- lane subtracts in both modes; the show lane simply goes dormant
+                -- while broad content is on). Extra Spells stay untouched.
+                cfg.hasDuration = nil
+                apply()
+                -- Non-force, same as every other row: the open menu
+                -- refreshes its own checks/locks in place, so a mode
+                -- flip must not tear the page down under it.
+                EllesmereUI:RefreshPage()
+                return
+            end
+            if k == PAB_HAS_DURATION_KEY then
+                cfg.hasDuration = v or nil
+                -- Mutually exclusive with All Buffs (a broad-content mode of its
+                -- own); lanes persist, same as All Buffs.
+                if v then cfg.showAllBuffs = false end
+                apply()
+                EllesmereUI:RefreshPage()
+                return
+            end
+            -- Two-lane real-filter write: checking one lane clears the other;
+            -- emptied lane tables drop to nil (saved-variable hygiene).
+            if neg then
+                cfg.negFilters = cfg.negFilters or {}
+                cfg.negFilters[k] = v or nil
+                if not next(cfg.negFilters) then cfg.negFilters = nil end
+                if v and cfg.filters then cfg.filters[k] = nil end
+            else
+                cfg.filters = cfg.filters or {}
+                cfg.filters[k] = v or nil
+                if v and cfg.negFilters then
+                    cfg.negFilters[k] = nil
+                    if not next(cfg.negFilters) then cfg.negFilters = nil end
+                end
+            end
+            if cfg.filters and not next(cfg.filters) then cfg.filters = nil end
+            apply()
+            -- Non-force: runs only the registered lightweight refresh callbacks
+            -- (e.g. the sidebar tile's subtitleFn) in-place, unlike
+            -- RefreshPage(true) which would tear down and rebuild the whole page --
+            -- and close this open dropdown mid multi-select.
+            EllesmereUI:RefreshPage()
+        end
+        -- Compare Profiles: the filters paired by name (ids are per profile)
+        ns.PABMP_CompareFilters(rgn, "Filters", FilterItems, FilterGet, FilterSet, { key = "blacklist",
+            store = function() return cfg end, idle = function() return not BroadOn() end, changed = function() apply() end })
         local warnClosed
         local cbDD
         cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
-            FilterItems,
-            function(k, neg)
-                if k == PAB_ALL_BUFFS_KEY then return AllBuffsOn() end
-                if k == PAB_HAS_DURATION_KEY then return cfg.hasDuration == true end
-                if neg then
-                    local nf = cfg.negFilters
-                    return nf and nf[k] == true
-                end
-                local f = cfg.filters
-                return f and f[k] == true
-            end,
-            function(k, v, neg)
-                if k == PAB_ALL_BUFFS_KEY then
-                    cfg.showAllBuffs = v
-                    -- Mutually exclusive with Has Duration -- both are broad-content
-                    -- modes. The show/hide lanes PERSIST across mode flips (the hide
-                    -- lane subtracts in both modes; the show lane simply goes dormant
-                    -- while broad content is on). Extra Spells stay untouched.
-                    cfg.hasDuration = nil
-                    apply()
-                    -- Non-force, same as every other row: the open menu
-                    -- refreshes its own checks/locks in place, so a mode
-                    -- flip must not tear the page down under it.
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                if k == PAB_HAS_DURATION_KEY then
-                    cfg.hasDuration = v or nil
-                    -- Mutually exclusive with All Buffs (a broad-content mode of its
-                    -- own); lanes persist, same as All Buffs.
-                    if v then cfg.showAllBuffs = false end
-                    apply()
-                    EllesmereUI:RefreshPage()
-                    return
-                end
-                -- Two-lane real-filter write: checking one lane clears the other;
-                -- emptied lane tables drop to nil (saved-variable hygiene).
-                if neg then
-                    cfg.negFilters = cfg.negFilters or {}
-                    cfg.negFilters[k] = v or nil
-                    if not next(cfg.negFilters) then cfg.negFilters = nil end
-                    if v and cfg.filters then cfg.filters[k] = nil end
-                else
-                    cfg.filters = cfg.filters or {}
-                    cfg.filters[k] = v or nil
-                    if v and cfg.negFilters then
-                        cfg.negFilters[k] = nil
-                        if not next(cfg.negFilters) then cfg.negFilters = nil end
-                    end
-                end
-                if cfg.filters and not next(cfg.filters) then cfg.filters = nil end
-                apply()
-                -- Non-force: runs only the registered lightweight refresh callbacks
-                -- (e.g. the sidebar tile's subtitleFn) in-place, unlike
-                -- RefreshPage(true) which would tear down and rebuild the whole page --
-                -- and close this open dropdown mid multi-select.
-                EllesmereUI:RefreshPage()
-            end,
+            FilterItems, FilterGet, FilterSet,
             nil, 12, nil, nil, function()
                 if warnClosed then warnClosed() end
             end, { undoDeep = function() return cfg end, undoAfter = function() apply() end })
@@ -787,6 +929,26 @@ local function BuildAssignedBuffsFields(frame, fontPath, sy, cfg, apply, isDefau
             for i = 1, #rest do items[#items + 1] = rest[i] end
             return items
         end
+        -- Compare Profiles: a spell of the shown profile's list with no box
+        -- here (a custom ID only the other profile has) counts on its own.
+        -- The list is long: made when Compare reads the boxes.
+        local boxed = {}
+        EllesmereUI.CompareCheckItems(rgn, "Extra Spells", function()
+            local list = ExtraItems()
+            for _, it in ipairs(list) do
+                if it.key ~= nil and not it.isHeader and not it.isTopAction then boxed[it.key] = true end
+            end
+            return list
+        end, HasDirect)
+        if EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(rgn, "Extra Spells", function()
+                local out = {}
+                for _, id in ipairs(cfg.spells or {}) do
+                    if not boxed[id] then out[#out + 1] = { key = id, text = SpellEntry(id).label, value = true } end
+                end
+                return out
+            end, true)   -- an import ticks the id in the dropdown below
+        end
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
             ExtraItems,
@@ -834,6 +996,7 @@ end
 -- class and persist across mode flips. Used by BOTH the default Debuffs bar and
 -- every custom debuff bar.
 local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -928,24 +1091,25 @@ local function BuildAssignedDebuffsFields(frame, fontPath, sy, cfg, apply)
                 if not next(cfg.negClassFilters) then cfg.negClassFilters = nil end
             end
         end
+        local function FilterGet(k, neg)
+            if k == PAB_ALL_DEBUFFS_KEY then return AllOn() end
+            if k == PAB_DEBUFF_HAS_DUR_KEY then return cfg.hasDuration == true end
+            if k == PAB_HIDE_EXH_KEY then return cfg.hideExhaustion == true end
+            if k == PAB_MATCH_ANY_KEY or k == PAB_MATCH_ALL_KEY then
+                return (k == PAB_MATCH_ALL_KEY) == MatchAll()
+            end
+            if neg then
+                local nf = cfg.negClassFilters
+                return nf and nf[k] == true
+            end
+            local f = cfg.classFilters
+            return f and f[k] == true
+        end
+        EllesmereUI.CompareCheckItems(rgn, "Filters", FilterItems, FilterGet)
         local warnClosed
         local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rgn, 190, rgn:GetFrameLevel() + 2,
-            FilterItems,
-            function(k, neg)
-                if k == PAB_ALL_DEBUFFS_KEY then return AllOn() end
-                if k == PAB_DEBUFF_HAS_DUR_KEY then return cfg.hasDuration == true end
-                if k == PAB_HIDE_EXH_KEY then return cfg.hideExhaustion == true end
-                if k == PAB_MATCH_ANY_KEY or k == PAB_MATCH_ALL_KEY then
-                    return (k == PAB_MATCH_ALL_KEY) == MatchAll()
-                end
-                if neg then
-                    local nf = cfg.negClassFilters
-                    return nf and nf[k] == true
-                end
-                local f = cfg.classFilters
-                return f and f[k] == true
-            end,
+            FilterItems, FilterGet,
             function(k, v, neg)
                 if k == PAB_ALL_DEBUFFS_KEY then
                     -- Stores the raw boolean directly (nil must mean "on",
@@ -1033,6 +1197,7 @@ end
 -- here (Sort Method's option set is now shared between buffs/debuffs, see
 -- SORT_METHOD_VALUES' doc comment) but kept for callers/future per-polarity fields.
 local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -1213,6 +1378,7 @@ local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
 end
 
 local function FontOutlineField(cfg, apply)
+    CmpBar.Rebind(function(c) cfg = c end)
     return {
         type = "dropdown", text = "Font Outline",
         values = FONT_OUTLINE_VALUES, order = FONT_OUTLINE_ORDER,
@@ -1226,6 +1392,7 @@ end
 -- Spacing (+row-spacing cog); Icon Shape | Icon Zoom; remaining toggles are
 -- packed by polarity without placeholder slots.
 local function BuildDisplayFields(frame, fontPath, sy, cfg, apply, isBuff)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -1782,6 +1949,7 @@ end
 -- Default and custom Buffs/Debuffs bars. The shared Visibility row picks when the
 -- bar is shown; outside those conditions it dims to Hidden Opacity (0 = fully hidden).
 local function BuildVisibilityFields(frame, fontPath, sy, cfg)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     -- Neither row changes how the bar is drawn: only the visibility pass runs.
     local function apply()
@@ -1818,6 +1986,7 @@ local DISPEL_ICON_POS_VALUES = {
 local DISPEL_ICON_POS_ORDER = { "none", "topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom", "bottomright" }
 
 local function BuildDispelColorFields(frame, fontPath, sy, cfg, apply)
+    CmpBar.Rebind(function(c) cfg = c end)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
     local _, hh = 0, 0
@@ -1919,15 +2088,34 @@ local function BuildFxEffects(frame, sy, cfg, apply)
     -- host: the shared controls offer only what renders there.
     local GO = EllesmereUI.GlowOptions
 
+    -- Compare Profiles: entries bind by index in the bar that shows; one the
+    -- shown profile lacks reads as unset, and Hold to Peek keeps A's extra
+    -- ones (struck). The add link counts entries only the other one has.
+    local resolve = CmpBar.resolve
+    CmpBar.Rebind(function(c) cfg = c end)
+    local function FxAt(i)
+        local c = resolve and resolve()
+        return c and c.fxList and c.fxList[i]
+    end
+    local CIA = EllesmereUI.CompareInA
+    local aList = resolve and CIA and CIA(function() local c = resolve(); return c and c.fxList end)
+    local n = math.max(#list, type(aList) == "table" and #aList or 0)
+    local inPeek = CIA and CIA(function() return true end)
+
     -- One "ICON EFFECTS" section block per list entry.
-    for bi = 1, #list do
+    for bi = 1, n do
         local e = list[bi]
+        local kept = not e
+        if kept then e = aList[bi] end
         if not e.filters then e.filters = {} end
+        local rowFrom = resolve and EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(frame)
+        CmpBar.Rebind(function() local x = FxAt(bi); if x then e = x end end)
 
         local hdrRgn
         hdrRgn, hh = W:SectionHeader(frame, "ICON EFFECTS", sy); sy = sy - hh
-        -- Remove X right after the section title text
-        if hdrRgn then
+        -- Remove X right after the section title text (none on a hidden
+        -- build's absorber row)
+        if hdrRgn and not EllesmereUI._prebuilding and not inPeek then
             local del = CreateFrame("Button", nil, hdrRgn)
             del:SetSize(14, 14)
             if hdrRgn._label then
@@ -1972,6 +2160,11 @@ local function BuildFxEffects(frame, sy, cfg, apply)
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end
             local items = ns.PAB_FxClassItems and ns.PAB_FxClassItems() or {}
+            if EllesmereUI.CompareCheckItems then
+                EllesmereUI.CompareCheckItems(rgn, "Filters", items, function(k)
+                    return e.filters ~= nil and e.filters[k] == true
+                end)
+            end
             local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 190, rgn:GetFrameLevel() + 2, items,
                 function(k) return e.filters[k] == true end,
@@ -2032,31 +2225,66 @@ local function BuildFxEffects(frame, sy, cfg, apply)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
+        if rowFrom and EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(frame, rowFrom, function() return FxAt(bi) ~= nil end)
+        end
     end
 
     -- "Add Icon Effects Per-Filter" accent text link (centered)
     do
-        local ar, ag, ab = 1, 0.82, 0.30
-        if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
-        local addBtn = CreateFrame("Button", nil, frame)
-        addBtn:SetHeight(22)
-        addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
-        addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
-        local lbl = addBtn:CreateFontString(nil, "OVERLAY")
-        local fp = (EllesmereUI.GetFontPath("unitFrames")) or "Fonts\\FRIZQT__.TTF"
-        lbl:SetFont(fp, 16, "")
-        lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
-        lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
-        lbl:SetTextColor(ar, ag, ab)
-        lbl:SetAlpha(0.9)
-        addBtn:SetWidth(lbl:GetStringWidth() + 8)
-        addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
-        addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
-        addBtn:SetScript("OnClick", function()
-            cfg.fxList = cfg.fxList or {}
-            cfg.fxList[#cfg.fxList + 1] = { filters = {} }
-            EllesmereUI:RefreshPage(true)
-        end)
+        -- A hidden build only counts the slot's entries: no link, a bare table.
+        local addBtn
+        if not EllesmereUI._prebuilding then
+            local ar, ag, ab = 1, 0.82, 0.30
+            if EllesmereUI.GetAccentColor then ar, ag, ab = EllesmereUI.GetAccentColor() end
+            addBtn = CreateFrame("Button", nil, frame)
+            addBtn:SetHeight(22)
+            addBtn:SetPoint("TOP", frame, "TOP", 0, sy - 17)
+            addBtn:SetFrameLevel(frame:GetFrameLevel() + 2)
+            local lbl = addBtn:CreateFontString(nil, "OVERLAY")
+            local fp = (EllesmereUI.GetFontPath("unitFrames")) or "Fonts\\FRIZQT__.TTF"
+            lbl:SetFont(fp, 16, "")
+            lbl:SetPoint("CENTER", addBtn, "CENTER", 0, 0)
+            lbl:SetText(EllesmereUI.L("Add Icon Effects Per-Filter"))
+            lbl:SetTextColor(ar, ag, ab)
+            lbl:SetAlpha(0.9)
+            addBtn:SetWidth(lbl:GetStringWidth() + 8)
+            addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
+            addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
+            addBtn:SetScript("OnClick", function()
+                cfg.fxList = cfg.fxList or {}
+                cfg.fxList[#cfg.fxList + 1] = { filters = {} }
+                EllesmereUI:RefreshPage(true)
+            end)
+        end
+        if resolve and EllesmereUI.CompareItems then
+            local slot = {}
+            if addBtn then
+                slot = CreateFrame("Frame", nil, frame)
+                slot:SetPoint("TOPLEFT", addBtn, "TOPLEFT", -36, 9)
+                slot:SetPoint("BOTTOMRIGHT", addBtn, "BOTTOMRIGHT", 36, -9)
+            end
+            EllesmereUI.CompareItems(slot, "Add Icon Effects Per-Filter", function()
+                local c, out = resolve(), {}
+                local l = c and c.fxList or {}
+                for i = n + 1, #l do
+                    out[#out + 1] = { key = i, text = EllesmereUI.Lf("Icon Effects %1$d", i), value = l[i] }
+                end
+                return out
+            end, function(i, e)
+                -- an import appends the other profile's entry; undo removes it
+                local c = resolve()
+                if not c then return end
+                c.fxList = c.fxList or {}
+                if e then
+                    if i == #c.fxList + 1 then c.fxList[i] = e end
+                elseif c.fxList[i] then table.remove(c.fxList, i) end
+            end, function(i)
+                -- entries keep their number: the ones before it come first
+                local c = resolve()
+                if i > #(c and c.fxList or {}) + 1 then return "Import the entries before it first" end
+            end)
+        end
         sy = sy - 17 - 22 - 8
     end
     return sy
@@ -2103,6 +2331,7 @@ local function WrapCompensatedBody(parentFrame, topOffset)
     scroll:SetPoint("BOTTOMRIGHT", parentFrame, "BOTTOMRIGHT", padDiff, 0)
     scroll:SetFrameLevel(parentFrame:GetFrameLevel() + 1)
     scroll:SetClipsChildren(true)
+    if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(scroll) end
 
     local body = CreateFrame("Frame", nil, scroll)
     body:SetSize(visibleW + padDiff * 2, 10) -- finalized by FinalizeCompensatedBody
@@ -2127,6 +2356,7 @@ local function WrapCompensatedBody(parentFrame, topOffset)
             scroll:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", -padDiff, newTopOffset)
             scroll:SetPoint("BOTTOMRIGHT", parentFrame, "BOTTOMRIGHT", padDiff, 0)
             if body._pabUpdateThumb then body._pabUpdateThumb() end
+            if EllesmereUI.ComparePreviewBand then EllesmereUI.ComparePreviewBand(scroll) end
         end)
     end
 
@@ -2180,6 +2410,11 @@ local function BuildDefaultBarDetail(frame, fontPath, isBuff)
     -- reachable without them.
     if ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(s) end
     local cfg = isBuff and ns.PAB_DefaultBuffsCfg(s) or ns.PAB_DefaultDebuffsCfg(s)
+    CmpBar.resolve = function()
+        local s2 = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+        return s2 and (isBuff and ns.PAB_DefaultBuffsCfg(s2) or ns.PAB_DefaultDebuffsCfg(s2))
+    end
+    CmpBar.Rebind(function(c) cfg = c; s = ns.db.profile.playerAuraBars end)
 
     local function ApplyBar()
         if ns.PAB_Restyle then ns.PAB_Restyle() end
@@ -2208,14 +2443,20 @@ local function BuildDefaultBarDetail(frame, fontPath, isBuff)
         sy = BuildDispelColorFields(body, fontPath, sy, cfg, ApplyBar)
         sy = BuildFxEffects(body, sy, cfg, ApplyBar)
     end
+    CmpBar.resolve = nil
     FinalizeCompensatedBody(body, sy)
 end
 -- Sidebar tile: the shared manager tile at this page's 58px height, with a
 -- 14px pencil and a narrower text inset when there is no pill.
+-- cmpKey: the bar's Compare Profiles key ("buff:default", "debuff:7").
 local function BuildTile(parentFrame, y, opts)
     opts.height, opts.textRight = TILE_H, opts.showToggle and -52 or -16
     opts.editSize, opts.editSnap = 14, true
-    return EllesmereUI.BuildManagerTile(parentFrame, y, opts)
+    local h, tile = EllesmereUI.BuildManagerTile(parentFrame, y, opts)
+    if opts.cmpKey and EllesmereUI.CompareTile then
+        EllesmereUI.CompareTile(tile, "EllesmereUIUnitFrames", "Player Aura Bars", opts.cmpKey)
+    end
+    return h, tile
 end
 
 -- Sidebar "Add New" button (Raid Frames Buff Manager parity: solid green
@@ -2241,6 +2482,7 @@ local function AddNewButton(parentFrame, y, width, label, onClick)
     lbl:SetTextColor(1, 1, 1)
     lbl:SetPoint("CENTER")
     lbl:SetText(label)
+    EllesmereUI.DimInPreview(addBtn)
     addBtn:SetScript("OnEnter", function()
         addBg:SetColorTexture(accentColor.r, accentColor.g, accentColor.b, 1)
     end)
@@ -2293,6 +2535,9 @@ local function BuildBuffBarDetail(frame, fontPath, bar)
     local sPAB = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
     if sPAB and ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(sPAB) end
     local function ApplyBar() Apply(true, bar.id) end
+    local barId = bar.id
+    CmpBar.resolve = function() return ns.PAB_GetCustomBuffBar and ns.PAB_GetCustomBuffBar(barId) end
+    CmpBar.Rebind(function(c) bar = c end)
 
     local scrollTop = 0
     if ns.PAB_BuildPreviewBox then
@@ -2305,6 +2550,7 @@ local function BuildBuffBarDetail(frame, fontPath, bar)
     by = BuildCoreFields(body, fontPath, by, bar, ApplyBar, true)
     by = BuildDisplayFields(body, fontPath, by, bar, ApplyBar, true)
     by = BuildVisibilityFields(body, fontPath, by, bar)
+    CmpBar.resolve = nil
     FinalizeCompensatedBody(body, by)
 end
 
@@ -2321,6 +2567,9 @@ local function BuildDebuffBarDetail(frame, fontPath, bar)
     local sPAB = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
     if sPAB and ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(sPAB) end
     local function ApplyBar() Apply(false, bar.id) end
+    local barId = bar.id
+    CmpBar.resolve = function() return ns.PAB_GetCustomDebuffBar and ns.PAB_GetCustomDebuffBar(barId) end
+    CmpBar.Rebind(function(c) bar = c end)
 
     local scrollTop = 0
     if ns.PAB_BuildPreviewBox then
@@ -2335,6 +2584,7 @@ local function BuildDebuffBarDetail(frame, fontPath, bar)
     by = BuildVisibilityFields(body, fontPath, by, bar)
     by = BuildDispelColorFields(body, fontPath, by, bar, ApplyBar)
     by = BuildFxEffects(body, by, bar, ApplyBar)
+    CmpBar.resolve = nil
     FinalizeCompensatedBody(body, by)
 end
 
@@ -2507,7 +2757,11 @@ BuildFilterEditor = function()
     end
     if not pabFilterSel and filters[1] then pabFilterSel = filters[1].id end
 
-    local function Rebuild() BuildFilterEditor() end
+    -- Compare Profiles counts a filter's name and spells
+    local function Rebuild()
+        BuildFilterEditor()
+        if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
+    end
     local function ApplyAll()
         -- A popup of the editor may answer after the close: no close follows
         -- that one, so it reloads the player unit frame itself.
@@ -2520,6 +2774,7 @@ BuildFilterEditor = function()
         -- Every custom bar, editing-spec buckets included: a filter edit
         -- changes any bar assigned to it, whichever bucket owns the bar.
         if ns.PAB_ReloadAllCustomBars then ns.PAB_ReloadAllCustomBars() end
+        if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
     end
     local function EditorInput(opts)
         EllesmereUI:ShowInputPopup(opts)
@@ -3071,6 +3326,235 @@ function ns.PABMP_ClosePopups()
 end
 
 -------------------------------------------------------------------------------
+--  Compare Profiles: one variant per bar ("buff:default", "debuff:7"), in
+--  every editing-spec bucket. The setter selects the bar in its own bucket;
+--  restore puts the sidebar selection back as it was when read.
+-------------------------------------------------------------------------------
+function CmpBar.Parse(key)
+    local kind, id = tostring(key):match("^(%a+):(.+)$")
+    if id ~= "default" then id = tonumber(id) or id end
+    return kind, id
+end
+
+function ns.PABMP_CompareVariants()
+    local s = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+    if not s then return nil end
+    local keys, names, buckets = {}, {}, {}
+    local function Add(kind, id, name, bucket)
+        local k = kind .. ":" .. tostring(id)
+        if names[k] then return end
+        keys[#keys + 1], names[k], buckets[k] = k, name, bucket
+    end
+    local function AddList(kind, list, fallback, bucket)
+        for i = 1, #(list or {}) do Add(kind, list[i].id, L(list[i].name or fallback), bucket) end
+    end
+    -- The built-in bars stand down under Use Blizzard Buffs (their tiles hide).
+    if s.useBlizzardBuffs ~= true then
+        -- Read only: PAB_DefaultBuffsCfg would create the table.
+        Add("buff", "default", DefaultBuffBarName(s.defaultBuffs or {}), "allspecs")
+        Add("debuff", "default", L("Debuffs"), "allspecs")
+    end
+    AddList("buff", s.customBuffBars, "Buff Bar", "allspecs")
+    AddList("debuff", s.customDebuffBars, "Debuff Bar", "allspecs")
+    local st, order = s.pabSpecBars, {}
+    for bk in pairs(st or {}) do order[#order + 1] = bk end
+    table.sort(order)
+    for _, bk in ipairs(order) do
+        AddList("buff", st[bk].buffBars, "Buff Bar", bk)
+        AddList("debuff", st[bk].debuffBars, "Debuff Bar", bk)
+    end
+    -- An inherited tile shows its owner bar: that bar's key.
+    local cur = pabInhSel or pabSel
+    cur = cur and (cur.kind .. ":" .. tostring(cur.id))
+    if cur and not names[cur] then cur = nil end
+    local spec = pabSpecSel
+    local sel = pabSel and { kind = pabSel.kind, id = pabSel.id }
+    local inh = pabInhSel and { kind = pabInhSel.kind, group = pabInhSel.group, id = pabInhSel.id }
+    return {
+        keys = keys, currentKey = cur,
+        label = function(k) return names[k] end,
+        -- the Editing Spec entry a bar sits in
+        group = function(k) return buckets[k] end,
+        -- entries are paired by number: B's copy has A's (_compareAlign)
+        byContent = function() return true end,
+        -- No page refresh: Compare calls it inside its profile swap.
+        setter = function(k)
+            local kind, id = CmpBar.Parse(k)
+            pabSel, pabInhSel = { kind = kind, id = id }, nil
+            pabSpecSel = buckets[k] or "allspecs"
+        end,
+        restore = function()
+            pabSpecSel = spec
+            pabSel = sel and { kind = sel.kind, id = sel.id }
+            pabInhSel = inh and { kind = inh.kind, group = inh.group, id = inh.id }
+        end,
+    }
+end
+
+-- Compare Profiles: B's copy takes A's bar numbers (one counter for buff and
+-- debuff bars of every bucket); the per-spec disables follow. Writes the copy
+-- only; returns old number -> new and the bars' Unlock Mode key prefixes.
+do
+    local function Bars(p, bk, buff)
+        local s = p and p.playerAuraBars
+        if type(s) ~= "table" then return nil end
+        if bk == "allspecs" then return buff and s.customBuffBars or not buff and s.customDebuffBars or nil end
+        local b = type(s.pabSpecBars) == "table" and s.pabSpecBars[bk]
+        return type(b) == "table" and (buff and b.buffBars or not buff and b.debuffBars) or nil
+    end
+    EllesmereUI._compareAlign = EllesmereUI._compareAlign or {}
+    EllesmereUI._compareAlign.EllesmereUIUnitFrames = function(copy, live)
+        -- B's one-time filter conversions (Show / Hide lanes), which the game
+        -- runs only on the active profile; each leaves its own stamp
+        if type(copy.player) == "table" and ns.UF_EnsurePlayerAuraLanes then ns.UF_EnsurePlayerAuraLanes(copy.player) end
+        local s, a = copy.playerAuraBars, live and live.playerAuraBars or {}
+        if type(s) ~= "table" then return end
+        if ns.PAB_EnsureDebuffFilterV2 then ns.PAB_EnsureDebuffFilterV2(s) end
+        if ns.PAB_EnsureBarEnable then ns.PAB_EnsureBarEnable(s) end
+        -- spells the addon added to its own filters since B was last loaded:
+        -- a switch to B would add them, so they are no difference
+        if ns.db and ns.PAB_ImportBM2Filters then
+            EllesmereUI.CompareOnProfile(ns.db, copy, ns.PAB_ImportBM2Filters)
+        end
+        local function Same(x, y) return x.name == y.name end
+        local groups, dead, order, buckets = {}, {}, {}, { allspecs = true }
+        for bk in pairs(s.pabSpecBars or {}) do buckets[bk] = true end
+        for bk, b in pairs(a.pabSpecBars or {}) do
+            buckets[bk] = true
+            for id in pairs(type(b) == "table" and b.inhDis or {}) do dead[id] = true end
+        end
+        for bk in pairs(buckets) do order[#order + 1] = bk end
+        table.sort(order)
+        for _, bk in ipairs(order) do
+            for _, buff in ipairs({ true, false }) do
+                groups[#groups + 1] = { a = Bars(live, bk, buff), b = Bars(copy, bk, buff), same = Same }
+            end
+        end
+        local map = EllesmereUI.CompareRenumber(groups, a.nextBarId, dead)
+        for _, b in pairs(s.pabSpecBars or {}) do
+            if type(b) == "table" and type(b.inhDis) == "table" then
+                local t = {}
+                for id, v in pairs(b.inhDis) do if map[id] then t[map[id]] = v end end
+                b.inhDis = t
+            end
+        end
+        return map, { "PAB_CustomBuff_", "PAB_CustomDebuff_" }
+    end
+
+    -- The bars only B has (EllesmereUI.CompareGhostTiles).
+    local function Find(e)
+        for _, b in ipairs(Bars(ns.db.profile, e.bucket, e.kind == "buff") or {}) do
+            if b.id == e.src.id then return b end
+        end
+    end
+    local function Plan(e)
+        local bp = EllesmereUI.CompareOtherProfile and EllesmereUI.CompareOtherProfile("EllesmereUIUnitFrames")
+        local function List(p)
+            local s = p and p.playerAuraBars
+            return s and s.pabFilters and s.pabFilters.list
+        end
+        return EllesmereUI.CompareFilters(e.src, { "filters", "negFilters" }, List(bp), List(ns.db.profile))
+    end
+    EllesmereUI._compareTiles = EllesmereUI._compareTiles or {}
+    EllesmereUI._compareTiles.EllesmereUIUnitFrames = EllesmereUI._compareTiles.EllesmereUIUnitFrames or {}
+    EllesmereUI._compareTiles.EllesmereUIUnitFrames["Player Aura Bars"] = {
+        title = "New bars", new = "New bar", keep = { nextBarId = true, nextId = true },
+        entries = function(p)
+            local out = {}
+            local function Add(bk, group)
+                for _, buff in ipairs({ true, false }) do
+                    local kind = buff and "buff" or "debuff"
+                    for _, b in ipairs(Bars(p, bk, buff) or {}) do
+                        if b.id ~= nil then
+                            out[#out + 1] = { key = kind .. ":" .. tostring(b.id), bucket = bk, src = b, kind = kind, group = group,
+                                name = L(b.name or (buff and "Buff Bar" or "Debuff Bar")) }
+                        end
+                    end
+                end
+            end
+            Add(pabSpecSel)
+            for _, g in ipairs(ns.PAB_InheritedGroupsFor and ns.PAB_InheritedGroupsFor(pabSpecSel) or {}) do
+                Add(g, SPEC_GROUP_INFO[g] and L(SPEC_GROUP_INFO[g].name) or g)
+            end
+            return out
+        end,
+        face = function(b, e)
+            local buff = e.kind == "buff"
+            return nil, { (buff and BuildBuffBarSubtitle or BuildDebuffBarSubtitle)(b) }
+        end,
+        rows = function(e)
+            local out, plan = {}, Plan(e)
+            local _, aName
+            if EllesmereUI.CompareOtherProfile then _, aName = EllesmereUI.CompareOtherProfile("EllesmereUIUnitFrames") end
+            for _, f in ipairs(plan.new) do
+                out[#out + 1] = { text = EllesmereUI.Lf("Also adds the filter '%1$s' to '%2$s'", tostring(f.name), aName or "?") }
+            end
+            for _, n in ipairs(plan.other) do
+                out[#out + 1] = { warn = true, text = EllesmereUI.Lf("Uses your filter '%1$s', which has other spells", tostring(n)) }
+            end
+            return out
+        end,
+        has = function(e) return Find(e) ~= nil end,
+        add = function(e)
+            local buff, id = e.kind == "buff", e.src.id
+            local bar = not Find(e) and ns.PAB_CopyCustomBar(buff, e.src, e.bucket)
+            if not bar then return end
+            bar.id = id
+            Plan(e).Put(bar, function(f) return ns.PAB_AddFilter(f.name) end)
+            local s = ns.db.profile.playerAuraBars
+            s.nextBarId = math.max(s.nextBarId or 1, id + 1)
+            Apply(buff, id)
+        end,
+        after = function()
+            if ns.PAB_ReloadAllCustomBars then ns.PAB_ReloadAllCustomBars() end
+            if ns.PAB_RegisterUnlock then ns.PAB_RegisterUnlock() end
+        end,
+    }
+end
+
+-- A Compare hidden build: the selected bar's fields on `parent`, with none of
+-- the page's live parts (root, preview box, title, filter import, undo view).
+function CmpBar.Build(parent, yOffset)
+    local s = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+    if not (s and pabSel) then return 0 end
+    local fontPath = (EllesmereUI.GetFontPath("unitFrames")) or "Fonts\\FRIZQT__.TTF"
+    local isBuff, id = pabSel.kind == "buff", pabSel.id
+    local isDefault = id == "default"
+    local apply
+    if isDefault then
+        CmpBar.resolve = function()
+            local s2 = ns.db and ns.db.profile and ns.db.profile.playerAuraBars
+            return s2 and (isBuff and ns.PAB_DefaultBuffsCfg(s2) or ns.PAB_DefaultDebuffsCfg(s2))
+        end
+        apply = function()
+            if ns.PAB_Restyle then ns.PAB_Restyle() end
+            if ns.PAB_ApplyLiveConfig then ns.PAB_ApplyLiveConfig(isBuff) end
+        end
+    else
+        local get = isBuff and ns.PAB_GetCustomBuffBar or ns.PAB_GetCustomDebuffBar
+        CmpBar.resolve = function() return get and get(id) end
+        apply = function() Apply(isBuff, id) end
+    end
+    local cfg = CmpBar.resolve()
+    if not cfg then CmpBar.resolve = nil; return 0 end
+    local y = yOffset or 0
+    if isBuff then
+        y = BuildAssignedBuffsFields(parent, fontPath, y, cfg, apply, isDefault or nil)
+    else
+        y = BuildAssignedDebuffsFields(parent, fontPath, y, cfg, apply)
+    end
+    y = BuildCoreFields(parent, fontPath, y, cfg, apply, isBuff)
+    y = BuildDisplayFields(parent, fontPath, y, cfg, apply, isBuff)
+    y = BuildVisibilityFields(parent, fontPath, y, cfg)
+    if not isBuff then
+        y = BuildDispelColorFields(parent, fontPath, y, cfg, apply)
+        y = BuildFxEffects(parent, y, cfg, apply)
+    end
+    CmpBar.resolve = nil
+    return math.abs(y)
+end
+
+-------------------------------------------------------------------------------
 --  Page entry point
 -------------------------------------------------------------------------------
 
@@ -3092,6 +3576,8 @@ function ns.PABMP_ParkRoot()
 end
 
 function ns.PABMP_BuildPage(pageName, parent, yOffset)
+    CmpBar.resolve = nil
+    if EllesmereUI._comparePrebuild then return CmpBar.Build(parent, yOffset) end
     local scrollFrame = EllesmereUI._scrollFrame
     if not scrollFrame then return 0 end
     -- The refresh callbacks of the previous render of this root leave the live
@@ -3112,7 +3598,9 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     end
 
     local parentW = scrollFrame:GetWidth()
-    local fullH = scrollFrame:GetHeight()
+    -- Compare Profiles' preview banner covers the page's top
+    local cmpTop = EllesmereUI.ComparePreviewTop and EllesmereUI.ComparePreviewTop() or 0
+    local fullH = scrollFrame:GetHeight() - cmpTop
     local sidebarW = floor(parentW * 0.28) - 20
     local leftW = parentW - sidebarW
 
@@ -3121,6 +3609,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     -- replaced is parked.
     local outerRoot = PoolKept(ns, "pabRoot", "Frame", scrollFrame)
     outerRoot:SetAllPoints(scrollFrame)
+    if cmpTop > 0 then outerRoot:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, -cmpTop) end
     outerRoot:SetFrameLevel(scrollFrame:GetFrameLevel() + 5)
     if ns._pabRoot ~= outerRoot then ns.PABMP_ParkRoot() end
     if EllesmereUI._pickMenu then EllesmereUI._pickMenu:Hide() end
@@ -3321,6 +3810,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             knob:SetVertexColor(0.5, 0.5, 0.5, 1)
         end
         btn:SetScript("OnClick", function() onToggle(not state) end)
+        EllesmereUI.DimInPreview(btn)
         if tooltip then
             row:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(row, tooltip) end)
             row:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -3404,11 +3894,16 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 pabSpecSel = v
                 pabSel = { kind = "buff", id = "default" }
                 pabInhSel = nil
+                if EllesmereUI.ComparePreviewSpec and EllesmereUI.ComparePreviewSpec() then return end
                 EllesmereUI:RefreshPage(true)
             end)
         -- Switches the view only: no undo step (a step keeps its own view).
         specDD._undoView = true
         specDD:SetPoint("TOP", sidebarOuter, "TOPLEFT", floor(sidebarW / 2), fixedY)
+        -- Compare Profiles: each spec counts its differing bars
+        if EllesmereUI.CompareGroupMenu then
+            EllesmereUI.CompareGroupMenu(specDD, "EllesmereUIUnitFrames", "Player Aura Bars", specDDValues._menuOpts)
+        end
         fixedY = fixedY - 36
     end
     fixedY = SectionDivider(fixedY)
@@ -3508,6 +4003,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                     width = sidebarW, fontPath = fontPath,
                     title = L(bar.name or (isBuff and "Buff Bar" or "Debuff Bar")),
                     subtitle = gname,
+                    cmpKey = kind .. ":" .. tostring(bar.id),
                     inheritedTooltip = EllesmereUI.Lf("Inherited from %1$s. Editable only there.", gname),
                     selected = (pabInhSel and pabInhSel.kind == kind
                         and pabInhSel.group == gkey and pabInhSel.id == bar.id) and true or false,
@@ -3533,6 +4029,12 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
         return tileY
     end
 
+    -- Compare Profiles: the bars only the other profile has, at each half's end
+    local function GhostBars(child, y, kind)
+        if not EllesmereUI.CompareGhostTiles then return y end
+        return EllesmereUI.CompareGhostTiles(child, y, { width = sidebarW, fontPath = fontPath, kind = kind, height = TILE_H })
+    end
+
     -- Buff bars section (top half): fixed "Buffs" default bar first (hidden
     -- while Use Blizzard Buffs owns the display), then custom bars.
     do
@@ -3549,6 +4051,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             width = sidebarW, fontPath = fontPath,
             title = DefaultBuffBarName(defBuffCfg),
             subtitle = L("Default"),
+            cmpKey = "buff:default",
             selected = (pabSel and pabSel.kind == "buff" and pabSel.id == "default"
                 and not pabInhSel) and true or false,
             -- Enable toggle (cfg.enabled, nil = enabled): disables the bar without
@@ -3573,6 +4076,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 width = sidebarW, fontPath = fontPath,
                 title = L(bar.name or "Buff Bar"),
                 subtitleFn = function() return BuildBuffBarSubtitle(bar) end,
+                cmpKey = "buff:" .. tostring(bar.id),
                 selected = (pabSel and pabSel.kind == "buff" and pabSel.id == bar.id
                     and not pabInhSel) and true or false,
                 enabled = bar.enabled and true or false,
@@ -3636,6 +4140,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 end,
             })
         end
+        tileY = GhostBars(sidebarChild, tileY, "buff")
         FinishSection(buffSec, tileY, L("Add Buff Bar"), function(self)
             ShowAddBarPopup(self, "buff", fontPath)
         end)
@@ -3654,6 +4159,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             width = sidebarW, fontPath = fontPath,
             title = L("Debuffs"),
             subtitle = L("Default"),
+            cmpKey = "debuff:default",
             selected = (pabSel and pabSel.kind == "debuff" and pabSel.id == "default"
                 and not pabInhSel) and true or false,
             -- Enable toggle (cfg.enabled, nil = enabled): custom-bar parity.
@@ -3678,6 +4184,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 width = sidebarW, fontPath = fontPath,
                 title = L(bar.name or "Debuff Bar"),
                 subtitleFn = function() return BuildDebuffBarSubtitle(bar) end,
+                cmpKey = "debuff:" .. tostring(bar.id),
                 selected = (pabSel and pabSel.kind == "debuff" and pabSel.id == bar.id
                     and not pabInhSel) and true or false,
                 enabled = bar.enabled and true or false,
@@ -3741,6 +4248,7 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
                 end,
             })
         end
+        tileY = GhostBars(sidebarChild, tileY, "debuff")
         FinishSection(debuffSec, tileY, L("Add Debuff Bar"), function(self)
             ShowAddBarPopup(self, "debuff", fontPath)
         end)
@@ -3751,6 +4259,10 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
     detail:SetSize(leftW, visibleH)
     detail:SetFrameLevel(root:GetFrameLevel() + 1)
 
+    -- Compare Profiles: a preview of a bar only the other profile has builds
+    -- this pane from that profile
+    local function Pane()
+    if EllesmereUI.ComparePeekNote and EllesmereUI.ComparePeekNote(detail, -120) then return end
     if pabInhSel and pabInhBar then
         -- Read-only pane for an INHERITED group bar: where it lives, a jump
         -- link to the owning group, and a pointer at the tile toggle for the
@@ -3807,6 +4319,8 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
             if bar then BuildDebuffBarDetail(detail, fontPath, bar) end
         end
     end
+    end
+    if EllesmereUI.ComparePreviewPart then EllesmereUI.ComparePreviewPart(Pane) else Pane() end
 
     -- Activation overlay (same chrome as the Debuff Manager page's override/activation
     -- overlay): PAB ships disabled, so the whole page sits under a dark cover with a

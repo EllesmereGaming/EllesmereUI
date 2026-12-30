@@ -3033,6 +3033,7 @@ local function TakeBlizzardSpot()
                              x = math.floor(left + 0.5), y = math.floor(top + 0.5) })
     return true
 end
+EQT.TakeBlizzardSpot = TakeBlizzardSpot  -- Compare Profiles, on its copy (S.login, EUI_Profiles_Compare.lua)
 
 -- The profile's spot and width, the spot taken from Blizzard's tracker first
 -- when the profile has none. Until that tracker is placed (it is not yet at
@@ -3489,6 +3490,20 @@ EQT.CustomRows = {
         return top <= st + 0.5 and top - l.spanH >= sb - 0.5
     end,
 }
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): a profile on the other tracker
+-- than the one in use keeps its spot in that tracker's own field, which the
+-- registered element does not read. Read only.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIQuestTracker = function()
+    local qt = EQT.DB()
+    local custom = ns.CustomTrackerWanted(qt)
+    if custom == ns.UseCustomTracker() then return {} end
+    local p = qt.position
+    if custom then p = qt.customPos and GrowSpot() end
+    p = p or {}
+    return { { key = UNLOCK_KEY, own = true, point = p.point, relPoint = p.relPoint, x = p.x, y = p.y } }
+end
 
 function EQT.InitCustom()
     EQT.MuteBlizzardTracker()

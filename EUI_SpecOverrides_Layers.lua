@@ -1344,6 +1344,10 @@ function EllesmereUI.SpecOverrides_ApplyBm(specID, force, noPageRefresh)
             end
         end
     end
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        EllesmereUI._SO_BaseMoved(want, target, specID)
+        want, target = nil, nil
+    end
     -- WoW Forever: publish the spec the wanted layer serves before any paint
     -- (the paint's refresh reads it); with no paint, re-drive the frames and
     -- the open Buff Manager page when it moved. Put back below when the
@@ -1709,6 +1713,10 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
             end
         end
     end
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        EllesmereUI._SO_DmBaseMoved(want, target, specID)
+        want, target = nil, nil
+    end
     -- WoW Forever: publish the spec the wanted layer serves (see the BM
     -- twin); with no paint, re-drive the frames and the open Debuff Manager
     -- page when it moved.
@@ -1738,6 +1746,175 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
     if EllesmereUI.IS_FOREVER and s.active ~= want then
         EllesmereUI.SpecOverrides_DmForkSpecID = type(s.active) == "number" and fvPrev or nil
     end
+end
+
+--- Compare Profiles: on, the base Buff and Debuff Manager are live whatever
+--- the spec or condition owns, as Default Editing Mode shows the base values;
+--- off, the owned ones again. Runtime only. Live is banked under its own
+--- pointer first, each way. The raid frames stay on the owned ones meanwhile
+--- (_ERF_BMHold, _ERF_DMTipHold): a pull ends the comparison too late to rebuild
+--- the buffs or to resize the debuffs.
+function EllesmereUI.SpecOverrides_BaseManagers(on)
+    on = on and true or nil
+    if EllesmereUI._soBaseManagers == on then return end
+    EllesmereUI.SpecOverrides_HarvestBmLayout()
+    EllesmereUI.SpecOverrides_HarvestDmLayout()
+    EllesmereUI._soBaseManagers = on
+    local s, Hold = GetBmStore(), _G._ERF_BMHold
+    local held = EllesmereUI._soBmHeld
+    EllesmereUI._soBmHeld = on and s and s.active or nil
+    EllesmereUI._soBmHeldSpec = on and (_activeSpec or CurrentSpecID()) or nil
+    if Hold and (held or EllesmereUI._soBmHeld) then Hold(EllesmereUI._soBmHeld) end
+    -- An error in these repaints waits until the Debuff Manager is switched too:
+    -- left held, its frames would follow no edit any more.
+    local ok, err = pcall(function()
+        EllesmereUI.SpecOverrides_ApplyBm()
+        -- The frames follow again, also where the apply had nothing to paint (the
+        -- owned manager is gone, the profile changed meanwhile).
+        if held and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    end)
+    -- The values are swapped then, the pointer is not: painted from the store again,
+    -- or the next harvest banks them into the other manager.
+    if not ok then pcall(EllesmereUI.SpecOverrides_ApplyBm, nil, true) end
+    local ds, dmHeld = GetDmStore(), EllesmereUI._soDmHeld
+    EllesmereUI._soDmHeld = on and ds and ds.active or nil
+    if _G._ERF_DMTipHold then _G._ERF_DMTipHold(nil) end
+    EllesmereUI.SpecOverrides_ApplyDm()
+    if dmHeld and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    if not ok then error(err, 0) end
+end
+
+--- The spec changed while the base ones are shown: the raid frames move on to the
+--- Buff Manager it owns (want, its layer), which is painted for them and the base
+--- one again. Nothing owned before and after: the frames follow live. Only for a
+--- spec: an import or its undo changes the owner too, and paints made inside that
+--- step would be recorded in it. The pointer moves with each paint, as in
+--- SpecOverrides_ApplyBm: cut off between them, live is banked where it belongs.
+function EllesmereUI._SO_BaseMoved(want, layer, specID)
+    local held, Hold, s = EllesmereUI._soBmHeld, _G._ERF_BMHold, GetBmStore()
+    if not Hold or specID == EllesmereUI._soBmHeldSpec
+       or s.active ~= nil then return end   -- set: the base one is not live yet
+    if not (want or held) then EllesmereUI._soBmHeldSpec = specID; return end
+    EllesmereUI._soBmHeld, EllesmereUI._soBmHeldSpec = want, specID
+    Hold(nil)
+    if not want then
+        if _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+        return
+    end
+    EllesmereUI.SpecOverrides_HarvestBmLayout()
+    if not s.baselineLayout then return end
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, want, specID) end
+    if BmApplyLayer(layer, true) then s.active = want end
+    Hold(true)
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, nil) end
+    if BmApplyLayer(s.baselineLayout, true) then s.active = nil end
+end
+
+--- The same for the Debuff Manager, for a spec, a condition or an import: nothing
+--- is painted here, the raid frames move on to a copy of the new owner's.
+function EllesmereUI._SO_DmBaseMoved(want, layer, specID)
+    if want == EllesmereUI._soDmHeld or not _G._ERF_DMTipHold then return end
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, want, specID) end
+    EllesmereUI._soDmHeld = want
+    _G._ERF_DMTipHold(layer and layer.dm)
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, nil) end
+    if _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+end
+
+--- For the Buff Manager after a condition changed the owner: Compare's restart calls it, a
+--- frame later and outside any undo step.
+function EllesmereUI._SO_BaseFollow()
+    if not EllesmereUI._soBaseManagers then return end
+    EllesmereUI._soBmHeldSpec = nil
+    EllesmereUI.SpecOverrides_ApplyBm()
+end
+
+--- Which manager's values are live for a manager page: the owning layer's
+--- pointer, nil for the base one and for any other page.
+function EllesmereUI.SpecOverrides_LiveManager(page)
+    local s
+    if page == "Buff Manager" then s = GetBmStore() elseif page == "Debuff Manager" then s = GetDmStore() end
+    return s and s.active or nil
+end
+
+--- Compare Profiles: the group another profile's custom manager (dm: the
+--- Debuff Manager) goes into: the one whose manager the current spec uses, else
+--- of the groups holding the spec the one called name (the other profile's), the
+--- one with this spec alone, the owning one; nil: none holds it. Returns the
+--- group and the spec.
+function EllesmereUI.SpecOverrides_ManagerGroup(dm, name)
+    local sid, owner = _activeSpec or CurrentSpecID(), nil
+    if dm then owner = DmOwnerGid(sid) else owner = BmOwnerGid(sid) end
+    if owner then return GroupById(owner), sid end
+    local best, rank
+    for _, g in ipairs(GetGroups() or {}) do
+        for _, id in ipairs(g.specs or {}) do
+            local r = id == sid and (g.name == name and 3 or #g.specs == 1 and 2 or 1)
+            if r and (not rank or r > rank) then best, rank = g, r end
+        end
+    end
+    return best, sid
+end
+
+--- The tables SpecOverrides_ImportManager writes, for its undo step (made here
+--- when missing, so undo finds the same ones).
+function EllesmereUI.SpecOverrides_ManagerStores(dm)
+    local s
+    if dm then s = GetDmStore(true) else s = GetBmStore(true) end
+    return { GetGroups(true), s and s.layouts }
+end
+
+--- Makes layer the group's custom manager. No group holds the spec: a new one
+--- with from's (the other profile's group) name and icon and this spec alone.
+--- Stores only: the base managers are live meanwhile (SpecOverrides_BaseManagers),
+--- their release paints it. Returns the group's id.
+function EllesmereUI.SpecOverrides_ImportManager(dm, layer, from)
+    local g, sid = EllesmereUI.SpecOverrides_ManagerGroup(dm, from.name)
+    local stores = EllesmereUI.SpecOverrides_ManagerStores(dm)
+    if not (sid and stores[1] and stores[2]) then return nil end
+    if not g then
+        local id = I.NextGroupId()
+        g = { id = id, name = from.name or (L("Group") .. " " .. id),
+            icon = from.icon and DeepCopy(from.icon) or { kind = "role", key = "DAMAGER" }, specs = { sid } }
+        stores[1][#stores[1] + 1] = g
+    end
+    stores[2][g.id] = layer
+    EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
+    return g.id
+end
+
+--- True when group gid holds more than that manager and the overrides came
+--- names (keys): others, a custom Unlock Mode or the other manager (undo would
+--- leave them without their group).
+function EllesmereUI.SpecOverrides_GroupUsed(gid, dm, came)
+    for _, e in ipairs(I.GetStore() or {}) do
+        for fkey in pairs(e.group == gid and e.values and e.values.default or {}) do
+            if not came[fkey] then return true end
+        end
+    end
+    local s
+    if dm then s = GetBmStore() else s = GetDmStore() end
+    local u = GetUnlockStore()
+    return (s and s.layouts[gid] or u and u.layouts and u.layouts[gid]) ~= nil
+end
+EllesmereUI.SpecOverrides_SpecName = I.SpecName
+
+--- After undo or redo changed group gid's custom manager in the store: live
+--- follows. Live holding that very manager is never banked, it would go over
+--- what was put back (or, its group gone, into the base manager).
+function EllesmereUI.SpecOverrides_ManagerChanged(dm, gid)
+    local s
+    if dm then s = GetDmStore() else s = GetBmStore() end
+    if not s then return end
+    local held = s.active == gid
+    if dm then
+        if not held then EllesmereUI.SpecOverrides_HarvestDmLayout() end
+        EllesmereUI.SpecOverrides_ApplyDm(nil, held)
+    else
+        if not held then EllesmereUI.SpecOverrides_HarvestBmLayout() end
+        EllesmereUI.SpecOverrides_ApplyBm(nil, held)
+    end
+    EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
 end
 
 --- Applies the conditional's fork as the session-live DM layer (mirror of

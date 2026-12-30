@@ -4091,6 +4091,8 @@ SlashCmdList.EUIRESETHINT = function()
             EllesmereUIDB.cogSeen = nil
             EllesmereUIDB.appearanceNewSeen = nil
             EllesmereUIDB.npElementEditorTipSeen = nil
+            EllesmereUIDB.compareTourSeen = nil
+            EllesmereUIDB.compareMapTourSeen = nil
         end
         EllesmereUI.Print(EllesmereUI.L("|cff00ff00[EllesmereUI]|r All hints reset. /reload to see them again."))
     end)

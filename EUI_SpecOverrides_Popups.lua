@@ -121,9 +121,13 @@ EllesmereUI._specOvBtnPageState = function()
     if not bmLock and not off and EllesmereUI.SpecOverrides_DmPageLocked then
         bmLock = EllesmereUI.SpecOverrides_DmPageLocked()
     end
+    -- Compare Profiles running: the page shows a profile comparison, an
+    -- override session would write into it.
+    local cmpLock = not off and EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() or false
     specBtn._ovPageDisabled = off or nil
     specBtn._ovBmLocked = bmLock or nil
-    specBtn:SetAlpha((off or bmLock) and 0.35 or 0.9)
+    specBtn._ovCmpLocked = cmpLock or nil
+    specBtn:SetAlpha((off or bmLock or cmpLock) and 0.35 or 0.9)
 end
 
 --- Draws attention to the toolbar glyph: a gold pulsing wash + ring over the
@@ -262,16 +266,20 @@ function EllesmereUI.SpecOverrides_SetupButton(btn)
             EllesmereUI.ShowWidgetTooltip(self, PageLockTip())
             return
         end
+        if self._ovCmpLocked then
+            EllesmereUI.ShowWidgetTooltip(self, L("Not available while comparing profiles."))
+            return
+        end
         self:SetAlpha(1)
         EllesmereUI.ShowWidgetTooltip(self, L("Settings Overrides"))
     end)
     btn:SetScript("OnLeave", function(self)
-        self:SetAlpha((self._ovPageDisabled or self._ovBmLocked) and 0.35 or 0.9)
+        self:SetAlpha((self._ovPageDisabled or self._ovBmLocked or self._ovCmpLocked) and 0.35 or 0.9)
         EllesmereUI.HideWidgetTooltip()
     end)
     btn:SetScript("OnClick", function(self)
         StopButtonPulse()   -- attention served the moment it is clicked
-        if self._ovPageDisabled then return end
+        if self._ovPageDisabled or self._ovCmpLocked then return end
         if self._ovBmLocked then
             -- Blocked: explain at the icon instead of opening the dropdown.
             EllesmereUI.ShowWidgetTooltip(self, PageLockTip())
@@ -1387,6 +1395,10 @@ local TILE_BLOCK_TEXT = {
 function EllesmereUI.SpecOverrides_OverrideTileBlock(manager, kind, gid)
     local texts = TILE_BLOCK_TEXT[manager]
     if not texts then return nil end
+    -- as the toolbar button: a session would end the comparison
+    if EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() then
+        return "Not available while comparing profiles.", true
+    end
     local cur = CurrentSpecID()
     local owner = (manager == "dm" and DmOwnerGid or BmOwnerGid)(cur)
     local sKind, sGid = EllesmereUI.SpecOverrides_EditSessionInfo()

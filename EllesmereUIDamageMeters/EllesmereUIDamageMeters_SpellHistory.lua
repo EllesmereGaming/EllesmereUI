@@ -1105,6 +1105,28 @@ ns.MakeIconHistoryUnlockElement = function(MK)
     })
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the strip of the profile in use.
+-- DB() keeps the active profile's table and fills it with the defaults, so for
+-- this one read it answers from the profile in use and writes nothing.
+function ns.CompareIconHistory()
+    local sh, keep = ns.EDM.DB().spellHistory or {}, _shDB
+    if not sh.iconEnabled then return { key = "EDM_IconHistory", off = true } end
+    _shDB = setmetatable({}, { __index = function(_, k)
+        local v = sh[k]
+        if v == nil then v = SH_DEFAULTS[k] end
+        return v
+    end })
+    local ok, e = pcall(function()
+        local el = ns.MakeIconHistoryUnlockElement(EUI.MakeUnlockElement)
+        local w, h = el.getSize()
+        local p = el.loadPosition()
+        return { key = el.key, label = el.label, w = w, h = h, own = true,
+            point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+    end)
+    _shDB = keep
+    return ok and e or nil
+end
+
 -------------------------------------------------------------------------------
 --  BAR WINDOW  (standalone, matches DM window styling)
 -------------------------------------------------------------------------------

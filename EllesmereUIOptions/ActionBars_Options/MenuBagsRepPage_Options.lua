@@ -234,6 +234,22 @@ local function DataBarKit(parent)
     end
 
     K.BarIsNever = BarIsNever
+    -- Compare Profiles: the rows under a bar's Visibility take no effect while
+    -- it is Never, so they are compared only where neither profile has Never;
+    -- the Visibility row alone counts, and Hold to Peek shows B's page as is.
+    -- The pure read of BarIsNever (its Normalize writes): the mode wins over
+    -- the legacy flag, as in EAB.VisibilityCompat.Normalize.
+    local function NeverNow(barKey)
+        local s = EAB.db.profile.bars[barKey]
+        if not s then return false end
+        if s.barVisibility then return s.barVisibility == "never" end
+        return s.alwaysHidden == true
+    end
+    function K.GateNever(from, barKey)
+        if EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(parent, from, function() return not NeverNow(barKey) end, nil, true)
+        end
+    end
     -- A data bar's Visibility row with rightCfg in its right slot (nil =
     -- blank), locked under Blizzard's bars; a Never flip rebuilds the page.
     function K.VisRow(y, barKey, visLabel, rightCfg)
@@ -1007,6 +1023,7 @@ local function DataBarKit(parent)
         local visRow
         visRow, y = K.VisRow(y, barKey, visLabel, customCfg)
         if BarIsNever(barKey) then return y, visRow end
+        local from = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
         y = K.SizeRow(y, barKey)
@@ -1018,6 +1035,7 @@ local function DataBarKit(parent)
         local textRow
         textRow, h = W:DualRow(parent, y, K.ClickThroughCfg(barKey), K.TextSizeCfg(barKey));  y = y - h
         K.TextCog(textRow._rightRegion, barKey)
+        K.GateNever(from, barKey)
         return y, visRow
     end
     return K

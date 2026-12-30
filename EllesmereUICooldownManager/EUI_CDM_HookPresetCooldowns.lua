@@ -693,6 +693,15 @@ local function ProcessPresetCooldowns()
                     end
                     if getContainerCD then start, dur = getContainerCD(probeID) end
                     if not (start and dur and dur > 1.5) then start, dur = C_Item.GetItemCooldown(probeID) end
+                    -- WoW Forever's bandages: the wait is a debuff on the player, and
+                    -- its answer stands alone (EUI_CDM_ForeverBandage.lua).
+                    if ns.CdmItemWait then
+                        local ws, wd = ns.CdmItemWait(f._presetItemID)
+                        if ws then
+                            start, dur = ws, wd
+                            f._cdStart, f._cdDur, f._cdSeeded = nil, nil, true
+                        end
+                    end
                     -- One-time seed per frame object: post-/reload a residual
                     -- cd can live on an id we have no memory of (used before
                     -- the reload, nothing owned now) -- find and remember it.
