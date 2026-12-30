@@ -1847,6 +1847,17 @@ initFrame:SetScript("OnEvent", function(self)
             })
         end
 
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Confirm Button on Left",
+              tooltip="Place the confirm button to the left of Cancel in EllesmereUI confirmation and input popups.",
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.confirmButtonOnLeft == true end,
+              setValue=function(v)
+                  EllesmereUIDB = EllesmereUIDB or {}
+                  EllesmereUIDB.confirmButtonOnLeft = v
+              end },
+            EllesmereUI.BlankRowCfg()
+        );  y = y - h
+
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
         _, h = W:SectionHeader(parent, "UNLOCK MODE & CLICK TO EDIT ANYTHING", y);  y = y - h
@@ -2446,6 +2457,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.hideUnlockMenuButton = nil
                 EllesmereUIDB.hideReloadMenuButton = nil
                 EllesmereUIDB.showMinimapButton = nil
+                EllesmereUIDB.confirmButtonOnLeft = nil
                 EllesmereUIDB.hideSyncIcons = nil
                 EllesmereUIDB.hideSyncIconsOnlyFull = nil
                 EllesmereUIDB.unlockOverlapMethod = nil
