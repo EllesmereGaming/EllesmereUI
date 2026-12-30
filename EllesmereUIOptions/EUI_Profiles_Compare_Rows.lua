@@ -2122,6 +2122,11 @@ local function Walk()
     end
 
     local excluded = IsExcludedPage()
+    -- Only differences was turned off: its hidden rows come back before the
+    -- count (Party hides differing rows too, those under its sync covers).
+    if S.filterPending and not S.onlyDiff and not excluded and EllesmereUI.SetInlineRowFilter then
+        EllesmereUI.SetInlineRowFilter(nil)
+    end
     local slots = {}
     CollectSlots(root, slots, excluded)
     if excluded then

@@ -828,6 +828,7 @@ initFrame:SetScript("OnEvent", function(self)
                       return OFF_TIP
                   end,
                   rawTooltip=function() return not Off() and EQT.Following() == true end,
+                  cmpShown=function() return EQT.Following() ~= true end,
                   getValue=function() return Cfg("customMaxHeight") or 450 end,
                   setValue=function(v) Set("customMaxHeight", v); ApplySize() end })
             y = y - h

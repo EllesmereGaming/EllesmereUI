@@ -3033,6 +3033,7 @@ local function TakeBlizzardSpot()
                              x = math.floor(left + 0.5), y = math.floor(top + 0.5) })
     return true
 end
+EQT.TakeBlizzardSpot = TakeBlizzardSpot  -- Compare Profiles, on its copy (S.login, EUI_Profiles_Compare.lua)
 
 -- The profile's spot and width, the spot taken from Blizzard's tracker first
 -- when the profile has none. Until that tracker is placed (it is not yet at

@@ -175,13 +175,9 @@ local function OnScreen(cx, cy)
     return cx, cy
 end
 
--- One time per profile: where Blizzard puts the toast (above ChatAlertFrame,
--- read only), pulled onto the screen. Taken at the first toast or the first
--- Unlock Mode open, after the chat has its spot; retried until that frame
--- has a rect. A saved spot (seeded or dragged) is never overwritten.
-local function EnsureSeeded()
-    local prof = Profile()
-    if not prof or prof.shardTransferPos then return end
+-- Where Blizzard puts the toast (above ChatAlertFrame, read only), pulled onto
+-- the screen; nil until that frame has a rect.
+local function BlizzardSpot()
     local alert = _G.ChatAlertFrame
     if not (alert and alert.GetLeft) then return end
     local l, t = alert:GetLeft(), alert:GetTop()
@@ -193,7 +189,16 @@ local function EnsureSeeded()
     local cx = left + BOX_W / 2 - UIParent:GetWidth() / 2
     local cy = bottom + BOX_H / 2 - UIParent:GetHeight() / 2
     cx, cy = OnScreen(cx, cy)
-    prof.shardTransferPos = { centerX = cx, centerY = cy }
+    return { centerX = cx, centerY = cy }
+end
+
+-- One time per profile: that spot, taken at the first toast or the first
+-- Unlock Mode open, after the chat has its own; retried until there is one.
+-- A saved spot (seeded or dragged) is never overwritten.
+local function EnsureSeeded()
+    local prof = Profile()
+    if not prof or prof.shardTransferPos then return end
+    prof.shardTransferPos = BlizzardSpot()
 end
 
 -- The box at the active profile's spot (read live, so a profile switch
@@ -253,11 +258,11 @@ local function Apply()
 end
 
 -- Compare Profiles (EUI_Profiles_Compare.lua): the box of the profile in use,
--- read only. A profile without a spot is not seeded here.
+-- read only. A profile without a spot shows the one it would be seeded with.
 EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
 EllesmereUI._compareUnlockElements.ShardTransfer = function()
     local prof = EllesmereUI.CompareProfileRoot()
-    local pos = prof and prof.shardTransferPos
+    local pos = prof and (prof.shardTransferPos or BlizzardSpot())
     local placed = pos and pos.centerX and pos.centerY
     return { { key = "EBS_ShardTransfer", label = "World Refresh Timer", own = true, w = BOX_W, h = BOX_H,
         point = placed and "CENTER" or nil, x = placed and pos.centerX, y = placed and pos.centerY } }

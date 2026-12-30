@@ -520,6 +520,13 @@ S.login = {
         ns._abrInternals.EnsureGlowModeMigrated(p.display)
     end,
     EllesmereUIMinimap = function(ns, p) ns.MigrateExtraBtns(p.minimap) end,
+    -- Our own list starts on the place and size of Blizzard's tracker (a
+    -- profile that has it off: as soon as it is turned on).
+    EllesmereUIQuestTracker = function(ns, p)
+        local qt, EQT = p.questTracker, ns.EQT
+        if type(qt) ~= "table" or qt.customPos ~= nil then return end
+        if EQT.DB() == qt then EQT.TakeBlizzardSpot() end
+    end,
 }
 -- Runs them with the module's profile, look and Unlock Mode links on B
 -- (S.latches: Latch below); all of it is put back (S.PushBack).
