@@ -191,6 +191,7 @@ end
 local GAP = 10                  -- Blizzard's own spacing between two modules
 local PAD_L, PAD_R = 6, 11      -- the skin's background around Blizzard's tracker
 local PAD_B = 15                -- and under its last module
+local DOCK_L = 18               -- a docked tracker's inset: its scenario box looks centered
 local POPUP_TEMPLATE = "AutoQuestPopUpBlockTemplate"
 
 -- left, right, top, bottom in UIParent units; nothing for a frame that is not
@@ -301,7 +302,7 @@ local function BlizzardBox()
 end
 
 -- The dock. Blizzard's tracker stands right when its first module starts on
--- the area's top edge, PAD_L in from its left edge (the skin's own inset).
+-- the area's top edge, DockInset in from its left edge.
 -- A list the player never moved keeps the place it took from Blizzard's
 -- tracker, whose insets differ a little by style and option, so standing
 -- near counts as docked; once the player has moved the list in Unlock Mode
@@ -396,19 +397,41 @@ local function Follow()
     EQT.SyncPosition()
 end
 
+-- A placed list that Blizzard's tracker follows (never on a preset layout).
+local function Docked()
+    return not follow.on and (EQT.Cfg("customDock") == true or EllesmereUI.IsUnlockAnchored("EQT_Tracker"))
+end
+
+-- As far in as the list leaves room for, so the tracker never passes its right edge.
+local function DockInset(frame, trackerW)
+    local s = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return math.max(PAD_L, math.min(DOCK_L, frame:GetWidth() * s - trackerW))
+end
+
+-- Where a list its tracker is docked to stands: a reset position lands there again.
+function EQT.DockedLeft()
+    local otf, frame = _G.ObjectiveTrackerFrame, _G.EUI_CustomQuestTracker
+    if not (frame and Docked()) or otf:IsInDefaultPosition() then return end
+    local l, w = otf:GetLeft(), otf:GetWidth()
+    if not (l and w) or IsSecret(l) or IsSecret(w) then return end
+    local s = otf:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l * s - DockInset(frame, w * s)
+end
+
 local function Dock(frame)
     if EllesmereUI._unlockActive or EllesmereUI.EditModeOpen() then return false end
     -- Following Blizzard's tracker: nothing to dock.
     if follow.on then return false end
     local aL, aT = AreaStart(frame)
-    local oL, _, oT, first = BlizzardBox()
+    local oL, oR, oT, first = BlizzardBox()
     -- Not measurable yet (Blizzard's tracker shows nothing): a move still
     -- owed stays owed.
     if not (aL and oL) then return false end
     local prompt = userMove
-    local moved = EQT.Cfg("customDock") == true or EllesmereUI.IsUnlockAnchored("EQT_Tracker")
+    local moved = Docked()
+    local want = DockInset(frame, oR - oL)
     local inset, drop = oL - aL, aT - first
-    if math.abs(inset - PAD_L) < 1.5 and math.abs(drop) < 1.5 then
+    if math.abs(inset - want) < 1.5 and math.abs(drop) < 1.5 then
         userMove = false
         return false
     end
@@ -418,7 +441,7 @@ local function Dock(frame)
         return false
     end
     userMove = false
-    local x, y = aL + PAD_L, aT + (oT - first)
+    local x, y = aL + want, aT + (oT - first)
     -- Asked before and not taken (Blizzard's container holds the tracker, or
     -- its layout is a preset): not asked again for the same spot while the
     -- tracker stands where it stood.
@@ -426,7 +449,7 @@ local function Dock(frame)
         and math.abs(heldL - oL) < 0.5 and math.abs(heldT - oT) < 0.5 then
         return false
     end
-    local res = EQT.DockBlizzardTracker(x, y, moved, prompt)
+    local res = EQT.DockBlizzardTracker(x, y, moved, prompt, want - PAD_L)
     if res == "held" then
         heldX, heldY, heldL, heldT = x, y, oL, oT
         return false
@@ -530,7 +553,9 @@ local function Panels(frame)
             -- Blizzard's tracker starts anywhere inside the list: one background (a wider list too).
             if inset > -1.5 and inset < (fr - fl) * s then
                 merged = true
-                Extend(frame, frame.keptPush, math.max(0, math.floor(oR + PAD_R - fr * s + 0.5)))
+                -- What the dock moved the tracker in comes off its right padding.
+                local padR = PAD_R - (Docked() and DockInset(frame, oR - oL) - PAD_L or 0)
+                Extend(frame, frame.keptPush, math.max(0, math.floor(oR + padR - fr * s + 0.5)))
             end
         end
     end
