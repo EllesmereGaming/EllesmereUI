@@ -1628,14 +1628,17 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local queueTimerTextColorGet = function()
+                local c = EllesmereUIDB and EllesmereUIDB.queueTimerTextColor
+                return (c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G, (c and c.b) or QT.TEXT_B
+            end
+            local queueTimerTextColorSet = function(r, g, b) Set("queueTimerTextColor", { r = r, g = g, b = b }) end
+            EllesmereUI.PrebuildSwatchCapture(timerRgn, queueTimerTextColorGet, queueTimerTextColorSet)
             if not EllesmereUI._prebuilding then
                 local qtSwatch, qtSwatchRefresh = EllesmereUI.BuildColorSwatch(timerRgn,
                     timerRgn:GetFrameLevel() + 5,
-                    function()
-                        local c = EllesmereUIDB and EllesmereUIDB.queueTimerTextColor
-                        return (c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G, (c and c.b) or QT.TEXT_B
-                    end,
-                    function(r, g, b) Set("queueTimerTextColor", { r = r, g = g, b = b }) end,
+                    queueTimerTextColorGet,
+                    queueTimerTextColorSet,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(qtSwatch, "RIGHT", timerRgn._lastInline or timerRgn._control, "LEFT", -8, 0)
                 timerRgn._lastInline = qtSwatch
@@ -5295,6 +5298,7 @@ initFrame:SetScript("OnEvent", function(self)
         channelsRow, h = W:DualRow(parent, y,
             { type="toggle", text=GATE,
               getValue=function() return CBVal("enabled") == true end,
+              cmpAsks=function(v) return v == true end,
               setValue=function(v)
                 if not v then
                     CBSet("enabled", false)
@@ -5327,21 +5331,23 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return "__placeholder" end,
               setValue=function() end });  y = y - h
 
+        local channelItems = {
+            { key="say",   label="Say" },
+            { key="yell",  label="Yell" },
+            { key="party", label="Party", tooltip="Includes instance chat." },
+            { key="raid",  label="Raid" },
+            { key="npc",   label="NPCs" },
+            { key="emote", label="Emotes" },
+        }
+        local function ChannelOn(k) return CBVal(k) == true end
+        EllesmereUI.CompareCheckItems(channelsRow._rightRegion, "Channels", channelItems, ChannelOn)
         if not EllesmereUI._prebuilding then
             local rgn = channelsRow._rightRegion
             if rgn._control then rgn._control:Hide() end
-            local channelItems = {
-                { key="say",   label="Say" },
-                { key="yell",  label="Yell" },
-                { key="party", label="Party", tooltip="Includes instance chat." },
-                { key="raid",  label="Raid" },
-                { key="npc",   label="NPCs" },
-                { key="emote", label="Emotes" },
-            }
             local chDD, chDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 240, rgn:GetFrameLevel() + 2,
                 channelItems,
-                function(k) return CBVal(k) == true end,
+                ChannelOn,
                 function(k, v) CBSet(k, v) end,
                 nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = GATE_REQ })
             EllesmereUI.PanelPP.Point(chDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -5417,7 +5423,7 @@ initFrame:SetScript("OnEvent", function(self)
             function() return tonumber(CBVal("cornerRadius")) or 0 end,
             function(v) CBLook(Look.CB_Radius, v) end,
             Off, GATE_REQ, "enabled"))
-        if not EllesmereUI._prebuilding then
+        do
             -- BuildInlineSwatches, not a hand-rolled BuildColorSwatch: it is the house form for
             -- a swatch riding on a control half. It anchors through PP.Point, registers the
             -- swatch's refresh so a profile switch repaints it, and builds the greyed-out block
@@ -5455,23 +5461,25 @@ initFrame:SetScript("OnEvent", function(self)
         -- Same build as the Channels dropdown above.
         do
             local rgn = nameRow._leftRegion
+            local nameItems = {
+                { key="say",   label="Say" },
+                { key="yell",  label="Yell" },
+                { key="party", label="Party" },
+                { key="raid",  label="Raid" },
+                { key="npc",   label="NPCs" },
+                { key="emote", label="Emotes" },
+            }
+            local function NameOn(k)
+                local t = CBVal("showName")
+                return type(t) == "table" and t[k] == true
+            end
+            EllesmereUI.CompareCheckItems(rgn, "Show Speaker Name", nameItems, NameOn)
             if not EllesmereUI._prebuilding then
                 if rgn._control then rgn._control:Hide() end
-                local nameItems = {
-                    { key="say",   label="Say" },
-                    { key="yell",  label="Yell" },
-                    { key="party", label="Party" },
-                    { key="raid",  label="Raid" },
-                    { key="npc",   label="NPCs" },
-                    { key="emote", label="Emotes" },
-                }
                 local nmDD, nmDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 240, rgn:GetFrameLevel() + 2,
                     nameItems,
-                    function(k)
-                        local t = CBVal("showName")
-                        return type(t) == "table" and t[k] == true
-                    end,
+                    NameOn,
                     function(k, v)
                         local db = BBDB(); if not db then return end
                         if type(db.showName) ~= "table" then db.showName = {} end
@@ -5520,7 +5528,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Color and opacity are one swatch but two stored keys, so the write goes straight
         -- to the DB rather than through CBSetStyle.
-        if not EllesmereUI._prebuilding then
+        do
             EllesmereUI.BuildInlineSwatches(bgRow._leftRegion, {
                 { getValue = function()
                       local r, g, b = CBColor("bgColor")
@@ -5762,14 +5770,17 @@ initFrame:SetScript("OnEvent", function(self)
                 return "This option requires Element Spacing above 0 while a border is drawn."
             end)
         EllesmereUI.BuildInlineCog(borderRow._leftRegion, radiusCog)
+        local function edrBorderColorGet() local t = EDR_Cfg("borderColor"); return t.r, t.g, t.b, t.a end
+        local function edrBorderColorSet(r, g, b, a) Look.EDR_BorderColor(EDR_DB(), r, g, b, a); EDR_Redraw() end
+        if edrStyle == "eui" then
+            EllesmereUI.PrebuildSwatchCapture(borderRow._leftRegion, edrBorderColorGet, edrBorderColorSet, true)
+        end
         if not EllesmereUI._prebuilding and edrStyle == "eui" then
             local rgn = borderRow._leftRegion
             local ctrl = rgn._control
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, borderRow:GetFrameLevel() + 3,
-                function() local t = EDR_Cfg("borderColor"); return t.r, t.g, t.b, t.a end,
-                function(r, g, b, a) Look.EDR_BorderColor(EDR_DB(), r, g, b, a); EDR_Redraw() end,
-                true, EllesmereUI.INLINE_SWATCH_SIZE)
+                edrBorderColorGet, edrBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             rgn._lastInline = swatch
             -- No border to color at size 0: dimmed and blocked.
@@ -5972,6 +5983,16 @@ initFrame:SetScript("OnEvent", function(self)
     end
     if not FRIENDS_ONLY then
         EllesmereUI:RegisterOnShow(CatchUpPreviews)
+        -- Compare Profiles' peek repaints the Skyriding and chat bubble samples
+        -- under the other profile. The tooltip and popup samples read
+        -- account-wide settings: their page is locked meanwhile.
+        EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+        EllesmereUI._comparePreview.EllesmereUIBlizzardSkin = function()
+            if ns.EDR_RepaintSample then ns.EDR_RepaintSample() end
+            EllesmereUI.ChatBubbles.RepaintPreview()
+        end
+        EllesmereUI._comparePreviewPages = EllesmereUI._comparePreviewPages or {}
+        EllesmereUI._comparePreviewPages.EllesmereUIBlizzardSkin = { [PAGE_DRAGONRIDING] = true, [PAGE_CHATBUBBLES] = true }
         EllesmereUI:RegisterOnCollapse(function(on)
             if not on then CatchUpPreviews() end
         end)

@@ -88,19 +88,14 @@ function EABR.KeepGroupAuraInCombat()
     return rbSW.othersMissing ~= false
 end
 
--------------------------------------------------------------------------------
---  Lifecycle: OnInitialize (fires at ADDON_LOADED time). Creates the DB early so EABR is in _dbRegistry before PreSeedSpecProfile.
--------------------------------------------------------------------------------
-function EABR:OnInitialize()
-    SetDB(EllesmereUI.Lite.NewDB("EllesmereUIAuraBuffRemindersDB", defaults, true))
-
+-- Also run by Compare Profiles on its copy of a profile not in use.
+function ns.MigrateProfile(p)
     ---------------------------------------------------------------------------
     --  Legacy visibility-model migration. Keyed off LEGACY field presence
     --  (the DB layer has already merged the new defaults, so nil checks on
     --  the new keys cannot detect an old profile); fresh installs carry no
     --  legacy keys and every block no-ops.
     ---------------------------------------------------------------------------
-    local p = db.profile
     local co = p and p.consumables
     -- Old single Augment Rune dropdown -> the dormant per-item "Show In"
     -- tier set (kept for the future per-item conditions cog).
@@ -161,6 +156,14 @@ function EABR:OnInitialize()
     if rb then rb.scale = nil end
     if au then au.scale = nil end
     if co then co.scale = nil end
+end
+
+-------------------------------------------------------------------------------
+--  Lifecycle: OnInitialize (fires at ADDON_LOADED time). Creates the DB early so EABR is in _dbRegistry before PreSeedSpecProfile.
+-------------------------------------------------------------------------------
+function EABR:OnInitialize()
+    SetDB(EllesmereUI.Lite.NewDB("EllesmereUIAuraBuffRemindersDB", defaults, true))
+    ns.MigrateProfile(db.profile)
 
     -- Migrates the login-active profile eagerly; profiles activated later are covered by the read-path call in ResolveGlowTint.
     EnsureGlowModeMigrated(db.profile.display)

@@ -378,6 +378,16 @@ function EllesmereUI.RegisterNumberFormatCallback(fn)
     refreshCallbacks[#refreshCallbacks + 1] = fn
 end
 
+-- EllesmereUI.DropNumberFormat()
+--   Drops the resolved per-type options and redraws nothing: the next value
+--   drawn reads the active profile's format again.
+function EllesmereUI.DropNumberFormat()
+    wipe(optsByType)
+    wipe(optsByTypeW)
+    meterOpts, meterOptsW = nil, nil
+    separatorsOn = nil
+end
+
 -- EllesmereUI.RefreshNumberFormat()
 --   Drops the resolved per-type options (after a settings change or a profile
 --   switch) and, when the effective format changed, notifies the registered
@@ -386,10 +396,7 @@ end
 --   inside the profile switch, so one failing callback is reported without
 --   stopping the rest.
 function EllesmereUI.RefreshNumberFormat()
-    wipe(optsByType)
-    wipe(optsByTypeW)
-    meterOpts, meterOptsW = nil, nil
-    separatorsOn = nil
+    EllesmereUI.DropNumberFormat()
     local signature = Signature()
     if signature == lastSignature then return end
     local drawn = lastSignature ~= nil

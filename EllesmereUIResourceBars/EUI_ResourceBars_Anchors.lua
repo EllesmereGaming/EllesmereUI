@@ -586,6 +586,19 @@ end
 
 _G._ERB_RegisterUnlock = RegisterUnlockElements
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the bars whose element is out
+-- of Unlock Mode only by having no frame, by the profile in use, read only.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIResourceBars = function()
+    local p = ERB.db and ERB.db.profile
+    if not p then return {} end
+    return {
+        { key = "ERB_CastBar", off = not (p.castBar and p.castBar.enabled) },
+        { key = "ERB_GCDBar", off = not (p.gcdBar and p.gcdBar.enabled) },
+        { key = "ERB_TotemBar", off = not ns.ERB_TotemForClass(p.totemBar) },
+    }
+end
+
 -- Anchor resolution helper: returns the target frame for an anchorTo key, or nil.
 local ERB_ANCHOR_FRAMES = {
     erb_classresource = function() return secondaryFrame end,

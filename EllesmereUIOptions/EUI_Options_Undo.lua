@@ -46,7 +46,7 @@ local EllesmereUI = _G.EllesmereUI
 local L = EllesmereUI.L
 local PP = EllesmereUI.PanelPP
 local GetTime, InCombatLockdown, type, select, pcall, unpack = GetTime, InCombatLockdown, type, select, pcall, unpack
-local floor, format = math.floor, string.format
+local floor, format, rawget = math.floor, string.format, rawget
 local isSecret = issecretvalue   -- nil on clients without secret values
 
 local MAX_STEPS = 20
@@ -204,7 +204,14 @@ end
 
 -- A step from a reused module popup still fits only while that popup was not
 -- opened from another cog (or the same cog dressed for another element) since.
+-- A manager page's step fits only the manager it wrote to: the base and a
+-- custom one take turns in the same tables (anyMgr: a step in neither).
+local function LiveManager(page)
+    local fn = EllesmereUI.SpecOverrides_LiveManager
+    return fn and fn(page)
+end
 local function BindHolds(e)
+    if not e.anyMgr and e.mgr ~= LiveManager(e.page) then return false end
     local p = e.bind
     return not p or (p._undoOwner == e.bindOwner and p._undoGen == e.bindGen)
 end
@@ -230,15 +237,17 @@ local function RootOf(deep, module)
     end
 end
 
--- Plain data equality (a table value compares by content).
+-- Plain data equality (a table value compares by content). Here and in the
+-- helpers below keys are read raw: a CDM spell entry falls through to its
+-- bar's settings by metatable, which is no value of its own.
 local function Eq(a, b)
     if a == b then return true end
     if type(a) ~= "table" or type(b) ~= "table" then return false end
     for k, v in pairs(a) do
-        if not Eq(v, b[k]) then return false end
+        if not Eq(v, rawget(b, k)) then return false end
     end
     for k in pairs(b) do
-        if a[k] == nil then return false end
+        if rawget(a, k) == nil then return false end
     end
     return true
 end
@@ -360,7 +369,7 @@ local function DiffInto(snap, live, stack, out, byKey, wholeTables, map, wholeKe
         end
     end
     for k, sv in pairs(snap) do
-        if live[k] == nil then
+        if rawget(live, k) == nil then
             if type(sv) == "table" and map then
                 path = AddIdent(out, byKey, live, k, map[sv], sv, nil, stack, path)
             else
@@ -375,10 +384,24 @@ end
 -- An entry's value on side ("old" / "new") still in place. An identity
 -- entry needs the very table object; for strict transactional steps, nested
 -- table contents are also verified so external in-place edits are never
--- silently overwritten.
-local function SideHolds(x, side, strict)
-    local v = x.tbl[x.key]
+-- silently overwritten. at (an import's step): the table now at the entry's
+-- path; there the contents alone count, except for a list entry the import
+-- added (a bar, an override entry): the same table is enough, as for an Add
+-- by hand, or an older step would take an entry out from under it.
+local function SideHolds(x, side, strict, at)
+    local v = rawget(at or x.tbl, x.key)
+    -- a value an import took out again, written back by the undo of a later
+    -- change by hand (newToo: Compare Profiles)
+    if side == "new" and v ~= nil and x.newToo ~= nil and Eq(v, x.newToo) then return true end
     if not x.ident then return Eq(v, x[side]) end
+    if at then
+        if v ~= nil and v == x[side] and x[side == "old" and "new" or "old"] == nil
+            and type(x.key) == "number" and rawget(at, 1) ~= nil then return true end
+        -- none on this side, but the module's refresh made its own again (a
+        -- store it seeds): the other side's contents are no outside change
+        if v ~= nil and x[side] == nil then return Eq(v, x[side == "old" and "newC" or "oldC"]) end
+        return Eq(v, x[side == "old" and "oldC" or "newC"])
+    end
     if v ~= x[side] then return false end
     if strict and v ~= nil then
         local expected = x[side == "old" and "oldC" or "newC"]
@@ -391,7 +414,7 @@ end
 local function Walk(root, path)
     local t = root
     for i = 1, path.n do
-        t = type(t) == "table" and t[path[i]] or nil
+        t = type(t) == "table" and rawget(t, path[i]) or nil
     end
     return type(t) == "table" and t or nil
 end
@@ -412,7 +435,12 @@ local function DiffHolds(e, side)
     local d = e.diff
     for i = 1, #d do
         local x = d[i]
-        if Walk(root, x.path) ~= x.tbl or not (e.style or SideHolds(x, side, e.strictTx)) then return false end
+        local t = Walk(root, x.path)
+        if e.import then
+            if not x.same and not (t and (e.style or SideHolds(x, side, true, t))) then return false end
+        elseif t ~= x.tbl or not (e.style or SideHolds(x, side, e.strictTx)) then
+            return false
+        end
     end
     return true
 end
@@ -427,7 +455,9 @@ local function CondOwner(e)
     return shows(e.get, (own and own.writes or d) and function(t, k)
         if own then return own.writes(e.rec, t, k) end
         for i = 1, #d do
-            if d[i].tbl == t and d[i].key == k then return true end
+            local x = d[i]
+            -- an import's entry: the table now at its path (WriteSide)
+            if x.key == k and (x.tbl == t or e.import and Walk(e.root, x.path) == t) then return true end
         end
         return false
     end)
@@ -436,7 +466,7 @@ end
 -- Makes live equal to target (both plain data tables).
 local function SyncTo(live, target)
     for k, tv in pairs(target) do
-        local lv = live[k]
+        local lv = rawget(live, k)
         if type(tv) == "table" then
             if type(lv) == "table" then SyncTo(lv, tv) else live[k] = DeepCopy(tv) end
         elseif lv ~= tv then
@@ -444,7 +474,7 @@ local function SyncTo(live, target)
         end
     end
     for k in pairs(live) do
-        if target[k] == nil then live[k] = nil end
+        if rawget(target, k) == nil then live[k] = nil end
     end
 end
 
@@ -556,7 +586,7 @@ do
         previewHintDismissed = true, unlockTipSeen = true, sidebarUnlockTipSeen = true,
         rfEyeHintSeen = true, bmIconHintDismissed = true, cdmButtonTipSeen = true,
         bagCategoryTipSeen = true, inlineCogTipSeen = true, cogSeen = true, appearanceNewSeen = true,
-        npElementEditorTipSeen = true,
+        npElementEditorTipSeen = true, compareTourSeen = true, compareMapTourSeen = true,
         sidebarCollapsed = true, searchPicks = true, patchDotPending = true,
         videoGuidesSeen = true, tutorialTipsSeen = true, profileOrder = true, specProfiles = true }
     local snap, snapGen, snapProfile, seen, watchFrame
@@ -801,6 +831,10 @@ end
 ---   wholeKeys: { [key] = true } for a diff step: the table under such a key
 ---     is one value (its setter stores a new table per write, so entries
 ---     inside it would not hold for the steps before).
+---   import (with strictTx): Compare Profiles' step over several setters. No
+---     diff step inside it takes it over (nested keeps their set, run after
+---     the step's own), and it holds by path and contents, since setters and
+---     the override harvest put new tables with the same values in place.
 --- fallback (optional): an own record (see own below) for the step when
 --- deep finds no root (a module without a profile, keys in EllesmereUIDB).
 function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallback)
@@ -829,7 +863,13 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
     -- own write notice lands in it) and then ends without being recorded.
     local host
     if cur and cur.t0 == now then
-        if not (diffOnly and cur.fresh) then return nil end
+        if cur.import and diffOnly and set then
+            local n = cur.nested or {}
+            cur.nested = n
+            for i = 1, #n do if n[i] == set then return nil end end
+            n[#n + 1] = set
+        end
+        if cur.import or not (diffOnly and cur.fresh) then return nil end
         host = cur
     end
     local label, section, inPanel, noUndo, cfgDeep, reload, shallowCog, bind, view, shallowColor, headerSlot, own, card, rowAfter = SlotOf(frame)
@@ -899,6 +939,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
               group = group, label = label, section = section, reload = reload,
               module = module, page = EllesmereUI:GetActivePage(),
               profile = EllesmereUI.GetActiveProfileName(), fresh = true }
+        e.mgr = LiveManager(e.page)
         e.headerSlot, e.card, e.src = headerSlot, card, frame   -- src: names an unlabeled slot (undo check)
         if own then e.own, e.rec = own, own.new() end
         if bind then
@@ -924,7 +965,7 @@ function EllesmereUI._UndoBegin(frame, get, set, kind, fmt, group, deep, fallbac
             -- step maps them too: its setters put a new color table per
             -- write, and undo must put the opening's table back (an older
             -- opening's step holds that one).
-            if diffOnly and (ident or group) then
+            if ident or (diffOnly and group) then
                 e.map = {}
                 e.snap = CopyMapped(root, e.map)
             else
@@ -990,11 +1031,14 @@ local function CloseDiff(e)
         if Walk(e.root, x.path) ~= x.tbl then return false end
         local back
         if x.ident then
-            x.new = x.tbl[x.key]
+            x.new = rawget(x.tbl, x.key)
             x.newC = Own(x.new)
             back = x.new == x.old and (x.new == nil or Eq(x.newC, x.oldC))
+            -- An import's new table with the old values: no change, but undo
+            -- puts the old one back (an older step may hold it).
+            x.same = e.import and x.new ~= x.old and Eq(x.newC, x.oldC) or nil
         else
-            x.new = Own(x.tbl[x.key])
+            x.new = Own(rawget(x.tbl, x.key))
             -- A value table that gained a table later in the burst is no value.
             if type(x.new) == "table" and not whole and not Leaf(x.new) then return false end
             back = Eq(x.new, x.old) or (keep and keep[x.key])
@@ -1014,6 +1058,14 @@ local function BackAtStart(e)
     if e.own then return e.own.holds(e.rec, "old") end
     if e.get and not (pcall(ReadInto, scratch, e.get) and Same(scratch, e.old) == true) then return false end
     return not e.deep or (CloseDiff(e) and not e.diff[1])
+end
+
+-- A diff that changed a value (not only swapped a table for an equal one).
+local function Changed(d)
+    for i = 1, #d do
+        if not d[i].same then return true end
+    end
+    return false
 end
 
 function EllesmereUI._UndoEnd(e)
@@ -1072,7 +1124,7 @@ function EllesmereUI._UndoEnd(e)
                 -- Kept for the next write of the burst (slider, picker group).
                 if not (e.group or e.kind == "slider") then DropCopy(e) end
                 -- A deep step stays while any key it covers changed.
-                drop = same and not e.diff[1]
+                drop = same and not Changed(e.diff)
                 -- A diff-only click that changed nothing in its root wrote
                 -- somewhere else: keep the barrier it had before. A quiet step
                 -- (Apply to All) knows it writes only there: nothing changed.
@@ -1113,6 +1165,11 @@ end
 -- or undoReload: a setter that writes its one key). A prompt opened while undo
 -- or redo replays a setter means a reload is pending: the card then offers no redo.
 local popupWhileApplying = false
+-- Compare Profiles' Hold to Peek shows the other profile's page: undo and
+-- redo wait (a jump away would keep that page).
+local function Peeking()
+    return EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking() or false
+end
 -- True while undo or redo replays a setter: a setter's own notice stands down then.
 function EllesmereUI._UndoReplaying() return applying end
 hooksecurefunc(EllesmereUI, "ShowConfirmPopup", function(_, opts)
@@ -1181,8 +1238,8 @@ end
 --- Without a step it keeps the value (get) or a copy of the root (deep, for
 --- a diff write), so _UndoInputEnd notifies a barrier only for a real change.
 --- Hand the result to _UndoInputEnd after the write (nil is fine).
---- ident: a diff write whose tables may move (a re-sort); undo puts the
---- same tables back, as for _UndoDoBegin.
+--- ident: a write whose tables may move (a re-sort) or be replaced; undo
+--- puts the same tables back, as for _UndoDoBegin.
 function EllesmereUI._UndoInputBegin(holder, frame, get, set, kind, fmt, deep, ident)
     local moved = holder and (holder._undoMod ~= EllesmereUI:GetActiveModule()
         or holder._undoPage ~= EllesmereUI:GetActivePage())
@@ -1236,10 +1293,11 @@ end
 --- the selected element, false: none). after: runs after undo/redo wrote
 --- back. keep: { [key] = true }, keys left out (id counters). Undo puts back
 --- the very tables the action removed or moved. _UndoDoBegin: the same
---- without fn, returns the step for _UndoEnd (nil is fine).
-function EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, keep)
+--- without fn, returns the step for _UndoEnd (nil is fine). fallback: as
+--- _UndoBegin's.
+function EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, keep, fallback)
     identNext = true
-    local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil, deep)
+    local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil, deep, fallback)
     identNext = false
     if u then
         if label then u.label = label end
@@ -1588,13 +1646,14 @@ end
 local function Current(e) return Holds(e, "new") end
 
 -- The step a click would undo. One on the open page that was changed
--- elsewhere is skipped; one on another page is checked once its page is open.
+-- elsewhere is skipped (an import's is not: its click says so); one on
+-- another page is checked once its page is open.
 local function NextShown()
     local mod, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     for i = #list, 1, -1 do
         local e = list[i]
         -- A step of another selection is checked once that one is open.
-        if e.barrier or e.module ~= mod or e.page ~= page or (e.view and not ViewShows(e.view.new))
+        if e.barrier or e.import or e.module ~= mod or e.page ~= page or (e.view and not ViewShows(e.view.new))
             or Current(e) then return e end
     end
 end
@@ -1780,11 +1839,24 @@ local function BackTo(e, t)
     return EllesmereUI.Lf("%1$s back to %2$s", RowName(e), ValueText(e, t))
 end
 
+-- Opens a page also where Compare Profiles locks it (_navForced), then draws
+-- the locks that jump lifted again.
+local function ForcePage(module, page)
+    EllesmereUI._navForced = true
+    local ok, err = pcall(function()
+        EllesmereUI:SelectModule(module)
+        if page then EllesmereUI:SelectPage(page) end
+    end)
+    EllesmereUI._navForced = nil
+    if not ok then geterrorhandler()(err) end
+    if EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() then EllesmereUI.RefreshCompareLocks() end
+end
+
 -- Opens the step's own page: a setter may read the open tab (Raid Frames party/raid).
+-- A step whose page does not open is dropped, and an older one undone in its place.
 local function OnPage(e)
     if e.module and (e.module ~= EllesmereUI:GetActiveModule() or e.page ~= EllesmereUI:GetActivePage()) then
-        EllesmereUI:SelectModule(e.module)
-        if e.page then EllesmereUI:SelectPage(e.page) end
+        ForcePage(e.module, e.page)
     end
     return EllesmereUI:GetActiveModule() == e.module and EllesmereUI:GetActivePage() == e.page
 end
@@ -1801,17 +1873,79 @@ local function OpenStep(e, rec)
     return true, not rec or ShowView(rec)
 end
 
+-- The way back to the page a click started on, and to the selection it showed
+-- there (a manager page). Navigates first: entering a page may reset its view
+-- (WoW Forever's Buff Manager lands on All Specs), then selects what it showed.
+local function WayBack()
+    local startMod, startPage = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
+    local startView = views[ViewKey(startMod, startPage)]
+    return function()
+        if startMod and (startMod ~= EllesmereUI:GetActiveModule() or startPage ~= EllesmereUI:GetActivePage()) then
+            -- (a page built a frame later has not said yet what it shows)
+            if startView then views[ViewKey(startMod, startPage)] = nil end
+            ForcePage(startMod, startPage)
+        end
+        if startView and EllesmereUI:GetActiveModule() == startMod and EllesmereUI:GetActivePage() == startPage then
+            ShowView(startView)
+        end
+    end
+end
+
+-- Compare Profiles imports into the base Buff / Debuff Manager. Once it is
+-- closed a custom one is live in the same tables: the base one takes its place
+-- while fn undoes or redoes such a step, then the custom one again, on the page
+-- the click started on (back): the step's own page shows the custom one and
+-- opens its editing session, which holds redo back.
+local baseHeld = false
+local function NeedsBase(e)
+    return e.import and not baseHeld and e.mgr == nil and LiveManager(e.page) ~= nil
+end
+-- An error in a repaint cut the switch off: the values are swapped, the pointer
+-- to the manager they belong to is not. The switch banked both sides before, so
+-- the custom one is painted from its store; banking now would mix them up.
+local function OwnedAgain()
+    EllesmereUI._soBaseManagers = nil
+    local bm = pcall(EllesmereUI.SpecOverrides_ApplyBm, nil, true)
+    local dm = pcall(EllesmereUI.SpecOverrides_ApplyDm, nil, true)
+    EllesmereUI._soBaseManagers = true
+    return bm and dm
+end
+local function WithBase(back, fn, e)
+    local Base = EllesmereUI.SpecOverrides_BaseManagers
+    baseHeld = true
+    local ok, err = pcall(Base, true)
+    if ok then ok, err = pcall(fn, e)
+    elseif EllesmereUI._soBaseManagers then OwnedAgain() end
+    local okB, errB = pcall(Base, false)
+    if not okB then
+        if OwnedAgain() then pcall(Base, false) else EllesmereUI._soBaseManagers = nil end
+    end
+    baseHeld = false
+    back()
+    UpdateButton()
+    if not ok then geterrorhandler()(err) end
+    if not okB then geterrorhandler()(errB) end
+end
+
 -- side: "old" (undo) or "new" (redo). A deep step first writes the diff's
 -- values of that side, so the setter rebuilds from the whole state it had;
 -- then everything the setter changed beyond that is put back to the target
 -- (the root as it was, with the diff's values), so keys the diff does not
 -- name stay as they were.
 -- A color goes into the table there: other steps may hold it.
-local function WriteSide(d, side)
+-- An import's entry moves to the table now at its path; one that only swapped
+-- equal tables is written while they still are.
+local function WriteSide(e, side)
+    local d = e.diff
     for i = 1, #d do
         local x = d[i]
-        local v, live = SideValue(x, side), x.tbl[x.key]
-        if x.color and type(live) == "table" then SyncTo(live, v) else x.tbl[x.key] = v end
+        if e.import then x.tbl = Walk(e.root, x.path) or x.tbl end
+        local v, live = SideValue(x, side), rawget(x.tbl, x.key)
+        if x.color and type(live) == "table" then
+            SyncTo(live, v)
+        elseif not x.same or Eq(live, x.newC) then
+            x.tbl[x.key] = v
+        end
     end
 end
 
@@ -1819,7 +1953,7 @@ end
 local function WriteSideInto(copy, d, side)
     for i = 1, #d do
         local x = d[i]
-        Walk(copy, x.path)[x.key] = SideCopy(x, side)
+        if not x.same then Walk(copy, x.path)[x.key] = SideCopy(x, side) end
     end
 end
 
@@ -1851,8 +1985,14 @@ local function Apply(e, side)
             preLit = LitSwatch(e.fmt)
         else
             WriteSideInto(target, e.diff, side)
-            WriteSide(e.diff, side)
+            WriteSide(e, side)
         end
+    end
+    -- The root as target. An import's setters may have put new tables in
+    -- place again: the side's own go back.
+    local function ToTarget()
+        SyncTo(e.root, target)
+        if e.import then WriteSide(e, side) end
     end
     popupWhileApplying = false
     applying = true
@@ -1865,6 +2005,14 @@ local function Apply(e, side)
     else
         ok, err = pcall(e.set, unpack(vals, 1, vals.n))
     end
+    -- What the diff steps inside an import run after their own undo.
+    if e.nested then
+        if target then ToTarget() end
+        for i = 1, #e.nested do
+            local okN, errN = pcall(e.nested[i])
+            if not okN then geterrorhandler()(errN) end
+        end
+    end
     if swatch then
         reached = ok and pcall(ReadInto, scratch, e.get) and Same(scratch, vals) == true
         if target then
@@ -1876,7 +2024,7 @@ local function Apply(e, side)
             if not Eq(e.root, target) then Settle(e.root, target, lit and e.fmt[lit]) end
         end
     elseif target then
-        SyncTo(e.root, target)
+        ToTarget()
         if e.after then
             local okA, errA = pcall(e.after)
             if not okA then geterrorhandler()(errA) end
@@ -1913,7 +2061,7 @@ local function Apply(e, side)
         local nh = EllesmereUI._navHighlights
         if not nh then nh = {}; EllesmereUI._navHighlights = nh end
         nh[#nh + 1] = hl
-    elseif e.section then
+    elseif e.section and not baseHeld then   -- (held: its page is left again)
         navJump = true
         -- _undoJump: a page's own nav pre-hook can tell this jump from a
         -- search or deep link: true, or the step's card (Window Skins opens
@@ -1928,11 +2076,12 @@ end
 -- The result card's click: writes the undone step's value again and puts the
 -- step back on the history, unless something changed that value since.
 Redo = function(e)
-    if InCombatLockdown() or applying or SessionActive() or EditorActive() or PickerOpen() then return end
+    if InCombatLockdown() or applying or SessionActive() or EditorActive() or PickerOpen() or Peeking() then return end
     -- A wipe since the undo (spec or profile switch, a refused deep link): the getter may
     -- read another element now.
     if e.gen ~= gen then return end
     if e.profile ~= EllesmereUI.GetActiveProfileName() then return end
+    if NeedsBase(e) then return WithBase(WayBack(), Redo, e) end
     local onPage, viewOk = OpenStep(e, e.view and e.view.old)
     if not onPage then return end
     -- Building its page cleared the history (see UndoLast).
@@ -1956,27 +2105,14 @@ end
 -------------------------------------------------------------------------------
 
 function EllesmereUI.UndoLast()
-    if InCombatLockdown() or applying or SessionActive() or EditorActive() or PickerOpen() then return end
+    if InCombatLockdown() or applying or SessionActive() or EditorActive() or PickerOpen() or Peeking() then return end
     local mf = _G.EllesmereUIFrame
     if not (mf and mf:IsShown()) then return end
     if not list[1] then return end
     pendingCancel = nil
     -- The page the click started on: a click that undid nothing after
     -- skipping stale steps (each opened on its own page first) goes back there.
-    local startMod, startPage = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
-    -- and the selection it showed there (a manager page).
-    local startView = views[ViewKey(startMod, startPage)]
-    -- Navigates first: entering a page may reset its view (WoW Forever's
-    -- Buff Manager lands on All Specs), then selects what it showed.
-    local function BackToStart()
-        if startMod and (startMod ~= EllesmereUI:GetActiveModule() or startPage ~= EllesmereUI:GetActivePage()) then
-            EllesmereUI:SelectModule(startMod)
-            if startPage then EllesmereUI:SelectPage(startPage) end
-        end
-        if startView and EllesmereUI:GetActiveModule() == startMod and EllesmereUI:GetActivePage() == startPage then
-            ShowView(startView)
-        end
-    end
+    local BackToStart = WayBack()
     -- The first step dropped because its value was changed elsewhere: the
     -- tooltip named it, so the card says why nothing was undone.
     local stale
@@ -1995,6 +2131,10 @@ function EllesmereUI.UndoLast()
             BackToStart()
             Notice(EllesmereUI.L("Undo history cleared."), false)
             return
+        end
+        if NeedsBase(e) then
+            list[#list + 1] = e
+            return WithBase(BackToStart, EllesmereUI.UndoLast)
         end
         -- A step whose page did not open, or whose value something outside the
         -- widgets changed since (Unlock Mode, presets, import, Apply to All), is

@@ -149,10 +149,12 @@ end
 -- on a Custom slot, or one holding a format an override may switch back to.
 function ns.UFO_AddCustomFormatAccessor(rgn, label, prefix, content, getDB, apply)
     local fk = prefix .. "CustomFormat"
+    local ck = prefix == "powerText" and "powerTextFormat" or prefix .. "Content"
     if content ~= "custom" and type(getDB()[fk]) ~= "string" then return end
     EllesmereUI.TextTags.AddFormatAccessor(rgn, label,
         function() return getDB()[fk] end,
-        function(v) getDB()[fk] = v; apply() end)
+        function(v) getDB()[fk] = v; apply() end,
+        function() return getDB()[ck] == "custom" end)
 end
 
 -- Level settings are shared by the unit, and edited from its level-text cogs.
@@ -228,6 +230,9 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         undoAt = nil
     end
     local addFrame
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile has keeps its cell there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
     for i = 1, #slots do
         local s = slots[i]
         order[i], values[s.key], byKey[s.key] = s.key, s.position, s
@@ -245,7 +250,11 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         else
             s.cfg.values = textValues
         end
-        if s.cfg.getValue() ~= "none" then cells[#cells + 1] = s end
+        -- Compare Profiles: a slot set to Remove shows nothing in that profile
+        s.cfg.cmpGone = function(v) return v == "none" end
+        if s.cfg.getValue() ~= "none" or (CIA and (CIA(s.cfg.getValue) or "none") ~= "none") then
+            cells[#cells + 1] = s
+        end
         -- The content pick as one diff step on the slot's row (s.rgn, set by
         -- Finish); the dropdown's own step hands over to it. Add calls rawSet.
         local rawSet = s.cfg.setValue
@@ -261,6 +270,7 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         local s = byKey[key]
         return s and s.cfg.getValue() ~= "none"
     end
+    local function Kept(key) return Assigned(key) or (CIA and CIA(Assigned, key)) or false end
     local function Full()
         for i = 1, #slots do
             if not Assigned(slots[i].key) then return false end
@@ -339,6 +349,29 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         firstRow = firstRow or row
         local rgn = row[side]
         if cell == addCfg then
+            -- Compare Profiles (never Spec Overrides): the positions this
+            -- profile leaves free; the other profile's texts there mark this row,
+            -- an import picks the text there (a Custom one with its template).
+            local accs = {}
+            for i = 1, #slots do
+                local s = slots[i]
+                if not Kept(s.key) then
+                    local get = s.cfg.getValue
+                    accs[#accs + 1] = { type = "dropdown", text = s.position, values = textValues,
+                        order = s.cfg.order, cmpWhole = true, undoAfter = opts.apply,
+                        cmpShown = function() return Assigned(s.key) end,
+                        getValue = function()
+                            local v = get()
+                            if v == "custom" then return v, opts.db()[s.key .. "CustomFormat"] end
+                            return v ~= "none" and v or nil
+                        end,
+                        setValue = function(v, fmt)
+                            if v == "custom" then opts.db()[s.key .. "CustomFormat"] = fmt end
+                            s.rawSet(v or "none")
+                        end }
+                end
+            end
+            rgn._cmpCfg = #accs > 0 and { type = "multi", text = "Core Text Positions", accessors = accs } or nil
             if not EllesmereUI._prebuilding then
                 addFrame = rgn._control
                 addOpen = EllesmereUI.AttachButtonMenu(rgn._control, { width=220,
@@ -350,8 +383,17 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
         if not cell.key then return end
         targets[cell.key] = { row=row, side=side }
         cell.rgn = rgn
-        -- Index pass: only the slot's cogs, for search
-        if EllesmereUI._prebuilding then pcall(cell.decorate, rgn) return end
+        local function FormatAccessor()
+            if cell.cfg.values and cell.cfg.values.custom then
+                ns.UFO_AddCustomFormatAccessor(rgn, cell.position, cell.key, cell.cfg.getValue(), opts.db, opts.apply)
+            end
+        end
+        -- A hidden build: the slot's cogs, for search and Compare Profiles, and its template
+        if EllesmereUI._prebuilding then
+            pcall(cell.decorate, rgn)
+            FormatAccessor()
+            return
+        end
         EllesmereUI.BuildRowLabelMenu(rgn, { order=order, values=values,
             getValue=function() return cell.key end,
             setValue=function(v) Move(cell.key, v, rgn) end,
@@ -361,9 +403,7 @@ function ns.UFO_BuildTextSlots(W, parent, y, opts)
             end,
             tooltip="Choose this text's slot position." })
         cell.decorate(rgn)
-        if cell.cfg.values and cell.cfg.values.custom then
-            ns.UFO_AddCustomFormatAccessor(rgn, cell.position, cell.key, cell.cfg.getValue(), opts.db, opts.apply)
-        end
+        FormatAccessor()
         local pending = ns._ufTextNotify
         if pending and pending.unit == opts.unit and pending.key == cell.key then
             ns._ufTextNotify = nil

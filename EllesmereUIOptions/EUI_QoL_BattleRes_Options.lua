@@ -650,22 +650,31 @@ _G._EUI_BuildBattleResSection = function(parent, yOffset, W, PP)
         function() return Cfg("desaturateNoCharges") ~= false end,
         function(v) Set("desaturateNoCharges", v); Refresh() end,
         TextModeOn, ICON_ROWS_TIP)
+    local function TextColorGet(colorKey)
+        return function()
+            local c = Cfg(colorKey)
+            if c then return c.r or 1, c.g or 1, c.b or 1 end
+            return 1, 1, 1
+        end
+    end
+    local function TextColorSet(colorKey)
+        return function(r, g, b)
+            Set(colorKey, { r = r, g = g, b = b })
+            Refresh()
+        end
+    end
+    EllesmereUI.PrebuildSwatchCapture(dispRow._leftRegion, TextColorGet("textTimerColor"), TextColorSet("textTimerColor"), nil, "Timer Color")
+    EllesmereUI.PrebuildSwatchCapture(dispRow._leftRegion, TextColorGet("textCountColor"), TextColorSet("textCountColor"), nil, "Count Color")
     if not EllesmereUI._prebuilding then
         local rgn = dispRow._leftRegion
         -- Builds one inline color swatch with the blocking-overlay disabled
         -- state (interactive only while Display Style is Text). Anchored
         -- right-to-left so the visual order matches the "2 | 4:14" line.
         local function MakeInlineTextSwatch(colorKey, tipText, anchorTo)
+            local get = TextColorGet(colorKey)
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                function()
-                    local c = Cfg(colorKey)
-                    if c then return c.r or 1, c.g or 1, c.b or 1 end
-                    return 1, 1, 1
-                end,
-                function(r, g, b)
-                    Set(colorKey, { r = r, g = g, b = b })
-                    Refresh()
-                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                get, TextColorSet(colorKey), nil, EllesmereUI.INLINE_SWATCH_SIZE)
+            EllesmereUI.NameCaptureAccessor(rgn, get, tipText)
             PP.Point(swatch, "RIGHT", anchorTo, "LEFT", -8, 0)
             swatch:HookScript("OnEnter", function()
                 if TextModeOn() then EllesmereUI.ShowWidgetTooltip(swatch, tipText) end
@@ -1026,18 +1035,21 @@ _G._EUI_BuildBloodlustSection = function(parent, yOffset, W, PP)
             -- The slider's own "disabled" already blocks clicks on itself; the
             -- swatch is a manual inline extra, so it needs the same click-block
             -- overlay the ActionBars range-color swatch uses.
-            local readyColorBlock = CreateFrame("Frame", nil, swatch)
-            readyColorBlock:SetAllPoints()
-            readyColorBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
-            readyColorBlock:EnableMouse(true)
-            readyColorBlock:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Show Icon with Ready Text"))
-            end)
-            readyColorBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
-            EllesmereUI.RegisterWidgetRefresh(function()
+            -- A hidden build hands back a stand-in swatch: no frame to block.
+            if not EllesmereUI._prebuilding then
+                local readyColorBlock = CreateFrame("Frame", nil, swatch)
+                readyColorBlock:SetAllPoints()
+                readyColorBlock:SetFrameLevel(swatch:GetFrameLevel() + 10)
+                readyColorBlock:EnableMouse(true)
+                readyColorBlock:SetScript("OnEnter", function()
+                    EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Show Icon with Ready Text"))
+                end)
+                readyColorBlock:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                EllesmereUI.RegisterWidgetRefresh(function()
+                    readyColorBlock:SetShown(readyOff())
+                end)
                 readyColorBlock:SetShown(readyOff())
-            end)
-            readyColorBlock:SetShown(readyOff())
+            end
         end
     end
     end   -- close Bloodlust hidden-while-Never gate

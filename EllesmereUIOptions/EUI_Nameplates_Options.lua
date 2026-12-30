@@ -413,6 +413,13 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Refresh the preview every time the panel is reopened
     EllesmereUI:RegisterOnShow(UpdatePreview)
+    -- Compare Profiles' peek repaints the shown header preview under the other
+    -- profile (each preview sizes its header and skips itself while hidden).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUINameplates = function()
+        UpdatePreview()
+        if ns.NPO_FriendlyPreviewUpdate then ns.NPO_FriendlyPreviewUpdate() end
+    end
 
     ---------------------------------------------------------------------------
     --  Glow sites: the Dispel, Pandemic, Important Cast and Cast Targets You glows as shared glow
@@ -1273,11 +1280,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Stacking Speed and Top Screen Inset, with the values EUI keeps for them
             if EllesmereUIDB then EllesmereUIDB.nameplateKeptCVars = nil end
             for _, cvar in ipairs(ns._keptCVarNames) do EllesmereUI.ResetCVar(cvar, "EllesmereUINameplates") end
-            -- Show Friendly Pet Nameplates: only its click writes these, never a login
-            for _, cvar in ipairs({ "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyMinions",
-                                    "nameplateShowFriendlyPets", "UnitNameFriendlyMinionName" }) do
-                EllesmereUI.PutBackCVar(cvar, "EllesmereUINameplates")
-            end
+            ns.NPO_PutBackPetCVars()
         end,
         onReset     = function()
             -- Invalidate page cache so pages are rebuilt with fresh defaults

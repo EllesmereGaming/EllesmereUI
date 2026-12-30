@@ -251,6 +251,9 @@ ns.RegisterDMUnlock = function()
             label = EUI.Lf("Damage Meter %1$d", i),
             group = "Damage Meters",
             order = 650 + i,
+            -- Never so for a live window; Compare Profiles reads it under the
+            -- other profile, which may have fewer.
+            isHidden = function() return i > math.max(1, DB().windowCount or 1) end,
             getFrame = function(key)
                 local w = winOf(key)
                 return w and w.frame
@@ -383,6 +386,39 @@ ns.RegisterDMUnlock = function()
     if EUI.MatchPadChanged then
         for i = 1, #_windows do EUI.MatchPadChanged("EDM_Win" .. i) end
     end
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the meter windows, the combat
+-- timer and the icon history of the profile in use as plain geometry in
+-- UIParent units, read only (no window slot is created), so one only the other
+-- profile has gets a ghost where it has no mover. One at its default spot has
+-- no point (no ghost).
+EUI._compareUnlockElements = EUI._compareUnlockElements or {}
+EUI._compareUnlockElements.EllesmereUIDamageMeters = function()
+    local cfg = DB()
+    local wins = cfg.windows or {}
+    local out = {}
+    for i = 1, math.max(1, cfg.windowCount or 1) do
+        local wdb = wins[i] or {}
+        local pos = wdb.position
+        local e = { key = "EDM_Win" .. i, label = EUI.Lf("Damage Meter %1$d", i),
+            w = wdb.width or 375, h = wdb.height or 150, x = 0, y = 0 }
+        if pos and pos.point then
+            e.point, e.relPoint, e.x, e.y = pos.point, pos.relPoint or pos.point, pos.x or 0, pos.y or 0
+        elseif pos and pos.x and pos.y then
+            e.point, e.relPoint, e.x, e.y = "TOPLEFT", "BOTTOMLEFT", pos.x, pos.y
+        end
+        out[#out + 1] = e
+    end
+    if cfg.standaloneTimer and ns.MakeSATimerUnlockElement then
+        local el = ns.MakeSATimerUnlockElement(EUI.MakeUnlockElement)
+        local w, h = el.getSize()
+        local p = el.loadPosition() or {}
+        out[#out + 1] = { key = el.key, label = el.label, w = w, h = h, est = true,
+            point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+    end
+    if ns.CompareIconHistory then out[#out + 1] = ns.CompareIconHistory() end
+    return out
 end
 local _combatEndTime = 0       -- GetTime() at combat end; control-flow sentinel (ticker teardown / freeze-once)
 local _needsFinalRefresh = false

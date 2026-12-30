@@ -820,5 +820,21 @@ end
 -- isHidden verdict re-register so an open unlock session updates live.
 ns._RFRegisterUnlock = RegisterWithUnlockMode
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the raid and party boxes' sizes
+-- by the settings of the profile in use, read only (the containers keep the
+-- active profile's). Raid: the 20-man box, without the size tiers.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIRaidFrames = function()
+    local s = db and db.profile
+    if not s then return {} end
+    local _, _, rw, rh = ns._RFBaseTopLeft({ point = "CENTER", relPoint = "CENTER", x = 0, y = 0 })
+    local w, h, gap = ns.RF_PartyDims(s)
+    local across = s.partyHorizontal
+    return {
+        { key = "RF_RaidFrames", w = rw, h = rh, est = true },
+        { key = "RF_PartyFrames", w = across and 5 * w + 4 * gap or w, h = across and h or 5 * h + 4 * gap, est = true },
+    }
+end
+
 I.RegisterWithUnlockMode = RegisterWithUnlockMode
 I.broken = false

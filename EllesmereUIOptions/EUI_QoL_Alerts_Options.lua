@@ -31,6 +31,7 @@ local function AlertCogRows(prefix, applyFrame, preview)
           end },
         { type="colorpicker", label="Color",
           disabled=function() return db("UseClassColor") end,
+          cmpUsed=function() return not db("UseClassColor") end,
           disabledTooltip="Disable Class Color to pick a custom color.", rawTooltip=true,
           get=function()
             local c = db("Color") or D.color
@@ -165,7 +166,7 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
                     if EllesmereUI._combatAlertPreview then EllesmereUI._combatAlertPreview("enter") end
                   end },
                 { type="colorpicker", label="Enter Color",
-                  disabled=enterClassOn,
+                  disabled=enterClassOn, cmpUsed=function() return not enterClassOn() end,
                   disabledTooltip="Disable Class Color to pick a custom color.", rawTooltip=true,
                   get=function()
                     local c = EllesmereUI.QoLExtrasGet("combatAlertEnterColor") or { r=1.00, g=1.00, b=1.00 }
@@ -190,7 +191,7 @@ _G._EUI_BuildAlertsSection = function(parent, yOffset, W, PP)
                     if EllesmereUI._combatAlertPreview then EllesmereUI._combatAlertPreview("leave") end
                   end },
                 { type="colorpicker", label="Leave Color",
-                  disabled=leaveClassOn,
+                  disabled=leaveClassOn, cmpUsed=function() return not leaveClassOn() end,
                   disabledTooltip="Disable Class Color to pick a custom color.", rawTooltip=true,
                   get=function()
                     local c = EllesmereUI.QoLExtrasGet("combatAlertLeaveColor") or { r=1.00, g=1.00, b=1.00 }

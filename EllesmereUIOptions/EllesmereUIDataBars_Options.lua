@@ -48,14 +48,16 @@ function Look.BorderStyle(cfg, v)
 end
 -- Border Size in exact pixels (EllesmereUI.BorderPxSliderCfg) over borderSize
 -- (a numeric step, the "databars" registry's size key) and its borderSizePx
--- companion; extra: the row's own fields.
+-- companion; cfg: the bar's table, or a function returning it (Compare Profiles
+-- reads the other profile's bar); extra: the row's own fields.
 function Look.BorderSizeSpec(cfg, extra)
     local spec = extra or {}
-    spec.getStep = function() return tonumber(cfg.borderSize) or 1 end
-    spec.setStep = function(step) cfg.borderSize = step end
-    spec.getTex = function() return cfg.borderTexture or "solid" end
-    spec.getPx = function() return cfg.borderSizePx end
-    spec.setPx = function(v) cfg.borderSizePx = v end
+    local Bar = type(cfg) == "function" and cfg or function() return cfg end
+    spec.getStep = function() return tonumber(Bar().borderSize) or 1 end
+    spec.setStep = function(step) Bar().borderSize = step end
+    spec.getTex = function() return Bar().borderTexture or "solid" end
+    spec.getPx = function() return Bar().borderSizePx end
+    spec.setPx = function(v) Bar().borderSizePx = v end
     return spec
 end
 -- The border style a Corner Radius has to round on: Solid while the outline
@@ -167,6 +169,12 @@ initFrame:SetScript("OnEvent", function(self)
         end
         p.selectedBarId = bars[1].id
         return bars[1]
+    end
+
+    -- Compare Profiles: Hold to Peek shows the other profile; a bar only the
+    -- active one has shows there with no preview and no settings.
+    local function PeekBarGone()
+        return EllesmereUI.ComparePeekGone and EllesmereUI.ComparePeekGone() or false
     end
 
     local function ResolvedBarLength(cfg)
@@ -284,6 +292,61 @@ initFrame:SetScript("OnEvent", function(self)
         })
     end
 
+    -- Compare Profiles: the import of B's bar id (a bar A lacks), or nil and
+    -- why not. B's bar comes as a copy with its blocks and its place, under
+    -- the number it has in B's copy (_compareAlign: free in A).
+    local function CompareBarAdd(id)
+        local bp, aName
+        if EllesmereUI.CompareOtherProfile then bp, aName = EllesmereUI.CompareOtherProfile("EllesmereUIDataBars") end
+        local src
+        for _, b in ipairs(bp and bp.bars or {}) do
+            if b.id == id then src = b; break end
+        end
+        local p = Profile()
+        if not (src and p) or ns.GetBar(id) then return nil end
+        if InCombatLockdown() then return nil, L("Not in combat") end
+        for _, b in ipairs(p.bars) do
+            if b.name == src.name then return nil, Lf("'%1$s' has a bar of this name already", aName or "?") end
+        end
+        return function()
+            if InCombatLockdown() or ns.GetBar(id) then return end
+            local cfg = EllesmereUI.Lite.DeepCopy(src)
+            p.bars[#p.bars + 1] = cfg
+            if (p.nextBarId or 0) < id then p.nextBarId = id end
+            p.selectedBarId = id
+            ns.ApplyBar(id)
+            ns.RegisterAllUnlockElements()
+            EllesmereUI:InvalidateModulePageCache("EllesmereUIDataBars")
+            return cfg.name or ""
+        end
+    end
+    -- The menu's and the banner's import: one undo step takes the bar back.
+    local function CompareBarImport(id)
+        local add, why = CompareBarAdd(id)
+        return add and function()
+            if InCombatLockdown() or ns.GetBar(id) then return end
+            BarStep("Import", function()
+                local name = add()
+                HardRefresh()
+                return name or ""
+            end)
+        end or nil, why
+    end
+    -- The Import dialog's lines (one undo step of its own).
+    EllesmereUI._compareBars = EllesmereUI._compareBars or {}
+    EllesmereUI._compareBars.EllesmereUIDataBars = function()
+        local out = {}
+        for _, e in ipairs(EllesmereUI.CompareMenuExtras and EllesmereUI.CompareMenuExtras("EllesmereUIDataBars", PAGE_DATABARS) or {}) do
+            local add, why = CompareBarAdd(e.key)
+            -- neither: imported a moment ago, the list is read again soon
+            if add or why then
+                out[#out + 1] = { key = e.key, text = e.text, add = add, why = why,
+                    has = function() return ns.GetBar(e.key) ~= nil end, after = BarAfter, keep = BAR_KEEP }
+            end
+        end
+        return out
+    end
+
     local function CreateBarFromTemplate(key)
         BarStep("Create", function()
             local cfg = ns.CreateBar(key)
@@ -318,6 +381,7 @@ initFrame:SetScript("OnEvent", function(self)
         local cbrd = EllesmereUI.MakeRoundedCard(card, 0.12, 0.50, 2)
         local cbg, accentLine = cbrd.bg, cbrd.accent
 
+        if def.rgb then EGc = { r = def.rgb[1], g = def.rgb[2], b = def.rgb[3] } end
         accentLine:SetColorTexture(EGc.r, EGc.g, EGc.b, 0.6)
 
         local cIcon = card:CreateTexture(nil, "ARTWORK")
@@ -355,7 +419,33 @@ initFrame:SetScript("OnEvent", function(self)
             cIcon:SetAlpha(0.6)
         end)
         card:SetScript("OnClick", function() CreateBarFromTemplate(def.key) end)
-        return card
+        return card, titleFs, descFs
+    end
+
+    -- Compare Profiles: a bar only the other profile has, on the zero-bars
+    -- screen: a click previews it, its button imports it (one undo step).
+    EllesmereUI._compareCards = EllesmereUI._compareCards or {}
+    EllesmereUI._compareCards.EllesmereUIDataBars = { [PAGE_DATABARS] = true }
+    local function MakeCompareCard(host, x, y, w, cardH, e, bName)
+        local c = EllesmereUI.COMPARE_RGB
+        local card, title, desc = MakeTemplateCard(host, x, y, w, cardH, { key = "", icon = "grid.png", title = "", desc = "", rgb = c })
+        title:SetText((tostring(e.text or ""):gsub("|", "||")))
+        title:SetTextColor(c[1], c[2], c[3], 1)
+        desc:SetText(Lf("Only in '%1$s'", bName))
+        desc:SetTextColor(c[1], c[2], c[3], 0.6)
+        EllesmereUI.PanelPP.Point(title, "RIGHT", card, "RIGHT", -84, 0)
+        local btn = CreateFrame("Button", nil, card)
+        EllesmereUI.PanelPP.Size(btn, 64, 22)
+        EllesmereUI.PanelPP.Point(btn, "RIGHT", card, "RIGHT", -14, 0)
+        btn:SetFrameLevel(card:GetFrameLevel() + 3)
+        EllesmereUI.MakeStyledButton(btn, L("Import"), 11, EllesmereUI.COMPARE_BTN, function()
+            local imp, why = CompareBarImport(e.key)
+            if imp then imp() elseif why then EllesmereUI.ShowWidgetTooltip(btn, why) end
+        end)
+        btn:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        card:SetScript("OnClick", function()
+            EllesmereUI.ComparePreviewEntry(e.key, e.text, (CompareBarImport(e.key)))
+        end)
     end
 
 
@@ -409,6 +499,14 @@ initFrame:SetScript("OnEvent", function(self)
         hint:SetJustifyH("CENTER")
         hint:SetText(L("Drag to Reorder. Click to Scroll. Right Click to Remove."))
         oc._hint = hint
+        -- takes the mouse while Compare Profiles shows the other profile's bar
+        local cover = CreateFrame("Frame", nil, oc)
+        cover:SetAllPoints()
+        cover:SetFrameLevel(oc:GetFrameLevel() + 60)
+        cover:EnableMouse(true)
+        cover:EnableMouseWheel(true)
+        cover:SetScript("OnMouseWheel", function() end)
+        oc._cover = cover
         -- Self-heal (runs ONLY while shown = zero cost hidden): hide when
         -- the panel closes or another page fronts, like the TBB popout.
         -- The first check comes at once: an open that goes on to another page
@@ -460,6 +558,7 @@ initFrame:SetScript("OnEvent", function(self)
         local tDimA = EllesmereUI.TEXT_DIM_A; if tDimA == nil then tDimA = 0.85 end
         local fy = -8
 
+        local peekGone = PeekBarGone()
         local cfg = SelectedBar()
         _edbPreviewHost = nil
         _edbStripRelayout = nil
@@ -562,10 +661,12 @@ initFrame:SetScript("OnEvent", function(self)
                         delBtn:SetAlpha(0.75)
                         editBtn:SetAlpha(0.75)
                         iLbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                        if item._cmpStrike then EllesmereUI.SetStrike(iLbl, true) end
                         if item._isSel then iHl:SetAlpha(selA) else iHl:SetAlpha(0) end
                     end
                     item._rest = Rest
                     item._lbl = iLbl
+                    item._edit = editBtn
 
                     local function InlineBtnEnter(btnSelf)
                         btnSelf:SetAlpha(1)
@@ -692,11 +793,77 @@ initFrame:SetScript("OnEvent", function(self)
                 local nm = b.name
                 if nm == nil then nm = "" end
                 item._lbl:SetText(nm)
+                -- A bar only in the active profile: struck through (red, faded).
+                item._cmpStrike = EllesmereUI.CompareMenuStrike
+                    and EllesmereUI.CompareMenuStrike("EllesmereUIDataBars", PAGE_DATABARS, b.id) or nil
+                if not item._cmpStrike and EllesmereUI.SetStrike then EllesmereUI.SetStrike(item._lbl, false) end
                 item._rest()
+                -- Compare Profiles: the bar's differing rows (or "only in") as a
+                -- pill left of the inline buttons; the row keeps it for later opens.
+                local cmpNote = EllesmereUI.CompareMenuNote
+                    and EllesmereUI.CompareMenuNote("EllesmereUIDataBars", PAGE_DATABARS, b.id)
+                if cmpNote then
+                    if not item._cmpPill then
+                        item._cmpPill = EllesmereUI.DropdownNotePill(item, cmpNote)
+                        item._cmpPill:SetPoint("RIGHT", item._edit, "LEFT", -4, 0)
+                    else
+                        item._cmpPill:SetCount(cmpNote)
+                    end
+                    item._cmpPill._tip = EllesmereUI.CompareMenuTip
+                        and EllesmereUI.CompareMenuTip("EllesmereUIDataBars", PAGE_DATABARS, b.id)
+                    item._cmpPill:Show()
+                    item._lbl:SetPoint("RIGHT", item._cmpPill, "LEFT", -4, 0)
+                elseif item._cmpPill then
+                    item._cmpPill:Hide()
+                    item._lbl:SetPoint("RIGHT", item._edit, "LEFT", -4, 0)
+                end
                 item:Show()
                 mH = mH + ITEM_H
             end
             for idx = #bars + 1, #rows do rows[idx]:Hide() end
+
+            -- Compare Profiles: B's bars missing in A (CompareExtraRow): a click
+            -- shows B's settings of the bar (read only), Import on hover takes it.
+            local cmpExtras = EllesmereUI.CompareMenuExtras
+                and EllesmereUI.CompareMenuExtras("EllesmereUIDataBars", PAGE_DATABARS) or {}
+            menu._cmpRows = menu._cmpRows or {}
+            local cmpRows = menu._cmpRows
+            for i, e in ipairs(cmpExtras) do
+                local row = cmpRows[i]
+                if not row then
+                    row = CreateFrame("Frame", nil, menu)
+                    row:SetHeight(ITEM_H)
+                    row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                    local lbl = EllesmereUI.MakeFont(row, 11, nil, tDimR, tDimG, tDimB, tDimA * 0.4)
+                    lbl:SetJustifyH("LEFT")
+                    lbl:SetWordWrap(false)
+                    lbl:SetMaxLines(1)
+                    lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
+                    row._lbl = lbl
+                    row:SetScript("OnMouseUp", function(self, button)
+                        if button ~= "LeftButton" or self._cmpKey == nil then return end
+                        menu:Hide()
+                        EllesmereUI.ComparePreviewEntry(self._cmpKey, self._cmpText, self._cmpImportFn)
+                    end)
+                    cmpRows[i] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, -mH)
+                row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, -mH)
+                row._lbl:SetText(e.text or "")
+                row._cmpKey, row._cmpText = e.key, e.text
+                if e.style then
+                    local imp, why = CompareBarImport(e.key)
+                    e.style(row, row._lbl, imp and function()
+                        menu:Hide()
+                        imp()
+                    end or nil, why)
+                end
+                row:EnableMouse(true)
+                row:Show()
+                mH = mH + ITEM_H
+            end
+            for i = #cmpExtras + 1, #cmpRows do cmpRows[i]:Hide() end
 
             local div = menu._div
             if #bars > 0 then
@@ -742,12 +909,17 @@ initFrame:SetScript("OnEvent", function(self)
             if ddMenu and ddMenu:IsShown() then ddMenu:Hide() else BuildBarMenu() end
         end)
         ddBtn:HookScript("OnHide", function() if _edbMenus.bar then _edbMenus.bar:Hide() end end)
+        -- Compare Profiles closes the menu when its notes go stale (rows are applied on every open).
+        ddBtn._invalidateMenu = function() if _edbMenus.bar then _edbMenus.bar:Hide() end end
+        ddBtn._compareMenuOpen = function() return _edbMenus.bar ~= nil and _edbMenus.bar:IsShown() end
+        if EllesmereUI.CompareTrackMenu then EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUIDataBars", PAGE_DATABARS) end
 
         -- "+ New Bar" (toggles the template card strip)
         local newBtn = CreateFrame("Button", nil, hdr)
         EllesmereUI.PanelPP.Size(newBtn, 110, DD_H)
         EllesmereUI.PanelPP.Point(newBtn, "LEFT", ddBtn, "RIGHT", 10, 0)
         newBtn:SetFrameLevel(hdr:GetFrameLevel() + 5)
+        ddBtn._cmpBeside = { newBtn }   -- Compare Profiles' preview hides both
         EllesmereUI.MakeStyledButton(newBtn, "+ New Bar", 12, EllesmereUI.WB_COLOURS, function()
             _cardsExpanded = not _cardsExpanded
             HeaderOnly()
@@ -777,6 +949,7 @@ initFrame:SetScript("OnEvent", function(self)
         -----------------------------------------------------------------------
         --  Zero bars: hint only, no preview
         -----------------------------------------------------------------------
+        if peekGone then return math.abs(fy) + 6 end
         if not cfg then
             local hint = EllesmereUI.MakeFont(hdr, 12, nil, 1, 1, 1, 0.4)
             hint:SetPoint("TOPLEFT", hdr, "TOPLEFT", PAD + 4, fy - 2)
@@ -813,8 +986,11 @@ initFrame:SetScript("OnEvent", function(self)
             stripThick = STRIP_H_THICK
         end
 
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
         local strip
         if vertical then
+            stripParent._cover:SetShown(readOnly)
+            stripParent._hint:SetShown(not readOnly)
             strip = Pool.Kept(_edbKeep, "popStrip", "Frame", stripParent)
         else
             strip = CreateFrame("Frame", nil, stripParent)
@@ -864,7 +1040,7 @@ initFrame:SetScript("OnEvent", function(self)
             if BlockHidden(blocks[i]) then nShown = nShown - 1 end
         end
 
-        if nShown == 0 then
+        if nShown == 0 and not readOnly then
             local hintFS = EllesmereUI.MakeFont(strip, 11, nil, 1, 1, 1, 0.4)
             hintFS:SetPoint("CENTER", strip, "CENTER", 0, 0)
             if vertical then
@@ -1547,6 +1723,8 @@ initFrame:SetScript("OnEvent", function(self)
         if addBg.SetSnapToPixelGrid then addBg:SetSnapToPixelGrid(false); addBg:SetTexelSnappingBias(0) end
         PP.CreateBorder(addBtn, 0.3, 0.3, 0.3, 0.5, 1, "OVERLAY", 7)
         local addLbl = EllesmereUI.MakeFont(addBtn, 22, nil, EGc.r, EGc.g, EGc.b, 0.7)
+        addBtn:SetAlpha(readOnly and 0.45 or 1)
+        if readOnly then addLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) end
         addLbl:SetPoint("CENTER", 0, 1)
         addLbl:SetText("+")
         local addHlCont = CreateFrame("Frame", nil, addBtn)
@@ -1689,6 +1867,7 @@ initFrame:SetScript("OnEvent", function(self)
             fy = fy - 24
         else
             fy = fy - stripThick - 8
+            if readOnly then return math.abs(fy) + 6 end
             -- Interaction hint directly below the preview (CDM preview pattern).
             local ph = EllesmereUI.MakeFont(hdr, 11, nil, 0.62, 0.62, 0.62, 0.9)
             ph:SetPoint("TOP", strip, "BOTTOM", 0, -8)
@@ -1795,6 +1974,12 @@ initFrame:SetScript("OnEvent", function(self)
 
         local p = Profile()
         if not p then return math.abs(y) end
+        -- the header (selector only) is this build's to set: else A's stays
+        if PeekBarGone() then
+            EllesmereUI:SetContentHeader(_edbHeaderBuilder)
+            EllesmereUI.ComparePeekNote(parent, y - 40)
+            return math.abs(y) + 80
+        end
         local cfg = SelectedBar()
         -- Undo: a step keeps this bar and undo selects it again (a bar that is
         -- gone leaves the fallback bar: the step is skipped). Named as the
@@ -1826,6 +2011,8 @@ initFrame:SetScript("OnEvent", function(self)
         --  Zero bars: template-card empty state
         -------------------------------------------------------------------
         if not cfg then
+            -- No setting on it: a hidden build would only leave its frames behind.
+            if EllesmereUI._prebuilding then return math.abs(y) end
             local PADC = EllesmereUI.CONTENT_PAD
             if not PADC then PADC = 10 end
             local hostW = parent:GetWidth() - PADC * 2
@@ -1849,6 +2036,23 @@ initFrame:SetScript("OnEvent", function(self)
                 MakeTemplateCard(host, col * (cw + gap), -40 - rowI * (ch + gap), cw, ch, TEMPLATE_CARDS[i])
             end
             y = y - hostH - 10
+            -- Compare Profiles: the other profile's bars, a card each
+            local cards = EllesmereUI.CompareCards and EllesmereUI.CompareCards() or {}
+            if #cards > 0 then
+                local rows = math.ceil(#cards / 2)
+                local cmpHost = CreateFrame("Frame", nil, parent)
+                EllesmereUI.PanelPP.Size(cmpHost, hostW, 40 + rows * (ch + gap))
+                EllesmereUI.PanelPP.Point(cmpHost, "TOPLEFT", parent, "TOPLEFT", PADC, y)
+                local _, _, bName = EllesmereUI.CompareOtherProfile("EllesmereUIDataBars")
+                bName = tostring(bName or "?"):gsub("|", "||")
+                local head = EllesmereUI.MakeFont(cmpHost, 13, nil, 1, 1, 1, 0.55)
+                head:SetPoint("TOPLEFT", cmpHost, "TOPLEFT", 4, -8)
+                head:SetText(Lf("'%1$s' has these DataBars. Click one to preview it.", bName))
+                for i, e in ipairs(cards) do
+                    MakeCompareCard(cmpHost, ((i - 1) % 2) * (cw + gap), -40 - floor((i - 1) / 2) * (ch + gap), cw, ch, e, bName)
+                end
+                y = y - 40 - rows * (ch + gap)
+            end
             return math.abs(y)
         end
 
@@ -1858,6 +2062,14 @@ initFrame:SetScript("OnEvent", function(self)
         if not theme then
             theme = { style = "eui", euiAlpha = 0.5, modernColor = { r = 0.067, g = 0.067, b = 0.067, a = 0.95 } }
             cfg.theme = theme
+        end
+        -- Compare Profiles: the getters read this bar in the profile being
+        -- read (same id, EllesmereUI.CompareRebind); the blocks rebind below.
+        if EllesmereUI.CompareRebind then
+            EllesmereUI.CompareRebind(function()
+                local c = ns.GetBar(barId)
+                if c then cfg = c; theme = c.theme or theme end
+            end)
         end
 
         local function Apply()
@@ -1874,23 +2086,34 @@ initFrame:SetScript("OnEvent", function(self)
         y = y - 15
         do
             local BTN_W, BTN_H = 150, 26
+            local labels = { auto = "Auto Sized", even = "Even Split" }
+            local function SetMode(key)
+                if ns.BarSizingMode(cfg) == key then return end
+                cfg.sizingMode = key
+                ns.ApplyBar(barId)
+                HardRefresh()
+            end
+            -- Compare Profiles marks host: its edge stands 4 px left of the
+            -- box, as high as it, the tint lies on the box (_cmpBox).
+            local host = CreateFrame("Frame", nil, parent)
             local seg = EllesmereUI.BuildSegmentedControl({
-                parent     = parent,
+                parent     = host,
                 keys       = { "auto", "even" },
-                labels     = { auto = "Auto Sized", even = "Even Split" },
+                labels     = labels,
                 undo       = true,   -- one value: cfg.sizingMode
                 width      = BTN_W * 2,
                 square     = true,
                 height     = BTN_H,
                 getChecked = function(key) return ns.BarSizingMode(cfg) == key end,
-                onToggle   = function(key)
-                    if ns.BarSizingMode(cfg) == key then return end
-                    cfg.sizingMode = key
-                    ns.ApplyBar(barId)
-                    HardRefresh()
-                end,
+                onToggle   = SetMode,
             })
-            seg:SetPoint("TOP", parent, "TOP", 0, y)
+            EllesmereUI.PanelPP.Size(host, seg:GetWidth() + 18, BTN_H + 10)
+            host:SetPoint("TOP", parent, "TOP", 0, y + 5)
+            host._cmpBox = seg
+            seg:SetPoint("CENTER", host, "CENTER", 0, 0)
+            EllesmereUI.CompareSetting(host, { type = "dropdown", text = "Block Sizing",
+                values = labels, order = { "auto", "even" },
+                getValue = function() return ns.BarSizingMode(cfg) end, setValue = SetMode })
             y = y - (BTN_H + 15)
         end
 
@@ -1993,7 +2216,7 @@ initFrame:SetScript("OnEvent", function(self)
                   BorderRepaint()
                   EllesmereUI:RefreshPage()
               end },
-            EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(cfg, { text = "Border Size",
+            EllesmereUI.BorderPxSliderCfg(Look.BorderSizeSpec(function() return cfg end, { text = "Border Size",
               disabled = BorderHidden, disabledTooltip = "Hide Border", requireState = "disabled",
               apply = BorderRepaint })));  y = y - h
         EllesmereUI.BuildInlineSwatches(borderRow._rightRegion, {
@@ -2208,6 +2431,22 @@ initFrame:SetScript("OnEvent", function(self)
                 end,
             }),
         }
+        local modernColorGet = function()
+            local c = theme.modernColor
+            if not c then return 0.067, 0.067, 0.067 end
+            local r = c.r; if r == nil then r = 0.067 end
+            local g = c.g; if g == nil then g = 0.067 end
+            local b2 = c.b; if b2 == nil then b2 = 0.067 end
+            return r, g, b2
+        end
+        local modernColorSet = function(r, g, b2)
+            local c = theme.modernColor
+            if not c then c = { a = 0.95 }; theme.modernColor = c end
+            c.r = r; c.g = g; c.b = b2
+            ns.ApplyTheme(barId)
+            RefreshPreviewTheme()
+        end
+        EllesmereUI.PrebuildSwatchCapture(opacityRow._leftRegion, modernColorGet, modernColorSet)
         if not EllesmereUI._prebuilding then
             -- Inline Modern-background swatch: always present, disabled
             -- (house pattern) while the EllesmereUI style is active. Style
@@ -2215,21 +2454,8 @@ initFrame:SetScript("OnEvent", function(self)
             local rgn = opacityRow._leftRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, opacityRow:GetFrameLevel() + 3,
-                function()
-                    local c = theme.modernColor
-                    if not c then return 0.067, 0.067, 0.067 end
-                    local r = c.r; if r == nil then r = 0.067 end
-                    local g = c.g; if g == nil then g = 0.067 end
-                    local b2 = c.b; if b2 == nil then b2 = 0.067 end
-                    return r, g, b2
-                end,
-                function(r, g, b2)
-                    local c = theme.modernColor
-                    if not c then c = { a = 0.95 }; theme.modernColor = c end
-                    c.r = r; c.g = g; c.b = b2
-                    ns.ApplyTheme(barId)
-                    RefreshPreviewTheme()
-                end,
+                modernColorGet,
+                modernColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
@@ -2327,7 +2553,8 @@ initFrame:SetScript("OnEvent", function(self)
                   Apply()
               end });  y = y - h
 
-        _, h = W:DualRow(parent, y, scaleCfg, hoverBlocksCfg);  y = y - h
+        local scaleRow
+        scaleRow, h = W:DualRow(parent, y, scaleCfg, hoverBlocksCfg);  y = y - h
 
         -- Bar deletion lives in the selector dropdown's inline delete -- no
         -- body row. Visibility moved to the top of the section; rename =
@@ -2347,11 +2574,40 @@ initFrame:SetScript("OnEvent", function(self)
             blocks = shown
         end
         local blockHoverRegions = {}   -- { id, rgn } Width % control regions
+        -- Compare Profiles: a block's rows read as unset in a profile whose bar
+        -- lacks it; a block only that profile has counts on the Scale row.
+        local function BlockIn(id, blockType)
+            local c = ns.GetBar(barId)
+            for _, x in ipairs(c and c.blocks or {}) do
+                if x.id == id and x.type == blockType then return x end
+            end
+        end
+        local builtBlocks, blockFrom = {}, {}
+        if EllesmereUI.CompareItems then
+            EllesmereUI.CompareItems(scaleRow._leftRegion, "Blocks", function()
+                local c, out = ns.GetBar(barId), {}
+                for _, x in ipairs(c and c.blocks or {}) do
+                    if builtBlocks[x.id] ~= x.type then
+                        out[#out + 1] = { key = x.id, text = TYPE_LABEL[x.type] or x.type, value = true }
+                    end
+                end
+                return out
+            end)
+        end
         for i = 1, #blocks do
             local b = blocks[i]
             local blockId = b.id
             local s = b.settings
             if not s then s = {}; b.settings = s end
+            local blockType = b.type
+            builtBlocks[blockId] = blockType
+            blockFrom[i] = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
+            if EllesmereUI.CompareRebind then
+                EllesmereUI.CompareRebind(function()
+                    local x = BlockIn(blockId, blockType)
+                    if x then b = x; s = x.settings or s end
+                end)
+            end
             local isSpacer = b.type == "spacer"
             local typeLabel = TYPE_LABEL[b.type]
             if not typeLabel then typeLabel = b.type end
@@ -2417,6 +2673,10 @@ initFrame:SetScript("OnEvent", function(self)
                               ns.SetFillBlock(barId, blockId)
                               HardRefresh()
                           end
+                      end,
+                      -- Compare Profiles: only another block can take the role
+                      cmpNoImport = function(v)
+                          return not v and "This block is already the 'Fill Remaining Space' block. Check another block to move the role." or nil
                       end },
                     { type = "toggle", text = "Force Centered",
                       tooltip = "Pins this block to the exact center of the bar.",
@@ -2807,24 +3067,27 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 }),
             }
+            local bgColorGet = function()
+                local c = b.bg
+                if not c then return 0, 0, 0, 0.5 end
+                local r = c.r; if r == nil then r = 0 end
+                local g = c.g; if g == nil then g = 0 end
+                local b2 = c.b; if b2 == nil then b2 = 0 end
+                local a = c.a; if a == nil then a = 0.5 end
+                return r, g, b2, a
+            end
+            local bgColorSet = function(r, g, b2, a)
+                b.bg = { r = r, g = g, b = b2, a = a }
+                Apply()
+            end
+            EllesmereUI.PrebuildSwatchCapture(bgRow._leftRegion, bgColorGet, bgColorSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = bgRow._leftRegion
                 local ctrl = rgn._control
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, bgRow:GetFrameLevel() + 3,
-                    function()
-                        local c = b.bg
-                        if not c then return 0, 0, 0, 0.5 end
-                        local r = c.r; if r == nil then r = 0 end
-                        local g = c.g; if g == nil then g = 0 end
-                        local b2 = c.b; if b2 == nil then b2 = 0 end
-                        local a = c.a; if a == nil then a = 0.5 end
-                        return r, g, b2, a
-                    end,
-                    function(r, g, b2, a)
-                        b.bg = { r = r, g = g, b = b2, a = a }
-                        Apply()
-                    end,
+                    bgColorGet,
+                    bgColorSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
                 rgn._lastInline = swatch
@@ -3705,12 +3968,17 @@ initFrame:SetScript("OnEvent", function(self)
                 row, h = W:DualRow(parent, y, typeRows[k], rightCfg);  y = y - h
                 -- Travel: the first three rows hold the click dropdowns on their left.
                 if travelClickDD and k <= 5 then travelClickDD[(k + 1) / 2] = row._leftRegion._control end
+                -- Compare Profiles reads the boxes, frameless pass included.
+                local function ItemShown(key) return ns.ClassResourceShown(s, key) end
+                if b.type == "supplies" and k == 1 then
+                    EllesmereUI.CompareCheckItems(row._leftRegion, "Visible Items", ns.ClassResourceChoices, ItemShown)
+                end
                 if b.type == "supplies" and k == 1 and not EllesmereUI._prebuilding then
                     local region = row._leftRegion
                     if region._control then region._control:Hide() end
                     local dropdown, refresh = EllesmereUI.BuildVisOptsCBDropdown(
                         region, 210, region:GetFrameLevel() + 2, ns.ClassResourceChoices,
-                        function(key) return ns.ClassResourceShown(s, key) end,
+                        ItemShown,
                         function(key, value)
                             s.hiddenItems = s.hiddenItems or {}
                             s.hiddenItems[key] = not value
@@ -3770,7 +4038,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- Stores on the shared per-block icon keys that IconColorOf already
             -- reads, so nothing stored = Custom white, matching the block's
             -- untinted default -- no migration and no new default key.
-            if msIconRow and not EllesmereUI._prebuilding then
+            if msIconRow and (EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding) then
                 local function IconOn() return s.showIcon == true end
                 local function FlagsOff()
                     return not b.useIconClassColor and not b.useIconAccentColor
@@ -3832,20 +4100,23 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Bags low space color: inline on the threshold slider, disabled
             -- (house pattern) while the threshold is zero.
+            local function LowColor()
+                local d = ns.BAGS_LOW_COLOR
+                local c = s.lowColor
+                if c then return c.r or d[1], c.g or d[2], c.b or d[3] end
+                return d[1], d[2], d[3]
+            end
+            local function SetLowColor(r, g, bl)
+                s.lowColor = { r = r, g = g, b = bl }
+                Apply()
+            end
+            if bagsLowRow then
+                EllesmereUI.PrebuildSwatchCapture(bagsLowRow._leftRegion, LowColor, SetLowColor, false)
+            end
             if bagsLowRow and not EllesmereUI._prebuilding then
                 local rgn = bagsLowRow._leftRegion
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
-                    rgn, bagsLowRow:GetFrameLevel() + 3,
-                    function()
-                        local d = ns.BAGS_LOW_COLOR
-                        local c = s.lowColor
-                        if c then return c.r or d[1], c.g or d[2], c.b or d[3] end
-                        return d[1], d[2], d[3]
-                    end,
-                    function(r, g, bl)
-                        s.lowColor = { r = r, g = g, b = bl }
-                        Apply()
-                    end,
+                    rgn, bagsLowRow:GetFrameLevel() + 3, LowColor, SetLowColor,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
                 local blk = CreateFrame("Frame", nil, swatch)
@@ -3879,15 +4150,15 @@ initFrame:SetScript("OnEvent", function(self)
                     { key = "tipCharacters", label = "Characters" },
                     { key = "tipToken",      label = "WoW Token" },
                 }
+                local function TipDataOn(k) return s[k] ~= false end
+                EllesmereUI.CompareCheckItems(goldTipRow._rightRegion, "Show Tooltip Data", GOLD_TIP_ELEMENTS, TipDataOn)
                 if not EllesmereUI._prebuilding then
                     local rightRgn = goldTipRow._rightRegion
                     if rightRgn._control then rightRgn._control:Hide() end
                     local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         rightRgn, 210, rightRgn:GetFrameLevel() + 2,
                         GOLD_TIP_ELEMENTS,
-                        function(k)
-                            return s[k] ~= false
-                        end,
+                        TipDataOn,
                         function(k, v)
                             if v then s[k] = true else s[k] = false end
                         end, nil, nil, nil, nil, nil, { undo = true })
@@ -3920,15 +4191,15 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     return out
                 end
+                local function CrestOn(k) return s[k] ~= false end
+                EllesmereUI.CompareCheckItems(crestListRow._leftRegion, "Crests Shown", CrestElements, CrestOn)
                 if not EllesmereUI._prebuilding then
                     local leftRgn = crestListRow._leftRegion
                     if leftRgn._control then leftRgn._control:Hide() end
                     local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                         CrestElements,
-                        function(k)
-                            return s[k] ~= false
-                        end,
+                        CrestOn,
                         function(k, v)
                             if v then s[k] = true else s[k] = false end
                             Apply()
@@ -3982,6 +4253,11 @@ initFrame:SetScript("OnEvent", function(self)
                 do
                     local leftRgn = mmRow._leftRegion
                     if leftRgn._control then leftRgn._control:Hide() end
+                    -- Compare Profiles reads the boxes and the order (s follows the
+                    -- profile read, CompareRebind above), frameless pass included.
+                    EllesmereUI.CompareCheckItems(leftRgn, "Menu Elements", MM_ELEMENTS,
+                        function(k) return ns.MicroMenuButtonOn(s, k) end,
+                        function() return ns.GetMicroMenuOrder(s, {}) end)
                     -- Rows follow the block's saved button order.
                     local labels, items = {}, {}
                     for _, el in ipairs(MM_ELEMENTS) do labels[el.key] = el.label end
@@ -4015,19 +4291,22 @@ initFrame:SetScript("OnEvent", function(self)
                           Apply(); EllesmereUI:RefreshPage()
                       end },
                     EllesmereUI.BlankRowCfg());  y = y - h
+                local guildNoteColorGet = function()
+                    local c = s.guildNoteColor
+                    if not c then return 0.925, 0.839, 0.447 end
+                    return c.r or 0.925, c.g or 0.839, c.b or 0.447
+                end
+                local guildNoteColorSet = function(r, g, b2)
+                    s.guildNoteColor = { r = r, g = g, b = b2 }
+                    Apply()
+                end
+                EllesmereUI.PrebuildSwatchCapture(notesRow._leftRegion, guildNoteColorGet, guildNoteColorSet)
                 if not EllesmereUI._prebuilding then
                     local rgn = notesRow._leftRegion
                     local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                         rgn, notesRow:GetFrameLevel() + 3,
-                        function()
-                            local c = s.guildNoteColor
-                            if not c then return 0.925, 0.839, 0.447 end
-                            return c.r or 0.925, c.g or 0.839, c.b or 0.447
-                        end,
-                        function(r, g, b2)
-                            s.guildNoteColor = { r = r, g = g, b = b2 }
-                            Apply()
-                        end,
+                        guildNoteColorGet,
+                        guildNoteColorSet,
                         false, EllesmereUI.INLINE_SWATCH_SIZE)
                     EllesmereUI.PanelPP.Point(swatch, "RIGHT", rgn._control, "LEFT", -8, 0)
                     rgn._lastInline = swatch
@@ -4055,6 +4334,13 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Reordering = drag the segment in the preview strip; removal =
             -- right-click the segment (Remove Block). No body rows for either.
+        end
+        if EllesmereUI.CompareGateRows then
+            for i = 1, #blocks do
+                local id, blockType = blocks[i].id, blocks[i].type
+                EllesmereUI.CompareGateRows(parent, blockFrom[i], function() return BlockIn(id, blockType) ~= nil end,
+                    blockFrom[i + 1] or EllesmereUI.CompareRowMark(parent))
+            end
         end
 
         -- Width % hover highlight: while the cursor is over a block's Width % control
@@ -4171,6 +4457,57 @@ initFrame:SetScript("OnEvent", function(self)
         _edbStripRelayout()
     end
 
+    -- Compare Profiles' peek builds the header strip again under the other
+    -- profile: its segments come from the build, as for a header-only change.
+    -- The build tracks its selector again (CompareTrackMenu).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIDataBars = function()
+        if EllesmereUI:GetActivePage() == PAGE_DATABARS then HeaderOnly() end
+    end
+
+    -- Compare Profiles: each profile numbers its bars itself, so the same
+    -- number can be another bar. B's copy takes A's numbers: same number and
+    -- name first, then the same name; any other bar gets a number A never
+    -- used (a deleted bar's Unlock Mode links stay) and keeps it on the next
+    -- runs (kept). Writes the copy only; returns old number -> new and the
+    -- bars' Unlock Mode key prefix.
+    local kept = setmetatable({}, { __mode = "k" })   -- copy -> numbers of bars only in B
+    EllesmereUI._compareAlign = EllesmereUI._compareAlign or {}
+    EllesmereUI._compareAlign.EllesmereUIDataBars = function(copy, live)
+        local bars, aBars = copy.bars, live and live.bars
+        if type(bars) ~= "table" or type(aBars) ~= "table" then return end
+        local used, claimed, new = {}, {}, {}
+        local top = math.max(copy.nextBarId or 0, live.nextBarId or 0)
+        for _, a in ipairs(aBars) do used[a.id] = true; top = math.max(top, a.id) end
+        for _, b in ipairs(bars) do
+            top = math.max(top, b.id)
+            for _, a in ipairs(aBars) do
+                if a.id == b.id and a.name == b.name then new[b], claimed[a] = a.id, true end
+            end
+        end
+        for _, b in ipairs(bars) do
+            for _, a in ipairs(aBars) do
+                if not new[b] and not claimed[a] and a.name == b.name then new[b], claimed[a] = a.id, true end
+            end
+        end
+        local was, own = kept[copy] or {}, {}
+        for _, b in ipairs(bars) do
+            if not new[b] then
+                local id = b.id
+                if used[id] or (id <= (live.nextBarId or 0) and not was[id]) then top = top + 1; id = top end
+                new[b], own[id] = id, true
+            end
+        end
+        kept[copy] = own
+        local sel, map = copy.selectedBarId, {}
+        for _, b in ipairs(bars) do
+            if sel ~= nil and b.id == sel then copy.selectedBarId, sel = new[b], nil end
+            map[b.id] = new[b]
+            b.id = new[b]
+        end
+        return map, { "EDB_" }
+    end
+
     ---------------------------------------------------------------------------
     --  Module registration
     ---------------------------------------------------------------------------
@@ -4181,6 +4518,40 @@ initFrame:SetScript("OnEvent", function(self)
         buildPage   = function(pageName, parent, yOffset)
             return BuildDataBarsPage(pageName, parent, yOffset)
         end,
+        -- Compare Profiles only (allInstances): one variant per bar. The
+        -- selection lives in the profile: the setter writes the profile in
+        -- use (B's throwaway copy while B is read), restore puts back the
+        -- stored value as it was (nil included), and currentKey is the bar
+        -- the page shows, read without SelectedBar's fallback write.
+        -- identity: the same bar in both profiles needs id and name.
+        getPrebuildVariants = function(pageName, allInstances)
+            if pageName ~= PAGE_DATABARS or not allInstances then return nil end
+            local p = Profile()
+            local bars = p and p.bars
+            if not bars or #bars == 0 then return nil end
+            local keys = {}
+            for i = 1, #bars do keys[i] = bars[i].id end
+            local stored = p.selectedBarId
+            local shown = (stored and ns.GetBar(stored)) or bars[1]
+            return {
+                keys = keys,
+                currentKey = shown.id,
+                setter = function(id)
+                    local pr = Profile()
+                    if pr then pr.selectedBarId = id end
+                end,
+                restore = function() p.selectedBarId = stored end,
+                identity = function(id)
+                    local b = ns.GetBar(id)
+                    return b and (tostring(id) .. ":" .. tostring(b.name)) or nil
+                end,
+                label = function(id)
+                    local b = ns.GetBar(id)
+                    return b and tostring(b.name or id) or nil
+                end,
+            }
+        end,
+        comparePrebuildCached = true,
         getHeaderBuilder = function(pageName)
             if pageName == PAGE_DATABARS then return _edbHeaderBuilder end
             return nil

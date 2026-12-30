@@ -1249,7 +1249,7 @@ local function BuildSidebar()
         -- once clicked. VideoGuides owns all gating (its per-account seen map);
         -- nil-guarded for standalone builds.
         if EllesmereUI.VideoGuides and EllesmereUI.VideoGuides.AttachTip then
-            EllesmereUI.VideoGuides.AttachTip(btn, "unlock_mode", {
+            btn._vgTip = EllesmereUI.VideoGuides.AttachTip(btn, "unlock_mode", {
                 tooltip = "Video Guide: Unlock Mode",
                 x = -12,
             })
@@ -1302,6 +1302,7 @@ local function BuildSidebar()
 
         -- Always "loaded"; while the mode is on, the selected row's look
         -- (its hover glow stays off then, as on a selected module row).
+        -- Grey while Compare Profiles runs (btn._cmpLock: the reason).
         local function PaintRow()
             if M then M.Settle(btn) end
             local on = EllesmereUI._clickToEditActive == true
@@ -1312,9 +1313,12 @@ local function BuildSidebar()
             btn._glowTop:SetShown(on)
             btn._glowBot:SetShown(on)
             iconGlow:SetShown(on)
-            local c = on and NAV_SELECTED_TEXT or NAV_ENABLED_TEXT
+            local lock = EllesmereUI.CompareEditLock and EllesmereUI.CompareEditLock() or nil
+            btn._cmpLock = lock
+            local c = on and NAV_SELECTED_TEXT or lock and NAV_DISABLED_TEXT or NAV_ENABLED_TEXT
             label:SetTextColor(c.r, c.g, c.b, c.a)
-            icon:SetAlpha(on and NAV_SELECTED_ICON_A or NAV_ENABLED_ICON_A)
+            icon:SetDesaturated(lock ~= nil)
+            icon:SetAlpha(on and NAV_SELECTED_ICON_A or lock and 0.35 or NAV_ENABLED_ICON_A)
         end
         PaintRow()
         EllesmereUI._ClickToEditPaintRow = PaintRow
@@ -1322,6 +1326,10 @@ local function BuildSidebar()
         local hlTex = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0)
         hlTex:SetAllPoints()
         btn:SetScript("OnEnter", function(self)
+            if self._cmpLock then
+                if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._cmpLock) end
+                return
+            end
             hlTex:SetAlpha(0.06)
             if EllesmereUI._clickToEditActive then return end
             if M and M.Blend(self, "hover", 0, 1, NavHoverApply) then return end
@@ -1330,14 +1338,16 @@ local function BuildSidebar()
             self._label:SetTextColor(NAV_HOVER_ENABLED_TEXT.r, NAV_HOVER_ENABLED_TEXT.g, NAV_HOVER_ENABLED_TEXT.b, NAV_HOVER_ENABLED_TEXT.a)
         end)
         btn:SetScript("OnLeave", function(self)
+            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             hlTex:SetAlpha(0)
-            if EllesmereUI._clickToEditActive then return end
+            if self._cmpLock or EllesmereUI._clickToEditActive then return end
             if M and M.Blend(self, "hover", 1, 0, NavHoverApply) then return end
             self._hoverGlow:Hide()
             self._hoverIndicator:Hide()
             self._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
         end)
-        btn:SetScript("OnClick", function()
+        btn:SetScript("OnClick", function(self)
+            if self._cmpLock then return end
             EllesmereUI._ClickToEditFromSidebar()
         end)
 
@@ -1396,7 +1406,8 @@ local function BuildSidebar()
         btn:SetScript("OnEnter", function(self)
             if self._ovLocked then
                 if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self, "This module can't be overridden. Exit the override editing session to open it.")
+                    EllesmereUI.ShowWidgetTooltip(self, self._ovLocked == "compare" and EUI_NS.COMPARE_LOCK_TIP()
+                        or "This module can't be overridden. Exit the override editing session to open it.")
                 end
                 return
             end
@@ -2120,7 +2131,8 @@ local function BuildSidebar()
             end
             if self._ovLocked then
                 if EllesmereUI.ShowWidgetTooltip then
-                    EllesmereUI.ShowWidgetTooltip(self, "This module can't be overridden. Exit the override editing session to open it.")
+                    EllesmereUI.ShowWidgetTooltip(self, self._ovLocked == "compare" and EUI_NS.COMPARE_LOCK_TIP()
+                        or "This module can't be overridden. Exit the override editing session to open it.")
                 end
                 return
             end
@@ -2199,21 +2211,23 @@ local function BuildSidebar()
     -- come from the next RefreshSidebarStates).
     EUI_NS.CreateSidebarGroupHeader = CreateGroupHeader
     EUI_NS.CreateSidebarChildRow    = CreateAddonChildRow
-    -- The two functions below are public: a local pairs means setfenv on them
+    -- The functions below are public: a local pairs means setfenv on them
     -- cannot swap in one that is handed the private button table.
     local pairs = pairs
     -- Lock/unlock excluded modules during an override editing session: their settings cannot be
     -- captured, so the row grays out and blocks clicks. Called from the session enter/exit paths in EUI_SpecOverrides_Session.lua.
+    -- Compare Profiles locks the modules it cannot compare the same way (EUI_NS.CompareBlocks), never the one on screen.
     EllesmereUI.RefreshSidebarOverrideLocks = function()
         local active = EllesmereUI.SpecOverrides_EditSessionActive
             and EllesmereUI.SpecOverrides_EditSessionActive() or false
         for folder, btn in pairs(sidebarButtons) do
             local lock = (active and EllesmereUI.SpecOverrides_ModuleExcluded
                 and EllesmereUI.SpecOverrides_ModuleExcluded(folder)) or false
-            if lock then
+            local cmp = not lock and folder ~= activeModule and EUI_NS.CompareBlocks(folder)
+            if lock or cmp then
                 -- Re-assert UNCONDITIONALLY: RefreshSidebarStates recolors every row by
                 -- loaded state on module switches and would otherwise wash the lock out.
-                btn._ovLocked = true
+                btn._ovLocked = cmp and "compare" or true
                 btn._label:SetTextColor(NAV_DISABLED_TEXT.r, NAV_DISABLED_TEXT.g, NAV_DISABLED_TEXT.b, NAV_DISABLED_TEXT.a)
                 if btn._icon then
                     btn._icon:SetDesaturated(true)
@@ -2222,13 +2236,288 @@ local function BuildSidebar()
             elseif btn._ovLocked then
                 btn._ovLocked = nil
                 if btn._loaded then
-                    btn._label:SetTextColor(NAV_ENABLED_TEXT.r, NAV_ENABLED_TEXT.g, NAV_ENABLED_TEXT.b, NAV_ENABLED_TEXT.a)
+                    local c = folder == activeModule and NAV_SELECTED_TEXT or NAV_ENABLED_TEXT
+                    btn._label:SetTextColor(c.r, c.g, c.b, c.a)
                     if btn._icon then
                         btn._icon:SetDesaturated(false)
                         btn._icon:SetAlpha(NAV_ENABLED_ICON_A)
                     end
                 end
             end
+        end
+    end
+    -- Compare Profiles (EUI_Profiles_Compare.lua): rows that differ per module,
+    -- a count pill left of the row's right-side icons (the label then ends
+    -- at it) with a tooltip by tab; the same call numbers the tabs (ApplyTabCompare).
+    -- counts = { [folder] = n }; details[folder] = { pages = { [page] = n },
+    -- labels = { [page] = { row name, ... } }, extra = { line, ... } }. nil
+    -- clears every row and tab.
+    do
+        -- Compare colour (the fixed EUI green #0CD29D, not the theme accent):
+        -- pills, marks, ghosts.
+        EllesmereUI.COMPARE_RGB = { 12/255, 210/255, 157/255 }
+        -- A pill: the house pill art (EllesmereUI.SetPillArt) on a pixel layer,
+        -- so its round ends stay crisp at every Window Scale; a pill as wide as
+        -- it is tall is a circle. pill:SetFill(r, g, b, a); pill:SetPillWidth(w),
+        -- w >= h. Content goes on pill._top (above the art). frame: optional, a
+        -- frame to dress as the pill (a pooled one).
+        local function PillFit(L, k)
+            local hp = math.floor(L.parent:GetHeight() * k + 0.5)
+            if hp ~= L.hp then
+                L.hp = hp
+                EllesmereUI.SetPillArt(L.tex, hp)
+            end
+            if L.place then L.place(k) end
+        end
+        -- Levels are set once, as MakePixelLayer does: a later SetFrameLevel on
+        -- the pill moves its children with it. No hook: a pooled pill frame is
+        -- dressed again for other uses, its Lua fields cleared.
+        function EllesmereUI.MakePill(parent, h, layer, sub, frame)
+            local f = frame or CreateFrame("Frame", nil, parent)
+            local L = EllesmereUI.MakePixelLayer(f, PillFit)
+            L.tex = L._frame:CreateTexture(nil, layer or "ARTWORK", nil, sub or 1)
+            L.tex:SetAllPoints(L._frame)
+            local top = CreateFrame("Frame", nil, f)
+            top:SetAllPoints(f)
+            f._pxL, f._top = L, top
+            top:SetFrameLevel(L._frame:GetFrameLevel() + 1)
+            PanelPP.Size(f, h, h)
+            function f:SetFill(R, G, B, A) L.tex:SetVertexColor(R, G, B, A or 1) end
+            function f:SetPillWidth(w)
+                PanelPP.Width(f, math.max(h, math.floor(w + 0.5)))
+                L:Fit()
+            end
+            return f
+        end
+        -- A count or note: plain text in the fill's colour, no shape (the
+        -- client draws a string up to 1 px off its laid-out spot, which showed
+        -- in any shape around it). pill._text is the font string.
+        function EllesmereUI.MakeCountPill(parent, h, size, fill, frame)
+            local p = EllesmereUI.MakePill(parent, h, nil, nil, frame)
+            p:SetFill(fill[1], fill[2], fill[3], fill[4])
+            local fs = MakeFont(p._top, size, nil, fill[1], fill[2], fill[3], 1)
+            fs:SetJustifyH("LEFT")
+            p._text = fs
+            p._pxL.tex:Hide()
+            fs:SetPoint("LEFT", p, "LEFT", 0, 0)
+            function p:SetCount(text)
+                fs:SetText(text)
+                local w = fs:GetUnboundedStringWidth() or 0
+                p._cw = w
+                PanelPP.Width(p, math.ceil(w))
+            end
+            return p
+        end
+        -- Struck through: a value or entry that exists only in the active
+        -- profile. Grey text with a 1 px line over the drawn text.
+        -- SetStrike(fs, false) removes the line and restores the colour.
+        -- The state lives on the text, not on the line: the page pool hides or
+        -- reparents regions it does not own. The line sits on a child frame one
+        -- level up, since text draws over textures of its own frame's layer.
+        EllesmereUI.STRIKE_TEXT = { 0.62, 0.65, 0.67, 0.8 }
+        function EllesmereUI.SetStrike(fs, on)
+            local ln = fs._euiStrike
+            if not on then
+                if ln then ln:Hide() end
+                if fs._euiStruck then
+                    fs._euiStruck = nil
+                    local c = fs._euiStrikeWas
+                    if c then fs:SetTextColor(c[1], c[2], c[3], c[4]) end
+                end
+                return
+            end
+            local owner = fs:GetParent()
+            local holder = ln and ln:GetParent()
+            if not (holder and holder:GetParent() == owner) then
+                holder = CreateFrame("Frame", nil, owner)
+                holder:SetAllPoints(owner)
+                holder:EnableMouse(false)
+                ln = holder:CreateTexture(nil, "OVERLAY", nil, 7)
+                fs._euiStrike = ln
+            end
+            holder:SetFrameLevel(owner:GetFrameLevel() + 1)
+            holder:Show()
+            if not fs._euiStruck then
+                fs._euiStrikeWas = { fs:GetTextColor() }
+                fs._euiStruck = true
+            end
+            local c = EllesmereUI.STRIKE_TEXT
+            fs:SetTextColor(c[1], c[2], c[3], c[4])
+            ln:SetColorTexture(c[1], c[2], c[3], 0.85)
+            local w, box = fs:GetUnboundedStringWidth() or 0, fs:GetWidth() or 0
+            if box > 1 and w > box then w = box end
+            local j = fs:GetJustifyH()
+            local pt = (j == "RIGHT" or j == "CENTER") and j or "LEFT"
+            ln:ClearAllPoints()
+            ln:SetPoint(pt, fs, pt, 0, 0)
+            ln:SetSize(math.max(1, w), PanelPP.mult or 1)
+            ln:Show()
+        end
+        -- Diameter of every compare count circle (two digits fit at 11 px).
+        EllesmereUI.COMPARE_COUNT_D = 20
+        -- The count pill of the sidebar, tabs and menus: compare-colour text on a soft fill.
+        function EllesmereUI.MakeCompareCountPill(parent, frame)
+            local c = EllesmereUI.COMPARE_RGB
+            return EllesmereUI.MakeCountPill(parent, EllesmereUI.COMPARE_COUNT_D, 12,
+                { c[1], c[2], c[3], 0.2 }, frame)
+        end
+        local function TabLabel(folder, page)
+            return EllesmereUI.L(EUI_NS.GetTabLabel(folder, page))
+        end
+        -- The sidebar card's title and rows (EllesmereUI.ShowCompareList):
+        -- a row per tab with a count, its selector entries (d.entries[page])
+        -- under it, then d.extra as plain lines.
+        local function SidebarRows(folder, d)
+            local cfg = modules[folder]
+            local title = d.title or EllesmereUI.L(cfg and cfg.title or folder)
+            if d.list then return title, d.list end
+            local rows = {}
+            for _, page in ipairs(cfg and cfg.pages or {}) do
+                local n = d.pages and d.pages[page]
+                if n and n > 0 then
+                    rows[#rows + 1] = { text = TabLabel(folder, page), n = n }
+                    -- e.spells: of e.n, the Cooldown Manager spells whose settings differ (own line)
+                    for _, e in ipairs(d.entries and d.entries[page] or {}) do
+                        local sp = e.spells or 0
+                        if e.only or e.n - sp > 0 then
+                            rows[#rows + 1] = { text = e.text, n = e.only and e.n or (e.n - sp), only = e.only, sub = true }
+                        end
+                        if sp > 0 and not e.only then
+                            rows[#rows + 1] = { text = EllesmereUI.Lf("%1$s: spells", e.text), n = sp, sub = true }
+                        end
+                    end
+                end
+            end
+            for _, line in ipairs(d.extra or {}) do rows[#rows + 1] = { text = line } end
+            return title, rows
+        end
+        -- Plain text of the same rows, without the compare card.
+        local function SidebarTip(title, rows)
+            local lines = { "|cffffffff" .. title .. "|r" }
+            for _, r in ipairs(rows) do
+                local t = r.only and (r.text .. ": " .. r.only) or r.n and (r.text .. ": " .. r.n) or r.text
+                lines[#lines + 1] = (r.sub and "   " or "") .. t
+            end
+            return table.concat(lines, "\n")
+        end
+        -- A tab's tooltip: its rows by name, a repeated name (one per selector
+        -- variant) once with its count, at most 12 lines.
+        local function TabTip(names)
+            local seen, order = {}, {}
+            for _, n in ipairs(names or {}) do
+                if not seen[n] then seen[n] = 0; order[#order + 1] = n end
+                seen[n] = seen[n] + 1
+            end
+            local lines = {}
+            for i, n in ipairs(order) do
+                if i > 12 then
+                    lines[#lines + 1] = EllesmereUI.Lf("and %1$d more", #order - 12)
+                    break
+                end
+                lines[#lines + 1] = seen[n] > 1 and (n .. " (" .. seen[n] .. ")") or n
+            end
+            return table.concat(lines, "\n")
+        end
+        EUI_NS.ApplyTabCompare = function(btn)
+            local d = EUI_NS._cmpDetails and activeModule and EUI_NS._cmpDetails[activeModule]
+            local n = d and d.pages and d.pages[btn._name] or 0
+            local fs = btn._cmpCount
+            if n > 0 and not fs then
+                fs = EllesmereUI.MakeCompareCountPill(btn)
+                -- raised beside the tab's name, like an exponent
+                fs:SetPoint("LEFT", btn._label, "RIGHT", 3, 5)
+                btn._cmpCount = fs
+            end
+            if fs then
+                if n > 0 then fs:SetCount(tostring(n)) end
+                fs:SetShown(n > 0)
+            end
+            local note = d and d.notes and d.notes[btn._name]   -- what the page tells but does not count
+            btn._cmpTip = n > 0 and (TabTip(d.labels and d.labels[btn._name]) .. (note and "\n\n" .. note or "")) or note or nil
+            btn._cmpTipOpts = n > 0 and { justify = "LEFT", footer = n == 1 and EllesmereUI.L("1 setting differs")
+                or EllesmereUI.Lf("%1$d settings differ", n) } or nil
+        end
+        EllesmereUI.SetCompareCounts = function(counts, details)
+            EUI_NS._cmpDetails = counts and details or nil
+            -- One column for every count: right of it the widest row end
+            -- (sync, power, download icon or video tip) of any row.
+            local colOff = 12
+            local function RowEdge(btn)
+                local tip = btn._vgTip
+                return btn._syncBtn or btn._pwrBtn or (btn._dlIcon and btn._dlIcon:IsShown() and btn._dlIcon)
+                    or (tip and tip:IsShown() and tip) or nil
+            end
+            local function Measure(btn)
+                local edge, r = RowEdge(btn), btn:GetRight()
+                local l = edge and edge:GetLeft()
+                if l and r then colOff = math.max(colOff, math.floor(r - l + 0.5) + 4) end
+            end
+            for _, btn in pairs(sidebarButtons) do Measure(btn) end
+            if EllesmereUI._unlockSidebarBtn then Measure(EllesmereUI._unlockSidebarBtn) end
+            -- "_EUIUnlock": the Unlock Mode row (positions and anchors).
+            local function ApplyRow(folder, btn)
+                local n = counts and counts[folder] or 0
+                local d = details and details[folder]
+                local fs = btn._cmpCount
+                if n > 0 and not fs then
+                    fs = EllesmereUI.MakeCompareCountPill(btn)
+                    btn._cmpCount = fs
+                    -- Hover area over the count: motion only, clicks reach the row.
+                    local hit = CreateFrame("Frame", nil, btn)
+                    hit:SetPoint("TOPLEFT", fs, "TOPLEFT", -4, 4)
+                    hit:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", 4, -4)
+                    hit:SetFrameLevel(btn:GetFrameLevel() + 5)
+                    hit:SetScript("OnEnter", function(self)
+                        if btn._cmpRows and EllesmereUI.ShowCompareList then
+                            EllesmereUI.ShowCompareList(self, btn._cmpTitle, btn._cmpRows)
+                        elseif btn._cmpTip and EllesmereUI.ShowWidgetTooltip then
+                            EllesmereUI.ShowWidgetTooltip(self, btn._cmpTip, { justify = "LEFT" })
+                        end
+                    end)
+                    hit:SetScript("OnLeave", function()
+                        if EllesmereUI.HideCompareList then EllesmereUI.HideCompareList() end
+                        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+                    end)
+                    hit:SetMouseClickEnabled(false)
+                    btn._cmpHit = hit
+                    -- a 2px compare-colour edge 3 px inside the row's left side (clear of the window's rim)
+                    local c = EllesmereUI.COMPARE_RGB
+                    local edge = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+                    edge:SetColorTexture(c[1], c[2], c[3], 0.95)
+                    PanelPP.Point(edge, "TOPLEFT", btn, "TOPLEFT", 3, -4)
+                    PanelPP.Point(edge, "BOTTOMLEFT", btn, "BOTTOMLEFT", 3, 4)
+                    PanelPP.Width(edge, 2)
+                    btn._cmpEdge = edge
+                end
+                if fs then
+                    local on = n > 0
+                    fs:ClearAllPoints()
+                    fs:SetPoint("RIGHT", btn, "RIGHT", -colOff, 0)
+                    if on then fs:SetCount(tostring(n)) end
+                    fs:SetShown(on)
+                    btn._cmpHit:SetShown(on)
+                    btn._cmpEdge:SetShown(on)
+                    btn._cmpTitle, btn._cmpRows, btn._cmpTip = nil, nil, nil
+                    if on and d then
+                        btn._cmpTitle, btn._cmpRows = SidebarRows(folder, d)
+                        btn._cmpTip = SidebarTip(btn._cmpTitle, btn._cmpRows)
+                    end
+                    -- Only labels BuildSidebar right-anchored: a LEFT-only label
+                    -- (Unlock Mode) given a RIGHT anchor would center between both.
+                    local label = btn._label
+                    local labelEdge = btn._syncBtn or btn._pwrBtn or btn._dlIcon
+                    if label and labelEdge then
+                        if on then
+                            label:SetPoint("RIGHT", fs, "LEFT", -6, 0)
+                        else
+                            label:SetPoint("RIGHT", labelEdge, "LEFT", -6, 0)
+                        end
+                    end
+                end
+            end
+            for folder, btn in pairs(sidebarButtons) do ApplyRow(folder, btn) end
+            if EllesmereUI._unlockSidebarBtn then ApplyRow("_EUIUnlock", EllesmereUI._unlockSidebarBtn) end
+            for _, tbtn in ipairs(tabBar and tabBar._tabButtons or {}) do EUI_NS.ApplyTabCompare(tbtn) end
         end
     end
     -- Refresh all sync icons (called from global settings toggle)
@@ -2584,6 +2873,24 @@ local function BuildContent()
 
         suppressScrollRangeChanged = wasSuppressed
         UpdateScrollThumb()
+    end
+
+    -- Compare strip: frame takes the module description's place in the
+    -- header (full content width, height h, its top at the description's
+    -- top) and the description fades out; nil removes it. Nothing below moves.
+    local stripFrame
+    function EllesmereUI.SetCompareStrip(frame, h)
+        if stripFrame and stripFrame ~= frame then stripFrame:Hide() end
+        stripFrame = frame
+        headerDesc:SetAlpha(frame and 0 or 1)
+        if frame then
+            frame:SetParent(headerFrame)
+            frame:SetFrameLevel(headerFrame:GetFrameLevel() + 5)
+            PanelPP.Size(frame, rightW, h or 0)
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", headerDesc, "TOPLEFT", -(CONTENT_PAD + 2), 0)
+            frame:Show()
+        end
     end
 
     -----------------------------------------------------------------------
@@ -3492,6 +3799,10 @@ CreateTabButton = function(index, name, pad)
         -- A disabled tab with a reason (btn._tip) shows it on hover; a disabled
         -- tab swallows its click.
         btn:SetScript("OnEnter", function(self)
+            -- Compare Profiles: the rows that differ on this tab (ApplyTabCompare).
+            if self._cmpTip and not self._tip and EllesmereUI.ShowWidgetTooltip then
+                EllesmereUI.ShowWidgetTooltip(self, self._cmpTip, self._cmpTipOpts)
+            end
             if self._tip then
                 if EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
             elseif activePage ~= self._name then
@@ -3500,6 +3811,9 @@ CreateTabButton = function(index, name, pad)
             end
         end)
         btn:SetScript("OnLeave", function(self)
+            if self._cmpTip and not self._tip and EllesmereUI.HideWidgetTooltip then
+                EllesmereUI.HideWidgetTooltip()
+            end
             if self._tip then
                 if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
             elseif activePage ~= self._name then
@@ -3518,6 +3832,7 @@ CreateTabButton = function(index, name, pad)
     btn._name     = name
     btn._disabled = nil
     btn._tip      = nil
+    btn._cmpLocked = nil
     local label = btn._label
     label:SetText(EllesmereUI.L(EUI_NS.GetTabLabel(activeModule, name)))
     label:SetTextColor(TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
@@ -3527,6 +3842,7 @@ CreateTabButton = function(index, name, pad)
     btn:SetWidth(textW + (pad or 30))
     btn._underline:SetSize(textW + 14, 2)
     btn._underline:Hide()
+    if EUI_NS.ApplyTabCompare then EUI_NS.ApplyTabCompare(btn) end
     btn:ClearAllPoints()
     btn:Show()
 
@@ -3711,8 +4027,76 @@ BuildTabs = function(pageNames, disabledPages, disabledTooltips)
     end)
 end
 
+-- Pages Compare Profiles cannot compare are locked while it runs
+-- (EllesmereUI.CompareLocked, EUI_Profiles_Compare.lua), a link tab with the
+-- page it opens. page nil: the module, locked when every page of it is.
+-- EllesmereUI._navForced: undo opens a step's own page whatever is locked.
+function EUI_NS.CompareBlocks(module, page)
+    local Locked = EllesmereUI.CompareLocked
+    if not Locked or EllesmereUI._navForced then return false end
+    if Locked(module) then return true end
+    local cfg = modules[module]
+    if page then
+        local link = cfg and cfg.pageLinks and cfg.pageLinks[page]
+        if link then return Locked(link.module) or Locked(link.module, link.page) end
+        return Locked(module, page)
+    end
+    local pages = cfg and cfg.pages
+    if not (pages and pages[1]) then return false end
+    for _, p in ipairs(pages) do
+        if not Locked(module, p) then return false end
+    end
+    return true
+end
+-- The page a module opens on: its last one, else the first Compare can show.
+function EUI_NS.CompareOpenPage(module, target, pages)
+    if not (target and EUI_NS.CompareBlocks(module, target)) then return target end
+    for _, p in ipairs(pages or {}) do
+        if p ~= "Unlock Mode" and not EUI_NS.CompareBlocks(module, p) then return p end
+    end
+    return target
+end
+-- The page SelectModule opens the module on now, nil for an unknown one.
+function EllesmereUI.ModuleOpenPage(folderName)
+    local config = modules[folderName]
+    if not config then return nil end
+    local savedPage = _lastPagePerModule[folderName]
+    -- Validate saved page still exists in this module's page list
+    local validPage = nil
+    if savedPage and config.pages then
+        for _, p in ipairs(config.pages) do
+            if p == savedPage then validPage = savedPage; break end
+        end
+    end
+    return EUI_NS.CompareOpenPage(folderName, validPage or (config.pages and config.pages[1]), config.pages)
+end
+function EUI_NS.COMPARE_LOCK_TIP()
+    return EllesmereUI.L("This page can't be compared. Close the comparison to open it.")
+end
+-- One tab's lock: as a disabled tab, with the reason; not the one on screen.
+function EUI_NS.ApplyTabLock(btn, selectedName)
+    local lock = btn._name ~= selectedName and activeModule and EUI_NS.CompareBlocks(activeModule, btn._name)
+    if lock and not btn._disabled then
+        btn._cmpLocked, btn._disabled, btn._tip = true, true, EUI_NS.COMPARE_LOCK_TIP()
+        btn._label:SetTextColor(TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
+        btn._label:SetAlpha(0.30)
+        btn._underline:Hide()
+    elseif btn._cmpLocked and not lock then
+        btn._cmpLocked, btn._disabled, btn._tip = nil, nil, nil
+        btn._label:SetTextColor(TEXT_DIM.r, TEXT_DIM.g, TEXT_DIM.b, TEXT_DIM.a)
+        btn._label:SetAlpha(1)
+    end
+end
+-- Compare Profiles started or ended.
+function EllesmereUI.RefreshCompareLocks()
+    if EllesmereUI.RefreshSidebarOverrideLocks then EllesmereUI.RefreshSidebarOverrideLocks() end
+    if EllesmereUI._ClickToEditPaintRow then EllesmereUI._ClickToEditPaintRow() end
+    if tabBar and tabBar._tabButtons and activePage then UpdateTabHighlight(activePage) end
+end
+
 UpdateTabHighlight = function(selectedName)
     for _, btn in ipairs(tabBar._tabButtons) do
+        EUI_NS.ApplyTabLock(btn, selectedName)
         if btn._disabled then
             -- disabled tab: keep dimmed, no underline
         elseif btn._name == selectedName then
@@ -4249,16 +4633,50 @@ do
     end
 end
 
+-- A row filter (EllesmereUI.SetInlineRowFilter) works through the same path
+-- as an empty search: rowFilter(member) -> true keeps the row, the rest is
+-- hidden and the kept rows move up. A typed query wins over it.
+function EllesmereUI.SetInlineRowFilter(rowFilter)
+    -- Lifting a filter that is not set: nothing to restore. Setting one again
+    -- re-applies it (a new page).
+    if rowFilter == nil and EUI_NS._rowFilter == nil then return end
+    EUI_NS._rowFilter = rowFilter
+    if tabBar and tabBar._searchBox and tabBar._searchBox:GetText() ~= "" then return end
+    EllesmereUI:ApplyInlineSearch("")
+end
+
+-- Compare Profiles: while it runs, every "Show Less Common" section is built
+-- expanded (the search's own expansion), so the rows its counts include are
+-- on the page. Off: back to the search box's state.
+function EllesmereUI.SetCompareExpand(on)
+    -- no comparison ran: an open search keeps its sections
+    if not on and not EUI_NS._compareExpand then return end
+    EUI_NS._compareExpand = on and true or nil
+    local side = EllesmereUI._sidebarSearchBox
+    local typed = (tabBar and tabBar._searchBox and tabBar._searchBox:GetText() ~= "")
+        or (side and side:GetText() ~= "")
+    if EllesmereUI.SetLessCommonSearchActive then
+        EllesmereUI.SetLessCommonSearchActive(on or typed or false)
+    end
+end
+
 function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     -- Relaxed Animations: a page fold still gliding lands first.
     if M then PageFoldLand() end
     SetInlineEmptyHint(nil)
     if not activeModule or not activePage then return end
+    local rowFilter = EUI_NS._rowFilter
+    local filtering = rowFilter ~= nil and (query == nil or query == "")
+    if filtering then query, skipHighlights = "", true end
     -- Active search force-expands every "Show Less Common" section (links hidden);
     -- clearing collapses back to session state. MUST run before the cache lookup below:
-    -- a state transition rebuilds and replaces this page's cache entry.
+    -- a state transition rebuilds and replaces this page's cache entry. A row
+    -- filter changes nothing here (a rebuilt page would carry none of the marks
+    -- it reads); Compare Profiles holds them expanded for its whole run
+    -- (EllesmereUI.SetCompareExpand).
     if EllesmereUI.SetLessCommonSearchActive then
-        EllesmereUI.SetLessCommonSearchActive(query ~= nil and query ~= "")
+        EllesmereUI.SetLessCommonSearchActive(EUI_NS._compareExpand
+            or (not filtering and query ~= nil and query ~= ""))
     end
     local cacheKey = activeModule .. "::" .. activePage
     local cached = _pageCache[cacheKey]
@@ -4278,7 +4696,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     local sections, orphans = CollectAllChildren(cached.wrapper)
 
     -- Empty query: restore everything
-    if not query or query == "" then
+    if (not query or query == "") and not filtering then
         for _, sec in ipairs(sections) do
             sec.header:Show()
             if sec.header._origAnchor then
@@ -4322,9 +4740,9 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     local visibleSections = {}
     for _, sec in ipairs(sections) do
         local sectionName = sec.header._sectionName or ""
-        local sectionMatch = sectionName:lower():find(queryLower, 1, true)
+        local sectionMatch = not filtering and sectionName:lower():find(queryLower, 1, true)
         -- Bilingual: also match the localized section name on translated clients.
-        if not sectionMatch and sec.header._sectionNameLoc then
+        if not filtering and not sectionMatch and sec.header._sectionNameLoc then
             sectionMatch = sec.header._sectionNameLoc:lower():find(queryLower, 1, true)
         end
         -- Per-page section exclusion hook (e.g. the party tab hides sections that
@@ -4336,8 +4754,13 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
         local matchingMembers = {}
         for _, m in ipairs(sec.members) do
             local label = GetSearchLabel(m)
-            local matched = label ~= "" and label:lower():find(queryLower, 1, true)
-            if not matched then
+            local matched
+            if filtering then
+                matched = rowFilter(m)
+            else
+                matched = label ~= "" and label:lower():find(queryLower, 1, true)
+            end
+            if not matched and not filtering then
                 -- Also check current dropdown selected values on this row's regions
                 for _, rgn in ipairs({ m._leftRegion, m._midRegion, m._rightRegion }) do
                     if rgn then
@@ -4349,7 +4772,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                 end
             end
             -- A setting inside one of the row's inline cogs.
-            if not matched and CogMatch then matched = CogMatch(m, queryLower) end
+            if not matched and CogMatch and not filtering then matched = CogMatch(m, queryLower) end
             if matched then
                 anyMemberMatch = true
                 matchingMembers[m] = true
@@ -4374,8 +4797,13 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
     local visibleOrphans = {}
     for _, o in ipairs(orphans) do
         local label = GetSearchLabel(o)
-        local matched = label ~= "" and label:lower():find(queryLower, 1, true)
-        if not matched then
+        local matched
+        if filtering then
+            matched = rowFilter(o)
+        else
+            matched = label ~= "" and label:lower():find(queryLower, 1, true)
+        end
+        if not matched and not filtering then
             for _, rgn in ipairs({ o._leftRegion, o._midRegion, o._rightRegion }) do
                 if rgn then
                     local ddText = GetDropdownValueText(rgn)
@@ -4385,7 +4813,7 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
                 end
             end
         end
-        if not matched and CogMatch then matched = CogMatch(o, queryLower) end
+        if not matched and CogMatch and not filtering then matched = CogMatch(o, queryLower) end
         if matched then
             visibleOrphans[#visibleOrphans + 1] = o
         else
@@ -4535,8 +4963,10 @@ function EllesmereUI:ApplyInlineSearch(query, skipHighlights)
         y = y - sec.header:GetHeight()
 
         for _, m in ipairs(sec.members) do
-            -- Hide spacers during search -- they're just empty gaps
-            if m._isSpacer then
+            -- Hide spacers during search -- they're just empty gaps. A row
+            -- filter keeps only its own rows (search keeps a matching section
+            -- whole, for context).
+            if m._isSpacer or (filtering and not vs.matchingMembers[m]) then
                 m:Hide()
             else
             local mx = m._origAnchor and m._origAnchor[4] or CONTENT_PAD
@@ -4633,6 +5063,8 @@ UpdateSidebarHighlight = function(selectedFolder)
             end
         end
     end
+    -- the loop above washes the greyed rows out
+    if EllesmereUI.RefreshSidebarOverrideLocks then EllesmereUI.RefreshSidebarOverrideLocks() end
     -- Controller cursor: the selected row is its first stop when the window opens.
     if EllesmereUI.PadCP() then
         for folder, btn in pairs(sidebarButtons) do
@@ -5478,6 +5910,7 @@ function EllesmereUI:SelectPage(pageName)
        and EllesmereUI.SpecOverrides_PageExcluded(activeModule, pageName) then
         return
     end
+    if activeModule and pageName ~= activePage and EUI_NS.CompareBlocks(activeModule, pageName) then return end
     if not activeModule or not modules[activeModule] then return end
     -- A standalone build lists only the shared pages that apply to its module:
     -- a link to another one stays on the page SelectModule opened.
@@ -5966,6 +6399,7 @@ function EllesmereUI:SelectModule(folderName)
        and EllesmereUI.SpecOverrides_ModuleExcluded(folderName) then
         return
     end
+    if EUI_NS.CompareBlocks(folderName) then return end
 
     -- Appearance opened (any path): its sidebar NEW badge is gone for good.
     if folderName == EllesmereUI.APPEARANCE_KEY and EllesmereUIDB and not EllesmereUIDB.appearanceNewSeen then
@@ -6041,14 +6475,7 @@ function EllesmereUI:SelectModule(folderName)
         end
     end
     local savedPage = _lastPagePerModule[folderName]
-    -- Validate saved page still exists in this module's page list
-    local validPage = nil
-    if savedPage and config.pages then
-        for _, p in ipairs(config.pages) do
-            if p == savedPage then validPage = savedPage; break end
-        end
-    end
-    local targetPage = validPage or (config.pages and config.pages[1])
+    local targetPage = EllesmereUI.ModuleOpenPage(folderName)
     -- SelectPage refuses a page locked for an override editing session, which would
     -- leave the previous module's page showing: open the first page that is not locked.
     -- It only stands in for the session: the module keeps its own last page.
@@ -6353,6 +6780,8 @@ function EllesmereUI:_SelectModulePage(folder, page)
     folder, page = EllesmereUI._ResolveMovedPage(folder, page)
     local config = modules[folder]
     if not config then return end
+    local Ask = EllesmereUI.CompareAskLeave
+    if Ask and Ask(folder, page, function() self:_SelectModulePage(folder, page) end) then return end
     local listed = false
     if page and config.pages then
         for _, p in ipairs(config.pages) do
@@ -6549,6 +6978,8 @@ function EllesmereUI:ShowModule(folderName)
     if self._panelCollapsed then self._SetPanelCollapsed(false) end
     ShowSidebarUnlockTip()
     if modules[folderName] or MOVED_MODULES[folderName] then
+        local Ask = EllesmereUI.CompareAskLeave
+        if Ask and Ask(folderName, nil, function() self:ShowModule(folderName) end) then return end
         self:SelectModule(folderName)
     end
 end

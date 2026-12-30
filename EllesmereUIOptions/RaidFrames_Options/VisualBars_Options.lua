@@ -411,18 +411,55 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             },
         }
 
+        local customFillColorGet = function()
+            local c = SGet("customFillColor")
+            if c then return c.r, c.g, c.b, 1 end
+            return 37/255, 193/255, 29/255, 1
+        end
+        local customFillColorSet = function(r, g, b)
+            SWrite("customFillColor", { r=r, g=g, b=b })
+            ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rgn, customFillColorGet, customFillColorSet)
+        -- The thresholds belong to Custom Dynamic alone: Class Reactive shows the 0% swatch
+        -- too, and its curve ends at 0% whatever they say.
+        local function Thresholded() return SVal("healthColorMode", "class") == "customDynamic" end
+        local dynDefs = {
+            { key = "dynamicColor100", def = { r = 0, g = 1, b = 0 }, label = "100%",
+              tip = function()
+                  local hi = SVal("dynamicHigh", 100)
+                  if hi >= 100 or not Thresholded() then return "Health bar color at full (100%) health" end
+                  return EllesmereUI.Lf("Health bar color at %d%% health and above", hi)
+              end },
+            { key = "dynamicColor50",  def = { r = 0xEC/255, g = 0xEC/255, b = 0x32/255 }, label = "50%",
+              tip = function() return "Health bar color at half (50%) health" end },
+            { key = "dynamicColor0",   def = { r = 0xE3/255, g = 0x30/255, b = 0x30/255 }, label = "0%",
+              tip = function()
+                  local lo = SVal("dynamicLow", 0)
+                  if lo <= 0 or not Thresholded() then return "Health bar color at empty (0%) health" end
+                  return EllesmereUI.Lf("Health bar color at %d%% health and below", lo)
+              end },
+        }
+        local function DynColorGet(dd)
+            return function()
+                local c = SGet(dd.key) or dd.def
+                return c.r, c.g, c.b, 1
+            end
+        end
+        local function DynColorSet(dd)
+            return function(r, g, b)
+                SWrite(dd.key, { r=r, g=g, b=b })
+                ReloadAndUpdate()
+            end
+        end
+        for i = #dynDefs, 1, -1 do
+            EllesmereUI.PrebuildSwatchCapture(rgn, DynColorGet(dynDefs[i]), DynColorSet(dynDefs[i]), nil, dynDefs[i].tip())
+        end
         if not EllesmereUI._prebuilding then
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = SGet("customFillColor")
-                    if c then return c.r, c.g, c.b, 1 end
-                    return 37/255, 193/255, 29/255, 1
-                end,
-                function(r, g, b)
-                    SWrite("customFillColor", { r=r, g=g, b=b })
-                    ReloadAndUpdate()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                customFillColorGet,
+                customFillColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             -- Blocking overlay: non-clickable + tooltip unless Fill Color is Custom.
@@ -444,39 +481,15 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             end
 
             -- Three gradient-stop swatches, built right-to-left so the visual order reads 100% | 50% | 0%; tooltips carry the pct.
-            -- The thresholds belong to Custom Dynamic alone: Class Reactive shows the 0% swatch
-            -- too, and its curve ends at 0% whatever they say.
-            local function Thresholded() return SVal("healthColorMode", "class") == "customDynamic" end
-            local dynDefs = {
-                { key = "dynamicColor100", def = { r = 0, g = 1, b = 0 }, label = "100%",
-                  tip = function()
-                      local hi = SVal("dynamicHigh", 100)
-                      if hi >= 100 or not Thresholded() then return "Health bar color at full (100%) health" end
-                      return EllesmereUI.Lf("Health bar color at %d%% health and above", hi)
-                  end },
-                { key = "dynamicColor50",  def = { r = 0xEC/255, g = 0xEC/255, b = 0x32/255 }, label = "50%",
-                  tip = function() return "Health bar color at half (50%) health" end },
-                { key = "dynamicColor0",   def = { r = 0xE3/255, g = 0x30/255, b = 0x30/255 }, label = "0%",
-                  tip = function()
-                      local lo = SVal("dynamicLow", 0)
-                      if lo <= 0 or not Thresholded() then return "Health bar color at empty (0%) health" end
-                      return EllesmereUI.Lf("Health bar color at %d%% health and below", lo)
-                  end },
-            }
             local dynSwatches = {}
             local prevAnchor = thresholdCog or rgn._control
             for i = #dynDefs, 1, -1 do
                 local dd = dynDefs[i]
+                local get = DynColorGet(dd)
                 local sw = EllesmereUI.BuildColorSwatch(
                     rgn, row:GetFrameLevel() + 3,
-                    function()
-                        local c = SGet(dd.key) or dd.def
-                        return c.r, c.g, c.b, 1
-                    end,
-                    function(r, g, b)
-                        SWrite(dd.key, { r=r, g=g, b=b })
-                        ReloadAndUpdate()
-                    end, false, 18)
+                    get, DynColorSet(dd), false, 18)
+                EllesmereUI.NameCaptureAccessor(rgn, get, dd.tip())
                 sw:SetPoint("RIGHT", prevAnchor, "LEFT", (prevAnchor == thresholdCog or prevAnchor == rgn._control) and -8 or -6, 0)
                 sw:HookScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(sw, dd.tip()) end)
                 sw:HookScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -659,45 +672,65 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
           getValue=function() return SVal("healPredOpacity", 75) end,
           setValue=function(v) SSet("healPredOpacity", v) end });  y = y - h
     editTargets.healPrediction = healPredRow
+    local healPredColorGet = function()
+        local c = SGet("healPredColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 102/255, 243/255, 102/255, 1
+    end
+    local healPredColorSet = function(r, g, b)
+        SWrite("healPredColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    local healPredItems = { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } }
+    local function HealPredOn(k)
+        if k == "pets" then return HealPredPets() end
+        return SVal("healPrediction", false) == true
+    end
+    local function HealPredWrite(k, v)
+        if k == "pets" then
+            SSet("healPredictionPets", v)
+        else
+            -- Pets still following Players keep what they show now.
+            if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
+                SWrite("healPredictionPets", HealPredPets())
+            end
+            SSet("healPrediction", v)
+        end
+    end
+    -- Compare Profiles reads the boxes and the swatch, frameless pass included.
+    EllesmereUI.CompareCheckItems(healPredRow._leftRegion, "Heal Prediction", healPredItems, HealPredOn, nil, HealPredWrite)
+    local hpCmp = rawget(healPredRow._leftRegion, "_cmpCfg")
+    local function WithColor(cfg)
+        cfg.accessors[#cfg.accessors + 1] = { type = "colorpicker", text = "Heal Prediction Color",
+            getValue = healPredColorGet, setValue = healPredColorSet }
+        return cfg
+    end
+    if type(hpCmp) == "table" then WithColor(hpCmp)
+    elseif hpCmp then rawset(healPredRow._leftRegion, "_cmpCfg", function() return WithColor(hpCmp()) end) end
+    EllesmereUI.PrebuildSwatchCapture(healPredRow._leftRegion, healPredColorGet, healPredColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = healPredRow._leftRegion
         if rgn._control then rgn._control:Hide() end
-        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 170, rgn:GetFrameLevel() + 2,
-            { { key = "players", label = "Players" }, { key = "pets", label = "Pets" } },
-            function(k)
-                if k == "pets" then return HealPredPets() end
-                return SVal("healPrediction", false) == true
-            end,
+        local cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+            rgn, 170, rgn:GetFrameLevel() + 2, healPredItems, HealPredOn,
             function(k, v)
-                if k == "pets" then
-                    SSet("healPredictionPets", v)
-                else
-                    -- Pets still following Players keep what they show now.
-                    if EllesmereUI.IS_FOREVER == true and SGet("healPredictionPets") == nil then
-                        SWrite("healPredictionPets", HealPredPets())
-                    end
-                    SSet("healPrediction", v)
-                end
+                HealPredWrite(k, v)
                 EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil, { undo = true, notifyWrites = true })
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
-        local swatch = EllesmereUI.BuildColorSwatch(
+        local swatch, swatchUpdate = EllesmereUI.BuildColorSwatch(
             rgn, healPredRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("healPredColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 102/255, 243/255, 102/255, 1
-            end,
-            function(r, g, b)
-                SWrite("healPredColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            healPredColorGet,
+            healPredColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
+        -- A write from outside the row (undo, a Compare import) shows on the
+        -- next page refresh: the dropdown's summary and the swatch's colour.
         local function UpdateHealPredSwatchVis()
+            if cbRefresh then cbRefresh() end
+            if swatchUpdate then swatchUpdate() end
             swatch:SetAlpha(HealPredAny() and 1 or 0.3)
         end
         EllesmereUI.RegisterWidgetRefresh(UpdateHealPredSwatchVis)
@@ -962,19 +995,22 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             end
         end)
     end
+    local absorbColorGet = function()
+        local c = SGet("absorbColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 1, 1, 1
+    end
+    local absorbColorSet = function(r, g, b)
+        SWrite("absorbColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(absorbRow._leftRegion, absorbColorGet, absorbColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = absorbRow._leftRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, absorbRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("absorbColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b)
-                SWrite("absorbColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            absorbColorGet,
+            absorbColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         -- BuildColorSwatch has no disabled state, so a mouse-enabled frame on top eats clicks when the color isn't user-editable (no absorb, or hardcoded-color "Blizzard (Modern)").
@@ -1051,19 +1087,22 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         EllesmereUI.RegisterWidgetRefresh(UpdateAbsorbBarSizeLabel)
         UpdateAbsorbBarSizeLabel()
     end
+    local absorbBarColorGet = function()
+        local c = SGet("absorbBarColor")
+        if c then return c.r, c.g, c.b, c.a or 1 end
+        return 1, 1, 1, 1
+    end
+    local absorbBarColorSet = function(r, g, b, a)
+        SWrite("absorbBarColor", { r=r, g=g, b=b, a=a })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(absorbBarRow._rightRegion, absorbBarColorGet, absorbBarColorSet, true)
     if not EllesmereUI._prebuilding then
         local rgn = absorbBarRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, absorbBarRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("absorbBarColor")
-                if c then return c.r, c.g, c.b, c.a or 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b, a)
-                SWrite("absorbBarColor", { r=r, g=g, b=b, a=a })
-                ReloadAndUpdate()
-            end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+            absorbBarColorGet,
+            absorbBarColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         local function UpdateAbsorbBarSwatchVis()
@@ -1135,19 +1174,22 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             end
         end)
     end
+    local healAbsorbColorGet = function()
+        local c = SGet("healAbsorbColor")
+        if c then return c.r or 0.8, c.g or 0.15, c.b or 0.15, 1 end
+        return 0.8, 0.15, 0.15, 1
+    end
+    local healAbsorbColorSet = function(r, g, b)
+        SWrite("healAbsorbColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(healAbsorbRow._leftRegion, healAbsorbColorGet, healAbsorbColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = healAbsorbRow._leftRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, healAbsorbRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("healAbsorbColor")
-                if c then return c.r or 0.8, c.g or 0.15, c.b or 0.15, 1 end
-                return 0.8, 0.15, 0.15, 1
-            end,
-            function(r, g, b)
-                SWrite("healAbsorbColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            healAbsorbColorGet,
+            healAbsorbColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         -- Blocked for "none" and the pre-colored heal styles (healBlizzModern is hardcoded white).
@@ -1182,19 +1224,22 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
               disabledTooltip="Heal Absorb Bar",
               getValue=function() return SVal("healAbsorbBarHeight", 4) end,
               setValue=function(v) SSet("healAbsorbBarHeight", v) end });  y = y - h
+        local healAbsorbBarColorGet = function()
+            local c = SGet("healAbsorbBarColor")
+            if c then return c.r, c.g, c.b, c.a or 1 end
+            return 200/255, 29/255, 29/255, 1
+        end
+        local healAbsorbBarColorSet = function(r, g, b, a)
+            SWrite("healAbsorbBarColor", { r=r, g=g, b=b, a=a })
+            ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(healAbsorbBarRow._rightRegion, healAbsorbBarColorGet, healAbsorbBarColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = healAbsorbBarRow._rightRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, healAbsorbBarRow:GetFrameLevel() + 3,
-                function()
-                    local c = SGet("healAbsorbBarColor")
-                    if c then return c.r, c.g, c.b, c.a or 1 end
-                    return 200/255, 29/255, 29/255, 1
-                end,
-                function(r, g, b, a)
-                    SWrite("healAbsorbBarColor", { r=r, g=g, b=b, a=a })
-                    ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                healAbsorbBarColorGet,
+                healAbsorbBarColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             local function UpdateHealAbsorbBarSwatchVis()
@@ -1268,19 +1313,22 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             })
         end
         -- Swatch tints the max health texture.
+        local maxHealthColorGet = function()
+            local c = SGet("maxHealthColor")
+            if c then return c.r or 0.7, c.g or 0.1, c.b or 0.1, 1 end
+            return 0.7, 0.1, 0.1, 1
+        end
+        local maxHealthColorSet = function(r, g, b)
+            SWrite("maxHealthColor", { r=r, g=g, b=b })
+            ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(maxHealthRow._leftRegion, maxHealthColorGet, maxHealthColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = maxHealthRow._leftRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, maxHealthRow:GetFrameLevel() + 3,
-                function()
-                    local c = SGet("maxHealthColor")
-                    if c then return c.r or 0.7, c.g or 0.1, c.b or 0.1, 1 end
-                    return 0.7, 0.1, 0.1, 1
-                end,
-                function(r, g, b)
-                    SWrite("maxHealthColor", { r=r, g=g, b=b })
-                    ReloadAndUpdate()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                maxHealthColorGet,
+                maxHealthColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             -- Blocked for "none" and the pre-colored styles.
@@ -1487,19 +1535,24 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                 },
             })
         end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local function PowerShownFor(k) return SVal(showForKeyMap[k], true) end
+        EllesmereUI.CompareCheckItems(row._leftRegion, "Show Power Bar For", showForItems, PowerShownFor)
         if not EllesmereUI._prebuilding then
             local rgn = row._leftRegion
             if rgn._control then rgn._control:Hide() end
-            local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 170, rgn:GetFrameLevel() + 2,
                 showForItems,
-                function(k) return SVal(showForKeyMap[k], true) end,
+                PowerShownFor,
                 function(k, v)
                     SSet(showForKeyMap[k], v)
                     if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration() end
                     EllesmereUI:RefreshPage()
                 end, nil, nil, nil, nil, nil, { undo = true })
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+            -- the summary follows a write from outside the menu (undo, a Compare import)
+            if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
             rgn._control = cbDD
             rgn._lastInline = nil
         end
@@ -1574,24 +1627,27 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
                   set=function(v) SSet("powerBorderMatchColor", v) end }),
             },
         })
+        local borderColorGet = function()
+            if MatchingPowerBorder() then
+                local c = SGet("borderColor")
+                return c and c.r or 0, c and c.g or 0, c and c.b or 0, SVal("borderAlpha", 1)
+            end
+            local c = SGet("powerBorderColor")
+            if c then return c.r, c.g, c.b, SVal("powerBorderAlpha", 1) end
+            return 0, 0, 0, 1
+        end
+        local borderColorSet = function(r, g, b, a)
+            SWrite("powerBorderColor", { r=r, g=g, b=b })
+            SWrite("powerBorderAlpha", a)
+            ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(pwBdrRow._rightRegion, borderColorGet, borderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = pwBdrRow._rightRegion
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, pwBdrRow:GetFrameLevel() + 3,
-                function()
-                    if MatchingPowerBorder() then
-                        local c = SGet("borderColor")
-                        return c and c.r or 0, c and c.g or 0, c and c.b or 0, SVal("borderAlpha", 1)
-                    end
-                    local c = SGet("powerBorderColor")
-                    if c then return c.r, c.g, c.b, SVal("powerBorderAlpha", 1) end
-                    return 0, 0, 0, 1
-                end,
-                function(r, g, b, a)
-                    SWrite("powerBorderColor", { r=r, g=g, b=b })
-                    SWrite("powerBorderAlpha", a)
-                    ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                borderColorGet,
+                borderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             local block = CreateFrame("Frame", nil, swatch)
@@ -1609,6 +1665,9 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             EllesmereUI.RegisterWidgetRefresh(function() if updateSwatch then updateSwatch() end; UpdatePwBdrSwatchState() end)
             UpdatePwBdrSwatchState()
         end
+        -- Compare Profiles: while it follows the frame border this is no colour of its own
+        EllesmereUI.NameCaptureAccessor(pwBdrRow._rightRegion, borderColorGet, nil, nil,
+            function() return not MatchingPowerBorder() end)
     end
 
     local pwBgRow

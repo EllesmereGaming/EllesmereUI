@@ -59,7 +59,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
     -----------------------------------------------------------------------
     -- Action page 10 (Bar 10's slots) is also the Druid Moonkin Form bonus bar, so editing either edits both. Shown for all classes; text self-qualifies.
     -- Not on WoW Forever, where Moonkin Form has no bonus bar.
-    if SelectedKey() == "Bar10" and not EllesmereUI.IS_FOREVER then
+    if SelectedKey() == "Bar10" and not EllesmereUI.IS_FOREVER and not EllesmereUI._prebuilding then
         local PP = EllesmereUI.PanelPP
         local PAD = EllesmereUI.CONTENT_PAD
         local warnW = parent:GetWidth() - PAD * 2
@@ -159,6 +159,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
               end,
               setValue=function() end });  y = y - h
 
+        if ns.ABO_BarSpellsCompare then ns.ABO_BarSpellsCompare(visRow1._leftRegion) end
         do
             local rgn = visRow1._leftRegion
             -- A bar takes the copied Visibility at once, whatever its toggle key had
@@ -209,7 +210,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 },
             })
         end
-        if not EllesmereUI._prebuilding then
+        do
             local rgn = visRow1._rightRegion
             -- Show During Drag applies only while THIS bar's visibility is Never
             -- (other modes already surface during a drag); the item is always
@@ -235,41 +236,45 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 { key = "dragShow", label = "Show During Drag",
                   lockedFn = NeverOnly,
                   lockedTooltip = function() return EllesmereUI.DisabledTooltip("Visibility set to Never") end },
-                { key = "mouseoverShowAll", label = "Show All Bars on Mouseover",
+                { key = "mouseoverShowAll", label = "Show All Bars on Mouseover", cmpShared = true,
                   lockedFn = function() return not AnyMouseoverBar() end,
                   lockedTooltip = "This option requires a bar set to Mouseover" },
             }
-            if rgn._control then rgn._control:Hide() end
-            -- Wider than the standard 170: its longest rows ("Show When Spellbook
-            -- Is Open") must fit on the closed button and in the list.
-            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                rgn, 240, rgn:GetFrameLevel() + 2, items,
-                function(k)
-                    if k == "mouseoverShowAll" then
-                        return EAB.db.profile.mouseoverShowAll and true or false
-                    end
-                    return SB()[k] == true
-                end,
-                function(k, v)
-                    if k == "spellbookShow" then
-                        SB().spellbookShow = v or nil
-                        -- Resync drops/replants the override live (covers
-                        -- toggling while the spellbook is already open).
-                        EAB._UpdateSpellbookNeverBars(true)
-                    elseif k == "dragShow" then
-                        SB().dragShow = v
-                        -- The Apply Visibility link compares this setting.
-                        EllesmereUI:RefreshPage()
-                    else
-                        EAB.db.profile.mouseoverShowAll = v
-                    end
-                end, nil, nil, nil, nil, nil,
-                -- Spec Overrides see each click as it happens (the slot's capture).
-                { undo = true, notifyWrites = true, dimLocked = true })
-            PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-            rgn._control = cbDD
-            rgn._lastInline = nil
-            EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+            local function ExtrasGet(k)
+                if k == "mouseoverShowAll" then
+                    return EAB.db.profile.mouseoverShowAll and true or false
+                end
+                return SB()[k] == true
+            end
+            -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+            EllesmereUI.CompareCheckItems(rgn, VIS_EXTRAS, items, ExtrasGet)
+            if not EllesmereUI._prebuilding then
+                if rgn._control then rgn._control:Hide() end
+                -- Wider than the standard 170: its longest rows ("Show When Spellbook
+                -- Is Open") must fit on the closed button and in the list.
+                local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                    rgn, 240, rgn:GetFrameLevel() + 2, items, ExtrasGet,
+                    function(k, v)
+                        if k == "spellbookShow" then
+                            SB().spellbookShow = v or nil
+                            -- Resync drops/replants the override live (covers
+                            -- toggling while the spellbook is already open).
+                            EAB._UpdateSpellbookNeverBars(true)
+                        elseif k == "dragShow" then
+                            SB().dragShow = v
+                            -- The Apply Visibility link compares this setting.
+                            EllesmereUI:RefreshPage()
+                        else
+                            EAB.db.profile.mouseoverShowAll = v
+                        end
+                    end, nil, nil, nil, nil, nil,
+                    -- Spec Overrides see each click as it happens (the slot's capture).
+                    { undo = true, notifyWrites = true, dimLocked = true })
+                PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+                rgn._control = cbDD
+                rgn._lastInline = nil
+                EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+            end
         end
     end
 
@@ -449,14 +454,16 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
 
     do
         local rgn = fadeRow._rightRegion
+        local function FadeGet(k)
+            local c = SB().advancedFadeConditions
+            return type(c) == "table" and c[k] == true
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(rgn, "Advanced Fade", fadeItems, FadeGet)
         if not EllesmereUI._prebuilding then
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 170, rgn:GetFrameLevel() + 2, fadeItems,
-            function(k)
-                local c = SB().advancedFadeConditions
-                return type(c) == "table" and c[k] == true
-            end,
+            rgn, 170, rgn:GetFrameLevel() + 2, fadeItems, FadeGet,
             function(k, v)
                 local bs = SB()
                 if type(bs.advancedFadeConditions) ~= "table" then bs.advancedFadeConditions = {} end

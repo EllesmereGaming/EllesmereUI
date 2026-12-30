@@ -232,30 +232,60 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
     do
         local function STCfg() local p = DB(); return p and p.swingTimer end
         local condShow
+        local _, class = UnitClass("player")
+        -- the picker's list (nil: none) into the class's place
+        local function SetTalents(list)
+            local q = STCfg(); if not q then return end
+            local t = q.classTalentConditions
+            if list then
+                if not t then t = {}; q.classTalentConditions = t end
+                t[class] = list
+            elseif t then
+                t[class] = nil
+                if not next(t) then q.classTalentConditions = nil end
+            end
+            RefreshST()
+        end
         local function OpenTalents()
             local pf = condShow and condShow._popupFrame
             if pf and pf:IsShown() then pf:Hide() end
             local g = STCfg(); if not g then return end
-            local _, class = UnitClass("player")
             local byClass = g.classTalentConditions
             EllesmereUI.ShowTalentConditionsPopup({
                 title = EllesmereUI.Lf("Talent Conditions: %1$s", EllesmereUI.L("Swing Timer")),
                 conds = byClass and byClass[class],
                 texts = SwingTalentTexts(),
                 fontKey = "resourceBars",
-                onConfirm = function(list)
-                    local q = STCfg(); if not q then return end
-                    local t = q.classTalentConditions
-                    if list then
-                        if not t then t = {}; q.classTalentConditions = t end
-                        t[class] = list
-                    elseif t then
-                        t[class] = nil
-                        if not next(t) then q.classTalentConditions = nil end
-                    end
-                    RefreshST()
-                end,
+                onConfirm = SetTalents,
             })
+        end
+        -- Compare Profiles: the class's list, whatever its order, as one element.
+        if EllesmereUI.CompareItems then
+            local function CondDiff(a, b)
+                local out = {}
+                local function Side(from, other, mark)
+                    for _, c in pairs(from or {}) do
+                        local o = other and other[c.nodeID]
+                        if not (o and o.taken == c.taken and o.entryID == c.entryID) then
+                            local name = C_Spell.GetSpellName(c.spellID) or tostring(c.spellID)
+                            out[#out + 1] = mark .. (c.taken and name or EllesmereUI.Lf("Not taken: %1$s", name)) .. "|r"
+                        end
+                    end
+                end
+                Side(b, a, "|cff0cd29d+ ")
+                Side(a, b, "|cffd97070- ")
+                table.sort(out)
+                return table.concat(out, "\n"), EllesmereUI.L("Differs")
+            end
+            EllesmereUI.CompareItems(stShowRow._leftRegion, "Talent Conditions", function()
+                local g = STCfg()
+                local list = g and g.classTalentConditions and g.classTalentConditions[class] or {}
+                local byNode, n = {}, #list
+                for _, c in ipairs(list) do byNode[c.nodeID] = c end
+                return { { key = "talents", text = "Talent Conditions", value = byNode, copy = list, diffTip = CondDiff,
+                    chip = n == 0 and EllesmereUI.L("None") or n == 1 and EllesmereUI.L("1 talent")
+                        or EllesmereUI.Lf("%1$d talents", n) } }
+            end, function(_, list) SetTalents(list and next(list) and list or nil) end)
         end
         local formRows = env.FormToggleRows(STCfg, RefreshST, "barDisabledForms")
         if formRows then
@@ -363,29 +393,27 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
                 }, function() local p = DB(); return p and p.swingTimer.cornerMask end,
                    function(v) local p = DB(); if not p then return end; p.swingTimer.cornerMask = v; RefreshST() end),
             })
-            if not EllesmereUI._prebuilding then
-                EllesmereUI.BuildInlineSwatches(bsRow._rightRegion, {
-                    { tooltip = "Border Color", hasAlpha = true,
-                      disabled = function()
-                          local p = DB()
-                          return not (p and p.swingTimer.enabled and (p.swingTimer.borderSize or 0) > 0)
-                      end,
-                      disabledTooltip = function()
-                          if stOff() then return ST_TIP end
-                          return "This option requires a Border Size above 0."
-                      end,
-                      getValue = function()
-                          local p = DB()
-                          return (p and p.swingTimer.borderR or 0), (p and p.swingTimer.borderG or 0),
-                                 (p and p.swingTimer.borderB or 0), (p and p.swingTimer.borderA or 1)
-                      end,
-                      setValue = function(r, g, b, a)
-                          local p = DB(); if not p then return end
-                          ns.ERB_SetBorderCustom(p.swingTimer, r, g, b, a)
-                          RefreshST(); EllesmereUI:RefreshPage()
-                      end },
-                })
-            end
+            EllesmereUI.BuildInlineSwatches(bsRow._rightRegion, {
+                { tooltip = "Border Color", hasAlpha = true,
+                  disabled = function()
+                      local p = DB()
+                      return not (p and p.swingTimer.enabled and (p.swingTimer.borderSize or 0) > 0)
+                  end,
+                  disabledTooltip = function()
+                      if stOff() then return ST_TIP end
+                      return "This option requires a Border Size above 0."
+                  end,
+                  getValue = function()
+                      local p = DB()
+                      return (p and p.swingTimer.borderR or 0), (p and p.swingTimer.borderG or 0),
+                             (p and p.swingTimer.borderB or 0), (p and p.swingTimer.borderA or 1)
+                  end,
+                  setValue = function(r, g, b, a)
+                      local p = DB(); if not p then return end
+                      ns.ERB_SetBorderCustom(p.swingTimer, r, g, b, a)
+                      RefreshST(); EllesmereUI:RefreshPage()
+                  end },
+            })
         end
         do
             local rgn = bsRow._leftRegion
@@ -595,18 +623,20 @@ function ns.ERB_BuildSwingTimerPage(pageName, parent, yOffset)
     end
     do
         local rgn = sparkRow._rightRegion
+        -- Checked = the row shows. The keys are the per-row toggles this
+        -- list replaces (nil = on), so every profile carries over as is.
+        local WEAPON_ITEMS = {
+            { key = "showMH", label = "Main Hand" },
+            { key = "showOH", label = "Off Hand" },
+            { key = "showR",  label = "Ranged" },
+        }
+        local function WeaponShown(k) local p = DB(); return not p or p.swingTimer[k] ~= false end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(rgn, "Tracked Weapons", WEAPON_ITEMS, WeaponShown)
         if not EllesmereUI._prebuilding then
             if rgn._control then rgn._control:Hide() end
-            -- Checked = the row shows. The keys are the per-row toggles this
-            -- list replaces (nil = on), so every profile carries over as is.
-            local WEAPON_ITEMS = {
-                { key = "showMH", label = "Main Hand" },
-                { key = "showOH", label = "Off Hand" },
-                { key = "showR",  label = "Ranged" },
-            }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                rgn, 210, rgn:GetFrameLevel() + 2, WEAPON_ITEMS,
-                function(k) local p = DB(); return not p or p.swingTimer[k] ~= false end,
+                rgn, 210, rgn:GetFrameLevel() + 2, WEAPON_ITEMS, WeaponShown,
                 function(k, v)
                     local p = DB(); if not p then return end
                     p.swingTimer[k] = v

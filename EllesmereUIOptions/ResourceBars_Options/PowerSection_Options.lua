@@ -60,7 +60,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
               c.orientation = v; Refresh()
           end }
     );  y = y - h
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(powerEnableRow._leftRegion, cfg, RebuildPower)
     end
 
@@ -823,9 +823,10 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   end },
             },
         })
-        if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
     end
     local powerSettingsBtn
+    ns.ERB_ThresholdCompare(powerColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     powerSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = powerColorRow._rightRegion,

@@ -216,6 +216,14 @@ function P.HasData()
     return P.Data() ~= nil
 end
 
+-- Compare Profiles: P.Data's read for any profile table, not memoized.
+function P.DataIn(prof)
+    local abs = ActiveABSpells(type(prof) == "table" and prof or nil)
+    local key = abs and SpecKeyFor(abs)
+    if not key then return nil end
+    return Normalize(SpecTable(abs, key), key)
+end
+
 -------------------------------------------------------------------------------
 --  The roster
 -------------------------------------------------------------------------------

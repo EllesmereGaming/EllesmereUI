@@ -434,6 +434,98 @@ ns._scaledPartyProxy = setmetatable({}, { __index = function(_, key)
     return val
 end })
 
+-- Compare Profiles has the default values live, as Default Editing Mode does. While a
+-- spec's or condition's own Debuff Manager is set aside for it (_ERF_DMTipHold), the
+-- debuffs on the frames keep the spec's overrides of the settings beside the manager
+-- too: an aura button cannot be restyled while auras are secret, so a pull would leave
+-- the default ones on it. ns._heldRF: those values, nil otherwise.
+do
+    local F = "EllesmereUIRaidFrames"
+    local MORE = { hideLustDebuff = true, dispelIconBorderSize = true }
+    local function IsDebuffKey(key)
+        return MORE[key] or key:find("^debuff") ~= nil or key:find("^dispelColor") ~= nil
+    end
+
+    -- Does the current spec or the applied condition hold this key itself? A key only
+    -- another spec overrides stays live, so an import shows on it.
+    local function Owned(path)
+        local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid()
+        local sid = EllesmereUI.SpecOverrides_CurrentSpecID()
+        for _, h in ipairs(EllesmereUI.SpecOverrides_CapturedBy(F, { path })) do
+            if h.kind == "spec" and h.id == sid or h.kind == "cond" and h.id == gid then return true end
+        end
+        return false
+    end
+
+    -- Read anew by every containers reload while comparing (RFC_ReloadAll). A comparison
+    -- a pull ended: kept to the end of the fight, the live values come back only then.
+    function ns.RF_HeldSync()
+        if not EllesmereUI._soDmHeld then
+            if ns._heldRF and not InCombatLockdown() then ns._heldRF = nil end
+            return
+        end
+        local own
+        for fkey, v in pairs(EllesmereUI.SpecOverrides_PeekEffectiveValues(F) or {}) do
+            local path = fkey:match("^[^\31]+\31(.+)$")
+            local top = path and path:match("^[^\30]+"):gsub("^party_", "")
+            if top and IsDebuffKey(top) and Owned(path) then
+                own = own or {}
+                own[fkey] = v
+            end
+        end
+        ns._heldRF = own and ns.RF_OverlayTable(own) or nil
+    end
+
+    -- found, value: what the held values give for key (party: the party view's rules).
+    local function Held(key, party)
+        local ov = ns._heldRF
+        if not ov or type(key) ~= "string" or not IsDebuffKey(key) then return false end
+        local NIL_SENT = EllesmereUI.SPECOV_NIL
+        local v = ov[key]
+        if party then
+            local kit = ns.RF_PartyKit() and ns.RF_KitViewKeys(ns._partyProxy)
+            if kit and kit[key] ~= nil then return false end
+            local section = ns._PARTY_KEY_SECTION[key]
+            if section and ns._IsPartySectionCustom(section) then
+                local pv = ov["party_" .. key]
+                if pv == nil then pv = rawget(db.profile, "party_" .. key) end
+                if pv ~= nil and pv ~= NIL_SENT then return true, pv end
+                if pv == NIL_SENT and v == nil then return true, db.profile[key] end
+            end
+        end
+        if v == nil then return false end
+        if v == NIL_SENT then v = nil end
+        return true, v
+    end
+
+    local function View(base, party, Scale)
+        return setmetatable({}, { __index = function(_, key)
+            local found, v = Held(key, party)
+            if not found then return base()[key] end
+            if INDICATOR_SCALE_KEYS[key] and type(v) == "number" then return v * Scale() end
+            return v
+        end })
+    end
+    local raid = View(function() return ns._scaledProfile end, false,
+        function() return ns._indicatorScale or 1 end)
+    local extra = View(function() return ns._scaledExtraProxy end, false,
+        function() return (ns._indicatorScale or 1) * (ns._xfExtraRatio or 1) end)
+    local party = View(function() return ns._scaledPartyProxy end, true,
+        function() return ns._partyIndicatorScale or 1 end)
+    local plain = View(function() return db.profile end, false, function() return 1 end)
+
+    -- The settings a button's debuffs read: d's frame kind, or nil for the unscaled profile.
+    function ns.RF_DebuffSettings(d)
+        if ns._heldRF then
+            return not d and plain or d._isParty and party or d._isExtra and extra or raid
+        end
+        if not d then return db and db.profile end
+        if d._isParty then return ns._scaledPartyProxy end
+        if d._isExtra then return ns._scaledExtraProxy end
+        return ns._scaledProfile
+    end
+end
+
 -- Settings with no default that a paint path reads, materialized as false while
 -- unset (no profile and no party value), so the read is a plain table hit and
 -- never the proxies' __index: the Gradients' End modes (EllesmereUI.GradientEndColor;
@@ -466,6 +558,7 @@ end
 function ns._RefreshProxyModes()
     local p = db and db.profile
     if not p then return end
+    ns._proxySrc = p
     local scaleKeys = INDICATOR_SCALE_KEYS
 
     -- _partyProxy: base profile + party_ overrides for custom sections.
@@ -602,6 +695,16 @@ ns._UpdatePartyIndicatorScale = function()
     ns._partyBmScale = (s.partyAutoResizeTrackedBuffs ~= false) and scale or 1
     ns._partyIndicatorScale = s.partyAutoResizeIndicators and scale or 1
     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+end
+
+-- Compare Profiles draws a preview under the other profile, which fills the
+-- tables above from it: filled from the live profile again right after, since
+-- the real frames read them (tables only, so legal in combat).
+EllesmereUI._compareAfter = EllesmereUI._compareAfter or {}
+EllesmereUI._compareAfter.EllesmereUIRaidFrames = function()
+    if ns._proxySrc == db.profile then return end
+    if ns._RebuildPvOverlay then ns._RebuildPvOverlay() end
+    ns._UpdatePartyIndicatorScale()
 end
 
 -- Create a single SecureGroupHeader for party frames (5 buttons max).

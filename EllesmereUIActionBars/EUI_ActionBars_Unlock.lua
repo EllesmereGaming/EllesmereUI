@@ -604,5 +604,19 @@ local function RegisterWithUnlockMode()
     end
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the bars' sizes by the settings
+-- of the profile in use, read only (the bar frames keep the active profile's).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIActionBars = function()
+    local out, bars = {}, EAB.db and EAB.db.profile and EAB.db.profile.bars
+    for _, info in ipairs(BAR_CONFIG) do
+        if bars and bars[info.key] and barFrames[info.key] then
+            local _, w, h = I.ComputeBarLayout(info.key)
+            out[#out + 1] = { key = info.key, w = w, h = h }
+        end
+    end
+    return out
+end
+
 -- Entry points the files after this one re-import by name.
 I.RestoreBarPositions, I.RegisterWithUnlockMode = RestoreBarPositions, RegisterWithUnlockMode

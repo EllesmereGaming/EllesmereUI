@@ -264,6 +264,14 @@ local function BuildColorPickerPopup()
         updating = false
     end
 
+    -- A held pad writes every frame: Compare Profiles counts once, at the release. A
+    -- flag of its own, since more than that waits on _sliderDragging.
+    local function Held(on)
+        if on == (EllesmereUI._colorDragging or false) then return end
+        EllesmereUI._colorDragging = on or nil
+        if not on and EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
+    end
+
     -- One frame of a held pad: nothing while the cursor rests, and no callback for a
     -- move that leaves the color as it is (the hue of a gray).
     local function DragTo(h, s, v, a)
@@ -321,7 +329,6 @@ local function BuildColorPickerPopup()
         chR:ClearAllPoints(); chR:SetPoint("LEFT", svPad, "TOPLEFT", x + 2, y)
     end
 
-    local svDragging = false
     local function SVFromCursor()
         local cx, cy = GetCursorPosition()
         local scale = svPad:GetEffectiveScale()
@@ -333,17 +340,17 @@ local function BuildColorPickerPopup()
     end
     svPad:SetScript("OnMouseDown", function(self, btn)
         if btn == "LeftButton" then
-            svDragging = true
+            Held(true)
             currentS, currentV = SVFromCursor()
             UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then svDragging = false; self:SetScript("OnUpdate", nil); return end
+                if not IsMouseButtonDown("LeftButton") then Held(false); self:SetScript("OnUpdate", nil); return end
                 local s, v = SVFromCursor()
                 DragTo(currentH, s, v, currentA)
             end)
         end
     end)
-    svPad:SetScript("OnMouseUp", function(self) svDragging = false; self:SetScript("OnUpdate", nil) end)
+    svPad:SetScript("OnMouseUp", function(self) Held(false); self:SetScript("OnUpdate", nil) end)
 
     local hueBar = CreateFrame("Frame", nil, popup)
     hueBar:SetSize(BAR_W, SV_SIZE)
@@ -381,7 +388,6 @@ local function BuildColorPickerPopup()
         hueInd:SetPoint("CENTER", hueBar, "TOPLEFT", BAR_W/2, -(h/360)*padH)
     end
 
-    local hueDragging = false
     local function HueFromCursor()
         local _, cy = GetCursorPosition()
         cy = cy / hueBar:GetEffectiveScale()
@@ -389,14 +395,14 @@ local function BuildColorPickerPopup()
     end
     hueBar:SetScript("OnMouseDown", function(self, btn)
         if btn == "LeftButton" then
-            hueDragging = true; currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
+            Held(true); currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then hueDragging = false; self:SetScript("OnUpdate", nil); return end
+                if not IsMouseButtonDown("LeftButton") then Held(false); self:SetScript("OnUpdate", nil); return end
                 DragTo(HueFromCursor(), currentS, currentV, currentA)
             end)
         end
     end)
-    hueBar:SetScript("OnMouseUp", function(self) hueDragging = false; self:SetScript("OnUpdate", nil) end)
+    hueBar:SetScript("OnMouseUp", function(self) Held(false); self:SetScript("OnUpdate", nil) end)
 
     local alphaBar = CreateFrame("Frame", nil, popup)
     alphaBar:SetSize(BAR_W, SV_SIZE)
@@ -441,7 +447,6 @@ local function BuildColorPickerPopup()
         alphaInd:SetPoint("CENTER", alphaBar, "TOPLEFT", BAR_W/2, -(1-a)*padH)
     end
 
-    local alphaDragging = false
     local function AlphaFromCursor()
         local _, cy = GetCursorPosition()
         cy = cy / alphaBar:GetEffectiveScale()
@@ -449,14 +454,14 @@ local function BuildColorPickerPopup()
     end
     alphaBar:SetScript("OnMouseDown", function(self, btn)
         if btn == "LeftButton" then
-            alphaDragging = true; currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
+            Held(true); currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then alphaDragging = false; self:SetScript("OnUpdate", nil); return end
+                if not IsMouseButtonDown("LeftButton") then Held(false); self:SetScript("OnUpdate", nil); return end
                 DragTo(currentH, currentS, currentV, AlphaFromCursor())
             end)
         end
     end)
-    alphaBar:SetScript("OnMouseUp", function(self) alphaDragging = false; self:SetScript("OnUpdate", nil) end)
+    alphaBar:SetScript("OnMouseUp", function(self) Held(false); self:SetScript("OnUpdate", nil) end)
 
     -- Controller cursor: the three pads read the pointer position, which its presses
     -- do not move, so they are skipped (Hex#, Opacity and the swatches set colors);
@@ -840,7 +845,7 @@ local function BuildColorPickerPopup()
         EllesmereUI._colorPickerOpen = false
         if not _confirmed and cancelFunc then cancelFunc() end
         _confirmed = false
-        svDragging = false; hueDragging = false; alphaDragging = false
+        Held(false)
         svPad:SetScript("OnUpdate", nil)
         hueBar:SetScript("OnUpdate", nil)
         alphaBar:SetScript("OnUpdate", nil)
@@ -1088,6 +1093,20 @@ function EllesmereUI._PickerKeys(t, after, ...)
     if noted then noted.after = after end
 end
 
+-- Compare Profiles' row pass: the setting a swatch adds to its slot (the
+-- capture at the end of BuildColorSwatch), also for a swatch built by hand
+-- inside a _prebuilding guard, which calls this in its place. Only on a slot
+-- the pass already holds (a sunk stand-in region); a no-op outside the pass.
+-- text (optional): the swatch's name on Compare's card line. used (optional):
+-- EllesmereUI.CompareColorUsed's fn.
+local function PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha, text, used)
+    local cap = EllesmereUI._PrebuildCapture
+    if not (cap and EllesmereUI._prebuilding and type(parentFrame) == "table") then return end
+    if rawget(parentFrame, "_captureCfg") == nil then return end
+    cap(parentFrame, { type = "colorpicker", hasAlpha = hasAlpha, getValue = getValue, setValue = setValue, text = text, cmpUsed = used })
+end
+EllesmereUI.PrebuildSwatchCapture = PrebuildSwatchCapture
+
 -- Shared color swatch: border + fill + UpdateSwatch + OnClick. Returns swatch (Button), UpdateSwatch (function), caller positions it. Border textures are deferred until first show to keep page builds light.
 -- reset (optional): { color = fn() -> r, g, b (the default), reset = fn() }: the
 -- color picker offers Reset to Default above itself while the color differs from
@@ -1095,7 +1114,10 @@ end
 local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasAlpha, overrideSize, bindPicker, reset)
     -- Search prebuild on an absorber row: the swatch indexes nothing, so none is built.
     local standIn = PrebuildStandIn(parentFrame)
-    if standIn then return standIn, standIn end
+    if standIn then
+        PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha)
+        return standIn, standIn
+    end
     -- Spec Overrides auto-capture (see BuildToggleControl): fires for direct swatch writes and every color-picker change routed through it. The slot is read before the setter runs: a setter that rebuilds the page may dress the frames again for another slot.
     local userSet = setValue   -- the caller's own setter, for picker writes made after a rebuild (OnClick)
     do

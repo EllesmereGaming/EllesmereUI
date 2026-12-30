@@ -3009,6 +3009,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
             if not thanksBtn then
                 thanksBtn = CreateFrame("Button", nil, ca)
+                EllesmereUI._thanksBtn = thanksBtn   -- Compare's import note hides it
                 thanksBtn:SetFrameLevel(ca:GetFrameLevel() + 20)
                 thanksBtn:SetHeight(20)
                 -- Right edge on the painted close box's, just below it.

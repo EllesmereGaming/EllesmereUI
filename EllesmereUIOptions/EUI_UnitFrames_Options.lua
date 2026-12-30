@@ -309,6 +309,12 @@ end
 -- The 3D portrait performance warning (EllesmereUI.Ask3DPortraits, the
 -- parent's one copy). On ns: the page builders sit at their upvalue caps.
 ns.UF_Ask3DPortraits = EllesmereUI.Ask3DPortraits
+-- Compare Profiles (cmpAsks): whether that prompt, or the 2D mirror one below, still opens.
+function ns.UF_AsksStill(mirror2D)
+    local d = EllesmereUIDB
+    if mirror2D then return not (d and d.dismissed2DMirrorWarning) end
+    return not (d and d.dismissed3DWarning)
+end
 
 -- Separate acknowledgement: enabling 3D does not opt into 2D model lookups.
 -- onCancel (optional) replaces the plain page refresh on Cancel; undo as in
@@ -629,6 +635,7 @@ end
 -- border's own color, startKeys the keys of own it changes.
 function ns.UFO_FrameBorderGradientSwatch(rgn, unitKey, own, getBorder, readOnly, onChange, setStart, startKeys)
     local db = ns._UFO_OptEnv.db
+    ns.UFO_RebindUnit(own, function(t) own = t end)
     local dress = PoolGen(rgn)
     local function Gradient()
         return ns.UF_BorderGradientSettings(getBorder(), unitKey)
@@ -776,6 +783,7 @@ end
 -- onChange repaints. Returns the height built. On ns: the page builders sit at
 -- their upvalue caps.
 function ns.UF_BossFrameBorderRows(W, parent, y, B, onChange)
+    ns.UFO_RebindUnit(B, function(t) B = t end)
     local BS = EllesmereUI.BlizzStyle
     local y0 = y
     local function Inheriting() return B.borderCustom ~= true end
@@ -1114,6 +1122,18 @@ function ns.UFOpt_ShowBuffTrackedAuras(unitKey, ddBtn)
     })
 end
 
+-- Compare Profiles: both popups' lists as elements of the filter that opens
+-- them. Read as stored: TrackedList would add empty lists to the profile.
+function ns.UFOpt_CompareTracked(rgn, unitKey, buffs)
+    if not EllesmereUI.CompareAuraLists then return end
+    local side = buffs and "buff" or "debuff"
+    EllesmereUI.CompareAuraLists(rgn, "Tracked Auras", function()
+        return ns.db and ns.db.profile and ns.db.profile[unitKey]
+    end, { inc = side .. "Include", exc = side .. "Exclude", one = side .. "IncludeOneIcon",
+        mine = unitKey ~= "boss" and side .. "IncludeMine" or nil,
+        any = unitKey == "boss" and side .. "IncludeAnyCaster" or nil }, TrackedChanged, buffs)
+end
+
 -- Options preview: the first fake buff stands in for a purgeable one while
 -- Purgeable Buff Glow is set on target/focus and this character can purge or
 -- spellsteal (the live frame's own gate). The host is our own frame.
@@ -1305,6 +1325,16 @@ initFrame:SetScript("OnEvent", function(self)
         end
         -- Sync in-game boss preview fake debuffs with live edits (location, simple display, size).
         if ns.RefreshBossPreviewDebuffs then ns.RefreshBossPreviewDebuffs() end
+    end
+    -- Compare Profiles' peek repaints the panel previews under the other
+    -- profile (never the in-game boss preview).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIUnitFrames = function()
+        for k, pv in pairs(allPreviews) do
+            if pv and pv._pvUnit == k and pv.Update then pv:Update() end
+        end
+        -- The Player Aura Bars page's preview box (it skips a box that left).
+        if ns.PAB_RepaintPreview then ns.PAB_RepaintPreview() end
     end
 
     local function ReloadAndUpdate()
@@ -2660,6 +2690,9 @@ initFrame:SetScript("OnEvent", function(self)
     -- withLook (the mini frames) puts the frame's Copy Look From pair beside it,
     -- the two pairs centred as one line.
     local function BuildApplyAllRow(parent, y, groupUnits, curUnit, withLook)
+        local ROW_H = 50
+        -- The hidden pre-build only indexes rows: no frames.
+        if EllesmereUI._prebuilding then return nil, ROW_H end
         local ddValues = { [""] = "Choose Frame..." }
         local ddOrder = {}
         for _, key in ipairs(groupUnits) do
@@ -2669,7 +2702,6 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        local ROW_H = 50
         local contentPad = EllesmereUI.CONTENT_PAD or 45
         local row = CreateFrame("Frame", nil, parent)
         PP.Size(row, parent:GetWidth() - contentPad * 2, ROW_H)
@@ -2909,7 +2941,12 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = _displayHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
@@ -2942,6 +2979,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             )
             ddBtn._undoView = true   -- switches the unit only: no undo step
+            -- Compare Profiles: differing rows per unit in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIUnitFrames", PAGE_DISPLAY) end
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
@@ -2992,6 +3031,7 @@ initFrame:SetScript("OnEvent", function(self)
             return _displayHeaderBaseH + hintH
         end
         EllesmereUI:SetContentHeader(_displayHeaderBuilder)
+        if keepLive then _displayHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3176,7 +3216,12 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = _miniHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
@@ -3202,6 +3247,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             )
             ddBtn._undoView = true   -- switches the unit only: no undo step
+            -- Compare Profiles: differing rows per unit in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIUnitFrames", PAGE_MINI) end
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
@@ -3227,6 +3274,7 @@ initFrame:SetScript("OnEvent", function(self)
             return _miniHeaderBaseH
         end
         EllesmereUI:SetContentHeader(_miniHeaderBuilder)
+        if keepLive then _miniHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3302,7 +3350,12 @@ initFrame:SetScript("OnEvent", function(self)
         local W = EllesmereUI.Widgets
         local y = yOffset
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = ns._bossHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (preview only, no dropdown)
@@ -3327,6 +3380,7 @@ initFrame:SetScript("OnEvent", function(self)
             return math.abs(fy)
         end
         EllesmereUI:SetContentHeader(ns._bossHeaderBuilder)
+        if keepLive then ns._bossHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3522,7 +3576,12 @@ initFrame:SetScript("OnEvent", function(self)
         noSearchPages = { [PAGE_AURA_BARS] = true },
         searchTerms = ufSearchTerms,
         buildPage   = function(pageName, parent, yOffset)
+            -- Hidden builds skip Player Aura Bars, except Compare Profiles'
+            -- (one per bar: its fields only, see PABMP_BuildPage).
             if EllesmereUI._prebuilding and pageName == PAGE_AURA_BARS then
+                if EllesmereUI._comparePrebuild and ns.PABMP_BuildPage then
+                    return ns.PABMP_BuildPage(pageName, parent, yOffset)
+                end
                 return
             end
             -- Clean up Player Aura Bars root when switching away. Needed here AND in
@@ -3561,14 +3620,27 @@ initFrame:SetScript("OnEvent", function(self)
         -- always "player"/"targettarget"), so a hidden pre-build that only builds the
         -- default leaves other units' settings unsearchable until picked live. Both
         -- unit lists are small and fixed, so build once per unit rather than collapsing to representative shapes.
-        getPrebuildVariants = function(pageName)
+        getPrebuildVariants = function(pageName, allInstances)
+            -- Compare Profiles only: one variant per Player Aura Bar.
+            if pageName == PAGE_AURA_BARS then
+                return allInstances and ns.PABMP_CompareVariants and ns.PABMP_CompareVariants() or nil
+            end
+            -- label: the unit's menu name (Compare Profiles' selector card).
             if pageName == PAGE_DISPLAY then
-                return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit }
+                return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit,
+                    label = function(u) return EllesmereUI.L(unitLabels[u] or u) end }
             elseif pageName == PAGE_MINI then
-                return { setter = EllesmereUI._setMiniUnit, keys = miniUnitOrder, currentKey = selectedMiniUnit }
+                return { setter = EllesmereUI._setMiniUnit, keys = miniUnitOrder, currentKey = selectedMiniUnit,
+                    label = function(u) return EllesmereUI.L(miniUnitLabels[u] or u) end }
             end
             return nil
         end,
+        -- Another unit of the cached page may be built hidden: that build keeps
+        -- the live preview and header builders (keepLive in the page builders).
+        comparePrebuildCached = true,
+        -- Player Aura Bars draws on the scroll frame, not the page: Compare
+        -- builds every bar hidden, the selected one too.
+        compareRootPages = { [PAGE_AURA_BARS] = true },
         onPageCacheRestore = function(pageName)
             local textCheck = ns._ufTextChecks and ns._ufTextChecks[pageName]
             if (textCheck and textCheck()) or ns._UFPipsChanged(pageName) then

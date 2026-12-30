@@ -303,6 +303,14 @@ local function ShowPicker(anchor, currentSid, onPick)
     })
 end
 
+-- Compare Profiles marks the rows of a glow that differs: the region of each
+-- setting, at the glow's bar (ns.BuildBarGlowHeader).
+function ns.BarGlowCompareRow(label, region)
+    local heads = not EllesmereUI._prebuilding and ns._barGlowHeads
+    local head = heads and heads[#heads]
+    if head then head.rows[EllesmereUI.L(label)] = region end
+end
+
 -- Active / Missing: the glow's own state (entry.mode) and the And buff's
 -- (c.state = "missing" | nil), both standard option dropdowns.
 local STATE_VALUES = { ACTIVE = "Active", MISSING = "Missing" }
@@ -350,6 +358,8 @@ function ns.BuildBarGlowWhenRow(W, parent, y, entry, onChange, ownSid)
     if EllesmereUI._prebuilding then return y end
 
     local left, right = row._leftRegion, row._rightRegion
+    ns.BarGlowCompareRow("Glow When", left)
+    ns.BarGlowCompareRow("And", right)
     local lRef = left and left._label
     local rRef = right and right._label
     local font, size = STANDARD_TEXT_FONT, 13
@@ -484,7 +494,7 @@ function ns.BuildBarGlowCombatRow(W, parent, y, entry, onChange)
         heroValues[tostring(cur)] = "Hero Tree " .. cur
         heroOrder[#heroOrder + 1] = tostring(cur)
     end
-    local _, h = W:DualRow(parent, y,
+    local row, h = W:DualRow(parent, y,
         combatCfg,
         { type = "dropdown", text = "Hero Talent",
           values = heroValues, order = heroOrder,
@@ -496,6 +506,8 @@ function ns.BuildBarGlowCombatRow(W, parent, y, entry, onChange)
               entry.heroTree = (v ~= "any") and tonumber(v) or nil
               if onChange then onChange() end
           end })
+    ns.BarGlowCompareRow("Only In Combat", row._leftRegion)
+    ns.BarGlowCompareRow("Hero Talent", row._rightRegion)
     return y - h
 end
 
@@ -503,7 +515,7 @@ end
 -- entry.healthAbove, never both). The slider only re-evaluates the glows, not
 -- the whole Cooldown Manager, on each drag step. Returns the new y.
 function ns.BuildBarGlowHealthRow(W, parent, y, entry, onChange)
-    local _, h = W:DualRow(parent, y,
+    local row, h = W:DualRow(parent, y,
         { type = "dropdown", text = "Health",
           -- The At Stacks comparison's words (translated as comparisons, not positions).
           values = { disabled = "Ignore", below = "Below (<)", above = "Above (>)" },
@@ -534,6 +546,8 @@ function ns.BuildBarGlowHealthRow(W, parent, y, entry, onChange)
               else entry.healthBelow = v end
               if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate() end
           end })
+    ns.BarGlowCompareRow("Health", row._leftRegion)
+    ns.BarGlowCompareRow("Health %", row._rightRegion)
     return y - h
 end
 
@@ -595,7 +609,14 @@ local ARROW_RIGHT = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-arrow-rig
 
 function ns.BuildBarGlowHeader(parent, y, entry, aIdx, ownSid)
     if not EllesmereUI._prebuilding then EllesmereUI._passReadSearchFlag = true end  -- reads the search flag below
-    if EllesmereUI._prebuilding or EllesmereUI._lessCommonSearchActive then return y, true end
+    if EllesmereUI._prebuilding then return y, true end
+    -- A search (also Compare Profiles' expanded view) shows every row, without
+    -- the bar; the rows still say whose glow they are (Compare marks them).
+    if EllesmereUI._lessCommonSearchActive then
+        local heads = ns._barGlowHeads
+        if heads then heads[#heads + 1] = { idx = aIdx, rows = {} } end
+        return y, true
+    end
     local collapsed = entry.collapsed == true
     if aIdx > 1 then y = y - 8 end
     local H = 38
@@ -605,6 +626,9 @@ function ns.BuildBarGlowHeader(parent, y, entry, aIdx, ownSid)
     bar:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -pad, y)
     bar:SetHeight(H)
     bar:SetFrameLevel(parent:GetFrameLevel() + 5)
+    -- Compare Profiles marks the bar of a glow that differs.
+    local heads = ns._barGlowHeads
+    if heads then heads[#heads + 1] = { bar = bar, idx = aIdx, rows = {} } end
     local bg = bar:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
     bg:SetColorTexture(1, 1, 1, 0.04)
