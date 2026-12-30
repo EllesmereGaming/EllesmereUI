@@ -1535,6 +1535,7 @@ function EDGE.Button(i)
     b:SetScript("PreClick", function(self) if not InCombatLockdown() then EDGE.Arm(self) end end)
     b:SetScript("OnEnter", function(self)
         UpdateHover()
+        if self:GetAlpha() == 0 then return end  -- left behind (EDGE.Strand)
         EQT.HideQuestCard(true)
         EllesmereUI.ShowWidgetTooltip(self, TOOLTIP_TRACKER_FIND_GROUP_BUTTON)
     end)
@@ -1578,6 +1579,14 @@ function EDGE.Want(questID, complete, size)
     end
     if room == 0 then return nil, 0 end
     return first, room + 4
+end
+
+-- The list moved in combat: its find-group buttons cannot follow, so they are clear
+-- while it stands off the spot they were placed for. Item buttons stay in sight.
+function EDGE.Strand()
+    local off = math.abs((frame:GetLeft() or 0) - (EDGE.left or 0)) > 0.5
+        or math.abs((frame:GetTop() or 0) - (EDGE.top or 0)) > 0.5
+    for _, b in ipairs(EDGE.pool) do b:SetAlpha(off and 0 or 1) end
 end
 
 -- True while a quest item button (not a find-group one) is wanted.
@@ -1749,6 +1758,7 @@ function SyncItems()
         return
     end
     local n, g = 0, 0
+    EDGE.left, EDGE.top = frame:GetLeft(), frame:GetTop()
     local top, bottom = scroll:GetTop(), scroll:GetBottom()
     if frame:IsVisible() and top then
         for i = 1, itemN do
@@ -1777,6 +1787,7 @@ function SyncItems()
                 if w.group then
                     -- Not on every scroll step: PreClick reads the target again anyway.
                     if b.armGen ~= EDGE.gen or b.armQ ~= b.questID then EDGE.Arm(b) end
+                    b:SetAlpha(1)
                 else
                     if b.itemID ~= w.itemID then
                         b.itemID = w.itemID
@@ -2968,6 +2979,7 @@ local function Place()
     -- Linked to another element in Unlock Mode: back onto that link (which
     -- takes the move under retail's kept frames itself, _Kept.lua).
     if not EQT.Following() then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
+    if InCombatLockdown() then EDGE.Strand() end
     SyncItems()
 end
 

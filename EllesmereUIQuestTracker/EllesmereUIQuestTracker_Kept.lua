@@ -334,7 +334,7 @@ local follow = {
     known = nil,    -- the player's own layouts at the last read on a preset
     scratch = {},
     pt = {},        -- the spot handed to Place (reused)
-    owed = false,   -- a placement is owed (it waited for combat to end)
+    owed = false,   -- a placement is owed (the active layout changed)
 }
 
 function EQT.Following() return follow.on end
@@ -384,14 +384,7 @@ local function Follow()
             return
         end
     end
-    -- The list's quest item buttons are secure and cannot follow it in a
-    -- fight: with one up, the move waits for combat to end.
-    local _, items = EQT.CustomRows.Mark()
-    if items > 0 and InCombatLockdown() then
-        follow.owed = true
-        ns.CombatQueue.Defer("EQT_KeptFollow", MarkDirty)
-        return
-    end
+    -- In a fight too: only the secure quest buttons wait for its end (SyncItems).
     follow.owed = false
     EQT.SyncPosition()
 end
@@ -594,20 +587,14 @@ local function Flush()
     local push = keptShown and Push(frame) or 0
     -- The list's width too: capped to Blizzard's spot (EQT.ListWidth), unreadable before login.
     if math.abs(push - frame.keptPush) >= 1 or math.abs(EQT.ListWidth() - frame:GetWidth()) >= 1 then
-        -- The list's quest item buttons are secure and cannot follow it in a
-        -- fight: with one up, the move waits for combat to end.
-        local _, items = EQT.CustomRows.Mark()
-        if items > 0 and InCombatLockdown() then
-            ns.CombatQueue.Defer("EQT_KeptPush", MarkDirty)
-        else
-            frame.keptPush = push
-            -- From its new spot the frame's old height may reach past the
-            -- screen's edge, which would hold it back (it is clamped): the
-            -- area's new height first.
-            local cap = EQT.CustomListHeight(math.huge)
-            if frame:GetHeight() > cap then frame:SetHeight(cap) end
-            EQT.SyncPosition()
-        end
+        -- In a fight too: only the secure quest buttons wait for its end (SyncItems).
+        frame.keptPush = push
+        -- From its new spot the frame's old height may reach past the
+        -- screen's edge, which would hold it back (it is clamped): the
+        -- area's new height first.
+        local cap = EQT.CustomListHeight(math.huge)
+        if frame:GetHeight() > cap then frame:SetHeight(cap) end
+        EQT.SyncPosition()
     end
     Panels(frame)
     PlaceAllPopups()
