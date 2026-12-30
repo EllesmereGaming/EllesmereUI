@@ -1720,6 +1720,7 @@ function EQT.MuteBlizzardTracker()
             if block then ApplyBlockMouse(block) end
             EQT.KeptSweep(tracker)
         end)
+        EQT.KeptModule(tracker)
     end
     EachTracker(hook)
     if otf.AddModule then

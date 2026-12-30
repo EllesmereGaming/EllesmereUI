@@ -118,6 +118,24 @@ function EQT.InitTrackerFonts()
     ApplyLineFont()
 end
 
+-- In a scenario the line font is 1 px only while a muted module lays out, so its
+-- quests still fit and get the blocks and buttons our rows click.
+function EQT.KeptModule(module)
+    if not (module.BeginLayout and module.EndLayout) then return end
+    local laying = false
+    hooksecurefunc(module, "BeginLayout", function()
+        if shrunk then return end
+        laying = true
+        Shrink(_G.ObjectiveTrackerLineFont)
+    end)
+    hooksecurefunc(module, "EndLayout", function()
+        if not laying then return end
+        laying = false
+        if shrunk then return end
+        for obj, s in pairs(held) do PutBack(obj, s) end
+    end)
+end
+
 -------------------------------------------------------------------------------
 -- The overlay's click target (EQT.HeaderOpen, asked before a header is armed).
 -------------------------------------------------------------------------------
