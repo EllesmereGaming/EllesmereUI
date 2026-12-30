@@ -2056,9 +2056,9 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        -- Release Spirit Key | Auto Release in Battlegrounds (EllesmereUIQoL_ReleaseKey.lua).
-        -- On WoW Forever the key stands right of Auto-Accept Resurrection, and
-        -- Auto Release on a row of its own.
+        -- Release Spirit Key (EllesmereUIQoL_ReleaseKey.lua): a row of its own,
+        -- after Auto-Accept Resurrection on WoW Forever. Its cog stays open without
+        -- a key: Auto Release in Battlegrounds works on its own.
         do
             local function ApplyReleaseKey()
                 if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
@@ -2074,24 +2074,15 @@ initFrame:SetScript("OnEvent", function(self)
                     ApplyReleaseKey()
                     EllesmereUI:RefreshPage()
                 end }
-            local autoCfg = { type="toggle", text="Auto Release in Battlegrounds",
-                tooltip="Not while you can resurrect yourself, such as with a Soulstone.",
-                getValue=function() return EllesmereUIDB and EllesmereUIDB.autoReleaseBG or false end,
-                setValue=function(v)
-                    if not EllesmereUIDB then EllesmereUIDB = {} end
-                    EllesmereUIDB.autoReleaseBG = v
-                    if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
-                end }
             local ownRow = not (EllesmereUI.IS_FOREVER and restedShown)
             local releaseRow
             releaseRow, h = W:DualRow(parent, y, ownRow and releaseCfg or resCfg,
-                ownRow and autoCfg or releaseCfg);  y = y - h
-            if not ownRow then
-                BuildResCog(releaseRow._leftRegion)
-                _, h = W:DualRow(parent, y, autoCfg, EllesmereUI.BlankRowCfg());  y = y - h
-            end
+                ownRow and EllesmereUI.BlankRowCfg() or releaseCfg);  y = y - h
+            if not ownRow then BuildResCog(releaseRow._leftRegion) end
+            local function releaseOff() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end
             local function Where(label, key, default, tooltip)
                 return { type="toggle", label=label, tooltip=tooltip,
+                    disabled=releaseOff, disabledTooltip="Release Spirit Key",
                     get=function()
                         local v = EllesmereUIDB and EllesmereUIDB[key]
                         if v == nil then return default end
@@ -2104,17 +2095,22 @@ initFrame:SetScript("OnEvent", function(self)
                     end }
             end
             local releaseRgn = ownRow and releaseRow._leftRegion or releaseRow._rightRegion
-            local function releaseOff() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end
             EllesmereUI.BuildInlineCog(releaseRgn, {
                 title = "Release Spirit Key",
                 rows = {
                     Where("In Raids", "releaseKeyRaid", true),
                     Where("In Dungeons", "releaseKeyDungeon", true),
                     Where("Everywhere Else", "releaseKeyElsewhere", false, "Never in arenas and battlegrounds."),
+                    { type="toggle", label="Auto Release in Battlegrounds",
+                      tooltip="Not while you can resurrect yourself, such as with a Soulstone.",
+                      get=function() return EllesmereUIDB and EllesmereUIDB.autoReleaseBG or false end,
+                      set=function(v)
+                          if not EllesmereUIDB then EllesmereUIDB = {} end
+                          EllesmereUIDB.autoReleaseBG = v
+                          if EllesmereUI._applyAutoRelease then EllesmereUI._applyAutoRelease() end
+                      end },
                 },
                 gap = 9,
-                disabled = releaseOff,
-                disabledTooltip = "Release Spirit Key",
             })
             EllesmereUI.BuildInlineSwatches(releaseRgn, { {
                 tooltip = "Button Color",
