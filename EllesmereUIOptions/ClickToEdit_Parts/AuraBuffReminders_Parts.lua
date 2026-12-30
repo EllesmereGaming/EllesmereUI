@@ -152,6 +152,7 @@ local KINDS = {
     { key = "forever:gather", label = "Gathering Tracking", nav = Nav("SELF BUFFS", "Gathering Tracking") },
     -- Its row is named by the game: the section.
     { key = "forever:treasure", label = "Find Treasure", nav = Nav("SELF BUFFS") },
+    { key = "forever:stance", label = "Stance", nav = Nav("SELF BUFFS", "Stance") },
     -- Custom spells: "forever:<spell ID>".
     { pattern = "^forever:%d+$", label = "Custom Spells", nav = Nav("SELF BUFFS", "Add Custom Spell") },
     -- Class reminders: each section is a checkbox grid (its cells are named by the game).
