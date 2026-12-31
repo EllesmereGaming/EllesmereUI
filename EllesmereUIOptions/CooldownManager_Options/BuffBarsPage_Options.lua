@@ -461,13 +461,14 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local sb = wrap._bar
         sb:SetMinMaxValues(0, 1)
         sb:SetValue(0.65)
+        local charges = ns.PreviewTBBChargeHashFill and ns.PreviewTBBChargeHashFill(wrap, cfg)
         if wrap._timerText and wrap._timerText:IsShown() then
             wrap._timerText:SetText("3.2")
         end
         -- Stacks visibility is tick-driven on live bars; drive it from cfg here
         if wrap._stacksText then
             if (cfg.stacksPosition or "center") ~= "none" then
-                wrap._stacksText:SetText("3")
+                wrap._stacksText:SetText(charges or "3")
                 wrap._stacksText:Show()
             else
                 wrap._stacksText:Hide()
@@ -605,6 +606,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             local mc = ns.GetTBBMaxCharges and ns.GetTBBMaxCharges(cfg)
                             ns.ApplyTBBChargeHashLines(wrap, cfg, mc)
                         end
+                        if ns.PreviewTBBChargeHashFill then ns.PreviewTBBChargeHashFill(wrap, cfg) end
                         if ns.ApplyTBBTickMarks then
                             ns.ApplyTBBTickMarks(sbSelf, cfg, wrap._threshTicks,
                                 cfg.verticalOrientation, wrap._tickOverlay)

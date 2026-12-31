@@ -365,6 +365,17 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
     return true
 end
 
+-- Options popout preview: the same fill with every charge but one ready and that
+-- one 65% recharged. Returns the sample count, or nil when the bar has no hash fill.
+function ns.PreviewTBBChargeHashFill(bar, cfg)
+    -- A restyle repaints the normal fill, so start from it every time.
+    _restoreTBBNormalFill(bar, cfg)
+    local maxCharges = ns.GetTBBMaxCharges(cfg)
+    if maxCharges and _updateTBBChargeHashFill(bar, cfg, maxCharges, maxCharges - 1, nil, 0.35, 1) then
+        return maxCharges - 1
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Cooldown-bar cast mirror. In combat the cooldown APIs keep isActive readable but
 --  turn startTime/duration SECRET, which would drop every on-cooldown bar into the
