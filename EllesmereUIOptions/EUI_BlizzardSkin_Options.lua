@@ -3937,6 +3937,16 @@ initFrame:SetScript("OnEvent", function(self)
             end,
         },
         {
+            key   = "deathrecap",
+            title = "Death Recap",
+            desc  = "The Death Recap window, including damage amounts, spell icons, and caster names.",
+            reloadMsg = "Changing the Death Recap reskin requires a UI reload to fully swap between Blizzard and Ellesmere styles.",
+            setEnabled = function(v)
+                if not EllesmereUIDB then EllesmereUIDB = {} end
+                EllesmereUIDB.reskinDeathRecap = v
+            end,
+        },
+        {
             key   = "readycheck",
             title = "Ready Check",
             desc  = "The ready check prompt with its Yes / No buttons.",
@@ -6182,6 +6192,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.reskinLootHistory = nil
                 EllesmereUIDB.reskinGroupInvite = nil
                 EllesmereUIDB.reskinReadyCheck = nil
+                EllesmereUIDB.reskinDeathRecap = nil
                 EllesmereUIDB.reskinMicroMenu = nil
                 EllesmereUIDB.reskinBagBar = nil
                 EllesmereUIDB.reskinLegacySystem = nil
