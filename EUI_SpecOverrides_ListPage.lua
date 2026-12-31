@@ -116,7 +116,7 @@ local function BuildListRow(parent, y, entry)
             hit:EnableMouse(true)
             hit:SetScript("OnEnter", function(self)
                 EllesmereUI.ShowWidgetTooltip(self,
-                    L("Your current spec's override holds this setting, so this conditional value does not apply while you play this spec. It applies on specs outside that override."))
+                    EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class's override holds this setting, so this conditional value does not apply while you play this class. It applies on classes outside that override.") or L("Your current spec's override holds this setting, so this conditional value does not apply while you play this spec. It applies on specs outside that override."))
             end)
             hit:SetScript("OnLeave", function()
                 EllesmereUI.HideWidgetTooltip()
@@ -129,7 +129,7 @@ local function BuildListRow(parent, y, entry)
     rm:SetScript("OnLeave", function() if rmBrd and rmBrd.SetColor then rmBrd:SetColor(1, 1, 1, 0.22) end end)
     rm:SetScript("OnClick", function()
         EllesmereUI:ShowConfirmPopup({
-            title = isCondEntry and L("Remove Conditional Override") or L("Remove Spec Override"),
+            title = isCondEntry and L("Remove Conditional Override") or (EllesmereUI.IS_FOREVER and EllesmereUI.L("Remove Class Override") or L("Remove Spec Override")),
             message = string.format(L("Remove '%s'? The setting keeps its current live value."), entry.label or "?"),
             confirmText = L("Remove"),
             cancelText = L("Cancel"),
@@ -212,7 +212,7 @@ local function BuildStrandedRow(parent, y, entry, specID)
     rm:SetScript("OnClick", function()
         EllesmereUI:ShowConfirmPopup({
             title = L("Remove Stranded Override"),
-            message = string.format(L("Remove the stranded '%s' override for %s? The spec returns to the shared default."),
+            message = string.format((EllesmereUI.IS_FOREVER and EllesmereUI.L("Remove the stranded '%s' override for %s? The shared default applies again.") or L("Remove the stranded '%s' override for %s? The spec returns to the shared default.")),
                 entry.label or "?", SpecName(specID)),
             confirmText = L("Remove"),
             cancelText = L("Cancel"),
@@ -361,7 +361,7 @@ local function BuildUnlockLayoutRow(parent, y, g, opts)
     local crumbText = opts.crumb or "Custom Unlock Mode"
     local titleText = opts.title or "Delete Custom Unlock Mode"
     local msgText = opts.message
-        or "Delete the custom unlock mode for '%s'? Its specs return to your default unlock mode layout."
+        or EllesmereUI.IS_FOREVER and "Delete the custom unlock mode for '%s'? Its classes return to your default unlock mode layout." or "Delete the custom unlock mode for '%s'? Its specs return to your default unlock mode layout."
     local removeFn = opts.removeFn or EllesmereUI.SpecOverrides_RemoveUnlockLayout
 
     local CreateFrame = EllesmereUI._Pool.CreateFrame
@@ -443,7 +443,7 @@ end
 local BM_ROW_SPEC = {
     crumb = "Custom Buff Manager",
     title = "Delete Custom Buff Manager",
-    message = "Delete the custom Buff Manager for '%s'? Its specs return to your default Buff Manager.",
+    message = EllesmereUI.IS_FOREVER and "Delete the custom Buff Manager for '%s'? Its classes return to your default Buff Manager." or "Delete the custom Buff Manager for '%s'? Its specs return to your default Buff Manager.",
     removeFn = function(gid) EllesmereUI.SpecOverrides_RemoveBmLayout(gid) end,
     editKind = "spec", editPage = "Buff Manager",
 }
@@ -459,7 +459,7 @@ local BM_ROW_COND = {
 local DM_ROW_SPEC = {
     crumb = "Custom Debuff Manager",
     title = "Delete Custom Debuff Manager",
-    message = "Delete the custom Debuff Manager for '%s'? Its specs return to your default Debuff Manager.",
+    message = EllesmereUI.IS_FOREVER and "Delete the custom Debuff Manager for '%s'? Its classes return to your default Debuff Manager." or "Delete the custom Debuff Manager for '%s'? Its specs return to your default Debuff Manager.",
     removeFn = function(gid) EllesmereUI.SpecOverrides_RemoveDmLayout(gid) end,
     editKind = "spec", editPage = "Debuff Manager",
 }
@@ -697,7 +697,7 @@ function EllesmereUI.SpecOverrides_BuildListPage(parent, startY)
     end
 
     if (not store or #store == 0) and not layoutGroups and not bmGroups and not dmGroups then
-        local _, h = W:SectionHeader(parent, L("Spec Overrides"), y);  y = y - h
+        local _, h = W:SectionHeader(parent, EllesmereUI.IS_FOREVER and EllesmereUI.L("Class Overrides") or L("Spec Overrides"), y);  y = y - h
         local CONTENT_PAD = EllesmereUI.CONTENT_PAD or 40
         local hint = CreateFrame("Frame", nil, parent)
         hint:SetSize(parent:GetWidth() - CONTENT_PAD * 2, 80)
@@ -706,7 +706,7 @@ function EllesmereUI.SpecOverrides_BuildListPage(parent, startY)
         fs:SetPoint("TOPLEFT", hint, "TOPLEFT", 20, -10)
         fs:SetWidth(hint:GetWidth() - 40)
         fs:SetJustifyH("LEFT")
-        fs:SetText(L("No spec overrides yet. Click the spec glyph next to the module search bar, select or create a spec group, and any setting you change while editing as that group is saved here."))
+        fs:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("No class overrides yet. Click the class icon next to the module search bar, select or create a class group, and any setting you change while editing as that group is saved here.") or L("No spec overrides yet. Click the spec glyph next to the module search bar, select or create a spec group, and any setting you change while editing as that group is saved here."))
         y = y - 90
         return -y + 40
     end
@@ -810,7 +810,7 @@ function EllesmereUI.SpecOverrides_BuildListPage(parent, startY)
         hint:SetPoint("TOPLEFT", parent, "TOPLEFT", CONTENT_PAD + 20, y)
         hint:SetWidth(parent:GetWidth() - CONTENT_PAD * 2 - 40)
         hint:SetJustifyH("LEFT")
-        hint:SetText(L("These specs hold override values that no group's editing mode can reach anymore (left behind by membership changes). They still apply. Remove one to return that spec to the shared default."))
+        hint:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("These classes hold override values that no group's editing mode can reach anymore (left behind by membership changes). They still apply. Remove one to use the shared default again.") or L("These specs hold override values that no group's editing mode can reach anymore (left behind by membership changes). They still apply. Remove one to return that spec to the shared default."))
         y = y - 34
         for _, s in ipairs(stranded) do
             local _, rh = BuildStrandedRow(parent, y, s.entry, s.spec)
@@ -828,7 +828,7 @@ function EllesmereUI.SpecOverrides_BuildListPage(parent, startY)
         hint:SetPoint("TOPLEFT", parent, "TOPLEFT", CONTENT_PAD + 20, y)
         hint:SetWidth(parent:GetWidth() - CONTENT_PAD * 2 - 40)
         hint:SetJustifyH("LEFT")
-        hint:SetText(L("Rescue tool for a profile built inside an override: the selected group's settings and layouts become this profile's own baseline, then ALL spec override groups are deleted. Conditional overrides are not affected."))
+        hint:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("Rescue tool for a profile built inside an override: the selected group's settings and layouts become this profile's own baseline, then ALL class override groups are deleted. Conditional overrides are not affected.") or L("Rescue tool for a profile built inside an override: the selected group's settings and layouts become this profile's own baseline, then ALL spec override groups are deleted. Conditional overrides are not affected."))
         y = y - 44
         local ddValues, ddOrder = {}, {}
         for _, gg in ipairs(groups) do
@@ -919,7 +919,7 @@ function EllesmereUI.SpecOverrides_BuildListPage(parent, startY)
             end
             EllesmereUI:ShowConfirmPopup({
                 title = L("Promote Override to Profile"),
-                message = string.format(L("This permanently overwrites this profile's settings with the override '%s': its captured settings and its custom Unlock Mode and Buff Manager layouts (where present) become the profile's own baseline for every spec. ALL spec override groups on this profile are then deleted and the UI reloads. Conditional overrides are not affected."), pg.name or "?"),
+                message = string.format((EllesmereUI.IS_FOREVER and EllesmereUI.L("This permanently overwrites this profile's settings with the override '%s': its captured settings and its custom Unlock Mode and Buff Manager layouts (where present) become the profile's own baseline for every class. ALL class override groups on this profile are then deleted and the UI reloads. Conditional overrides are not affected.") or L("This permanently overwrites this profile's settings with the override '%s': its captured settings and its custom Unlock Mode and Buff Manager layouts (where present) become the profile's own baseline for every spec. ALL spec override groups on this profile are then deleted and the UI reloads. Conditional overrides are not affected.")), pg.name or "?"),
                 disclaimer = L("This cannot be undone. Consider exporting this profile as a backup first."),
                 typeToConfirm = "Confirm",
                 confirmText = L("Promote & Reload"),
@@ -983,7 +983,7 @@ function EllesmereUI.Conditions_BuildListPage(parent, startY)
         fs:SetPoint("TOPLEFT", hint, "TOPLEFT", 20, -10)
         fs:SetWidth(hint:GetWidth() - 40)
         fs:SetJustifyH("LEFT")
-        fs:SetText(L("No conditional overrides yet. Click the Conditional Overrides button next to the module search bar and create a conditional group (Dungeon, Raid, Keybind...). Spec overrides always take precedence over conditionals."))
+        fs:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("No conditional overrides yet. Click the Conditional Overrides button next to the module search bar and create a conditional group (Dungeon, Raid, Keybind...). Class overrides always take precedence over conditionals.") or L("No conditional overrides yet. Click the Conditional Overrides button next to the module search bar and create a conditional group (Dungeon, Raid, Keybind...). Spec overrides always take precedence over conditionals."))
         y = y - 90
         return -y + 40
     end

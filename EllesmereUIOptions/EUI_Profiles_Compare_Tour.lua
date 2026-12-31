@@ -20,7 +20,7 @@ local BG_R, BG_G, BG_B = 0.05, 0.06, 0.065   -- the strip's fill
 local PAD, BTN_H, ARROW, GAP, EDGE = 14, 24, 12, 12, 8
 local WEAK = { __mode = "k" }
 
-local function White(text) return "|cffffffff" .. text .. "|r" end
+local function White(text) return EllesmereUI.COLOR_CODES.WHITE .. text .. "|r" end
 
 -------------------------------------------------------------------------------
 --  The card and the outline round its target
@@ -84,10 +84,10 @@ local function MakeCard(parent, level, width, seenKey, steps, onStep, again)
         c.Away()
         again()
     end
-    local function Btn(colours, click)
+    local function Btn(colors, click)
         local b = CreateFrame("Button", nil, c)
         b:SetFrameLevel(level + 3)
-        local _, _, lbl = EllesmereUI.MakeStyledButton(b, "", 12, colours, click)
+        local _, _, lbl = EllesmereUI.MakeStyledButton(b, "", 12, colors, click)
         function b.Say(text)
             lbl:SetText(text)
             PP.Size(b, math.max(58, math.ceil(lbl:GetStringWidth() or 0) + 24), BTN_H)

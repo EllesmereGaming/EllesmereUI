@@ -459,7 +459,7 @@ local function RowDiffs(cfg, aRow, bRow)
     if cfg.cmpBoth and (aRow.off or bRow.off) then return nil end
     local accs = Accessors(cfg)
     local diffs, slotGone
-    -- Same-named controls of one row (a style and its colour without names
+    -- Same-named controls of one row (a style and its color without names
     -- of their own): the first keeps the name, the others add their type.
     -- Controls from different sections of a cog (cmpSec) all add the section.
     -- A list's boxes (cmpGroup) show as the list's one line, never by their
@@ -502,7 +502,7 @@ local function RowDiffs(cfg, aRow, bRow)
         if differs and pa.hid and pa.was and not acc.cmpGone and not pb.hid and not AccDiffers(acc, pa.was, pb) then differs = false end
         if differs then
             diffs = diffs or {}
-            -- colour values also hand the card their rgb (its swatch)
+            -- color values also hand the card their rgb (its swatch)
             local ta, ar, ag, ab = ChipText(acc, aRow[j])
             local tb, br, bg, bb = ChipText(acc, bRow[j])
             if only then
@@ -525,11 +525,11 @@ local function RowDiffs(cfg, aRow, bRow)
                 a = ta or "?", aR = ar, aG = ag, aB = ab,
                 b = tb or "?", bR = br, bG = bg, bB = bb,
                 -- slotGone: the slot's own content (cmpGone) is missing in B,
-                -- so the whole slot is, whatever its colours or size say.
+                -- so the whole slot is, whatever its colors or size say.
                 bGone = bGone, slotGone = (bGone and acc.cmpGone) and true or nil,
                 acc = j, aList = aList, bList = bList,
                 accRef = acc,   -- a cog popup marks its row (CompareCogRows)
-                -- a value's own colour (cmpTint(v, isB) -> r, g, b: Show / Hide lanes)
+                -- a value's own color (cmpTint(v, isB) -> r, g, b: Show / Hide lanes)
                 aTint = acc.cmpTint and Pack(pcall(acc.cmpTint, av, false)) or nil,
                 bTint = acc.cmpTint and Pack(pcall(acc.cmpTint, bv, true)) or nil,
             }
@@ -813,7 +813,7 @@ local function OnlyInBEntries(folder, page)
     local PV = EllesmereUI.PageVariants
     local va = PV and PV(folder, page)
     if not (va and va.keys) then
-        if not (PV and EllesmereUI.HasPageVariants and EllesmereUI.HasPageVariants(folder)) then return nil end
+        if not (PV and EllesmereUI.HasPageVariants(folder)) then return nil end
         va = nil
     end
     local idA = {}
@@ -838,20 +838,19 @@ local function OnlyInBEntries(folder, page)
     return out
 end
 
--- "only in '<profile>'" in that profile's colour (A accent, B compare), as a
+-- "only in '<profile>'" in that profile's color (A accent, B compare), as a
 -- list line's end; cap: the sentence of its own ("Only in ...").
 function Take.OnlyTag(isB, cap)
     local r, g, b = CMP_R, CMP_G, CMP_B
     if not isB then r, g, b = AccentRGB() end
     local nm = ShortName(isB and S.bName or S.aName)
-    return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
-        .. (cap and EllesmereUI.Lf("Only in '%1$s'", nm) or EllesmereUI.Lf("only in '%1$s'", nm)) .. "|r"
+    return EllesmereUI.HexColor(r, g, b) .. (cap and EllesmereUI.Lf("Only in '%1$s'", nm) or EllesmereUI.Lf("only in '%1$s'", nm)) .. "|r"
 end
 
--- "Differs from '<the other profile>'" in the compare colour.
+-- "Differs from '<the other profile>'" in the compare color.
 function Take.DiffersTag(isB)
-    return string.format("|cff%02x%02x%02x%s|r", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5,
-        (EllesmereUI.Lf("Differs from '%1$s'", ShortName(isB and S.aName or S.bName)):gsub("|", "||")))
+    return EllesmereUI.ColorText((EllesmereUI.Lf("Differs from '%1$s'", ShortName(isB and S.aName or S.bName)):gsub("|", "||")),
+        CMP_R, CMP_G, CMP_B)
 end
 
 -- Tooltip lines: a name in white, what stands before a value in grey, a
@@ -881,7 +880,7 @@ do
     local memo = {}
     function Take.ManagerReset() wipe(memo) end
     local function Read(m, copy)
-        local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil
+        local gid = EllesmereUI.Conditions_AppliedGid() or nil
         local Own = EllesmereUI.CompareOwnLayer
         local ka, la, ga = Own(S.aRoot, m.spec, m.cond, gid)
         local kb, lb, gb, condB = Own(S.bRoot, m.spec, m.cond, S.bGid)
@@ -1077,14 +1076,14 @@ local function MenuExtras(folder, page)
 end
 
 -- A menu row for an entry only B has: laid out as the menu's own entries,
--- its name in the compare colour. onImport (an entry the import can add):
+-- its name in the compare color. onImport (an entry the import can add):
 -- hovered, the row is tinted and shows an Import button at its right end;
 -- the click runs onImport (the caller closes its menu there). On a reused
 -- row (Data Bars keeps its rows) the button is made once.
 -- why (no onImport): the reason, in a tooltip on hover.
 function EllesmereUI.CompareExtraRow(row, lbl, onImport, why)
     lbl:SetTextColor(CMP_R, CMP_G, CMP_B, 1)
-    -- "Only in '<B>'" in a muted compare colour at the row's end
+    -- "Only in '<B>'" in a muted compare color at the row's end
     -- at the size of the menus' counts (12 at the panel's scale: a menu
     -- on UIParent, the CDM bar menu, runs at another)
     local note = row._cmpOnly
@@ -1108,7 +1107,7 @@ function EllesmereUI.CompareExtraRow(row, lbl, onImport, why)
         PP.Size(btn, 56, 16)
         PP.Point(btn, "RIGHT", row, "RIGHT", -6, 0)
         btn:SetFrameLevel(row:GetFrameLevel() + 2)
-        EllesmereUI.MakeStyledButton(btn, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
+        EllesmereUI.MakeStyledButton(btn, EllesmereUI.L("Import"), 11, Take.BTN_COLORS, function()
             local fn = row._cmpImportFn
             if fn then fn() end
         end)
@@ -1212,7 +1211,7 @@ end
 local function WithSpec(v, g, text)
     local home = v.group and (v.currentKey ~= nil and v.group(v.currentKey) or v.view)
     if not g or g == home or v.short then return text end
-    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster() or {}
+    local names = EllesmereUI.BuildSpecBucketRoster() or {}
     return names[g] and EllesmereUI.Lf("%1$s: %2$s", names[g], text) or text
 end
 local function ShortEntry(v, k)
@@ -1225,7 +1224,7 @@ end
 -- The page's selected entry, nil without a selector.
 function Take.EntryName()
     local folder, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
-    local v = folder and page and EllesmereUI.PageVariants and EllesmereUI.PageVariants(folder, page)
+    local v = folder and page and EllesmereUI.PageVariants(folder, page)
     return v and v.currentKey ~= nil and ShortEntry(v, v.currentKey) or nil
 end
 -- The other entries of the page that differ and hold something to import;
@@ -1234,7 +1233,7 @@ end
 function Take.OtherEntries(listed)
     local folder, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
     local r = S.passDone and S.rows[folder or ""] and S.rows[folder][page or ""]
-    local v = r and r.variants and EllesmereUI.PageVariants and EllesmereUI.PageVariants(folder, page)
+    local v = r and r.variants and EllesmereUI.PageVariants(folder, page)
     local out = {}
     for _, k in ipairs(v and v.keys or {}) do
         local e = r.variants[k]
@@ -1246,7 +1245,7 @@ function Take.OtherEntries(listed)
     return out
 end
 
--- The selector's mark: a 2px compare-colour edge at the dropdown button's
+-- The selector's mark: a 2px compare-color edge at the dropdown button's
 -- left side and "N entries differ" as text left of its arrow; hovering the text
 -- shows the card (entry | rows | only in). On a pooled button it rides on
 -- the button as the row marks do.
@@ -1318,7 +1317,7 @@ end
 local UpdateManagerTiles   -- forward (the manager-page tiles, below)
 Take.ghosts = setmetatable({}, { __mode = "k" })   -- tiles dressed as ghosts (Take.DressGhost)
 
--- "Only in '<profile>'" as a tile's last line. isB: B's name in its colour;
+-- "Only in '<profile>'" as a tile's last line. isB: B's name in its color;
 -- isA: A's; neither: no line. right: the room kept at the tile's right.
 function Take.OnlyLine(tile, isB, right, isA)
     Take.TileLine(tile, (isB or isA) and Take.OnlyTag(isB and true or false, true) or nil, right)
@@ -1478,7 +1477,7 @@ end
 Take.moreMarks = setmetatable({}, { __mode = "k" })
 function Take.TileName(tile)
     local info = tile._cmpTile
-    local v = info and EllesmereUI.PageVariants and EllesmereUI.PageVariants(info.folder, info.page)
+    local v = info and EllesmereUI.PageVariants(info.folder, info.page)
     return v and v.label and v.label(info.key) or info and tostring(info.key) or ""
 end
 function Take.MoreMarks()
@@ -1913,7 +1912,7 @@ local function PushCounts(clear)
         local m = PositionCount(folder)
         if m > 0 then
             unlockN = unlockN + m
-            local title = EllesmereUI.GetModuleTitle and EllesmereUI:GetModuleTitle(folder)
+            local title = EllesmereUI:GetModuleTitle(folder)
             unlockLines[#unlockLines + 1] = EllesmereUI.Lf("%1$s: %2$d positions", L(title or folder), m)
             unlockList[#unlockList + 1] = { text = L(title or folder), n = m }
         end
@@ -2197,7 +2196,7 @@ local function Walk()
             if #slots > 0 or S.onlyInA or spellN > 0 or not had then
                 SetVariant(module, page, selKey, pageN, labels, S.onlyInA, spellN, shared)
             end
-        elseif not (r and r.variants) or not (EllesmereUI.PageVariants and EllesmereUI.PageVariants(module, page)) then
+        elseif not (r and r.variants) or not (EllesmereUI.PageVariants(module, page)) then
             -- a selector page with no entry selected (Buff Manager without
             -- a chosen indicator) keeps the pass's entries; one whose last
             -- entry was deleted holds none now
@@ -2220,12 +2219,10 @@ local function Walk()
     local differs = #markedNow > 0 or glows and Spells.glowRows
     if S.filterPending then
         S.filterPending, Take.keepH = false, nil
-        if EllesmereUI.SetInlineRowFilter then
-            EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
-            -- the page's own covers (party sections synced with raid) keep their place
-            -- while the rows move up: hidden as in a typed search
-            if S.onlyDiff and EllesmereUI._onInlineSearch then EllesmereUI._onInlineSearch(" ") end
-        end
+        EllesmereUI.SetInlineRowFilter(S.onlyDiff and RowShowsDiff or nil)
+        -- the page's own covers (party sections synced with raid) keep their place
+        -- while the rows move up: hidden as in a typed search
+        if S.onlyDiff and EllesmereUI._onInlineSearch then EllesmereUI._onInlineSearch(" ") end
         Take.FilterNote(S.onlyDiff and not differs, spellN > 0 and (not glows or Spells.glowShown))
     elseif differs then
         Take.FilterNote(false)

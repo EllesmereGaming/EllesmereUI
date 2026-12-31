@@ -200,7 +200,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         for g, list in pairs(m) do table.sort(list); m[g] = "g:" .. table.concat(list, ",") end
         return m
     end
-    ns._TBBCompareGroupKeys = TBBGroupKeys
     local function TBBBarLabel(b)
         local label = (b.name and EllesmereUI.L(b.name)) or EllesmereUI.L("Bar")
         if not b.popularKey and b.spellID and b.spellID > 0 then
@@ -2883,7 +2882,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
                     -- Compare Profiles: the bar's differing rows (or "only in") as a
                     -- pill left of the row buttons; a bar only in the active profile
-                    -- is struck while peeking (kept through the hover colours).
+                    -- is struck while peeking (kept through the hover colors).
                     local cmpKey = ns._TBBCompareKey and ns._TBBCompareKey(idx)
                     local CMP_PAGE = "EllesmereUICooldownManager"
                     local cmpNote = cmpKey and EllesmereUI.CompareMenuNote
@@ -2990,7 +2989,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
                 -- A click on one of them shows its settings, read only.
                 local function CmpPreview(row, key, text, onImport)
-                    row._cmpPvKey = key
                     row:EnableMouse(true)
                     row:SetScript("OnMouseUp", function(_, button)
                         if button ~= "LeftButton" then return end
@@ -2999,7 +2997,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end)
                 end
                 -- One of the other profile's bars: its icon darkened, its name in
-                -- the compare colour, its own import on hover.
+                -- the compare color, its own import on hover.
                 local function CmpDressBar(row, ico, lbl, be, k)
                     ico:SetTexture(be.icon or 134400)
                     ico:SetVertexColor(0.6, 0.6, 0.6)
@@ -3103,7 +3101,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
                 -- Compare Profiles: a group only the other profile has is a section
                 -- of its own (head with its name and the whole group's import, its
-                -- bars under it: the other profile's in its colour with their own
+                -- bars under it: the other profile's in its color with their own
                 -- import, this profile's dimmed); its bars are not listed again
                 -- with the other bars below.
                 local cmpNamed = {}

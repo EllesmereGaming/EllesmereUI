@@ -2835,7 +2835,7 @@ function ns.BM_BuildPage(pageName, parent, yOffset)
             hint:SetJustifyH("CENTER")
             hint:SetWordWrap(true)
             hint:SetTextColor(1, 0.75, 0.35, 0.9)
-            hint:SetText(EllesmereUI.L("This override has no indicators for this spec, so nothing shows here until you add some."))
+            hint:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("This override has no indicators for this class, so nothing shows here until you add some.") or EllesmereUI.L("This override has no indicators for this spec, so nothing shows here until you add some."))
             tileY = tileY - hint:GetStringHeight() - 16
         end
     end

@@ -173,6 +173,11 @@ function SyncBlizzard()
         SetEditModeSelectable(true)
         return
     end
+    -- Blizzard's tracker in use again: without the inset the dock gave it.
+    if cfg.position.dockX and not ns.UseCustomTracker() then
+        cfg.position.x = cfg.position.x - cfg.position.dockX
+        cfg.position.dockX = nil
+    end
     if InCombatLockdown() then
         ns.CombatQueue.Defer("QTPosition", SyncBlizzard)
         return
@@ -222,8 +227,9 @@ EQT.SyncPosition = SyncBlizzard
 -- container still holds has the spot saved into its layout (a list the
 -- player placed); without it such a tracker is left alone. prompt: the
 -- player moved the list just now, so the reload offer and the preset
--- warning may show. Returns "held" while the tracker did not take the spot.
-function EQT.DockBlizzardTracker(x, y, save, prompt)
+-- warning may show. inset: how much of x only the dock wants (dockX).
+-- Returns "held" while the tracker did not take the spot.
+function EQT.DockBlizzardTracker(x, y, save, prompt, inset)
     local f = _G.ObjectiveTrackerFrame
     if not (f and f:IsInitialized()) then return "held" end
     local held = f:IsInDefaultPosition()
@@ -231,7 +237,8 @@ function EQT.DockBlizzardTracker(x, y, save, prompt)
     local scale = f:GetScale()
     if EllesmereUI.IsSecret(scale) or not scale or scale <= 0 then return "held" end
     docked = true
-    EQT.Set("position", { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = x / scale, y = y / scale })
+    EQT.Set("position", { point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = x / scale, y = y / scale,
+                          dockX = inset > 0 and inset / scale or nil })
     if prompt then changed = true end
     SyncBlizzard()
     if held or f:IsInDefaultPosition() or InCombatLockdown() then return "held" end

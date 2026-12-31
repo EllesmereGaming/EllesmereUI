@@ -727,7 +727,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
         -- A write from outside the row (undo, a Compare import) shows on the
-        -- next page refresh: the dropdown's summary and the swatch's colour.
+        -- next page refresh: the dropdown's summary and the swatch's color.
         local function UpdateHealPredSwatchVis()
             if cbRefresh then cbRefresh() end
             if swatchUpdate then swatchUpdate() end
@@ -1665,7 +1665,7 @@ local function BuildVisualBars(parent, y, W, onSection, EYE)
             EllesmereUI.RegisterWidgetRefresh(function() if updateSwatch then updateSwatch() end; UpdatePwBdrSwatchState() end)
             UpdatePwBdrSwatchState()
         end
-        -- Compare Profiles: while it follows the frame border this is no colour of its own
+        -- Compare Profiles: while it follows the frame border this is no color of its own
         EllesmereUI.NameCaptureAccessor(pwBdrRow._rightRegion, borderColorGet, nil, nil,
             function() return not MatchingPowerBorder() end)
     end

@@ -151,9 +151,9 @@ function EllesmereUI.SpecOverrides_BmOverlayState()
         local owner = BmOwnerGid(cur)
         eligible = member and (owner == nil or owner == g.id)
         if not member then
-            text = L("This group's custom Buff Manager can only be activated or edited while playing one of its specs.")
+            text = EllesmereUI.IS_FOREVER and EllesmereUI.L("This group's custom Buff Manager can only be activated or edited while playing one of its classes.") or L("This group's custom Buff Manager can only be activated or edited while playing one of its specs.")
         elseif not eligible then
-            text = L("Another override group already provides the custom Buff Manager for your current spec.")
+            text = EllesmereUI.IS_FOREVER and EllesmereUI.L("Another override group already provides the custom Buff Manager for your class.") or L("Another override group already provides the custom Buff Manager for your current spec.")
         end
     else
         liveKey = "cond:" .. g.id
@@ -165,7 +165,7 @@ function EllesmereUI.SpecOverrides_BmOverlayState()
         local specOwner = BmOwnerGid(cur) ~= nil
         eligible = not specOwner
         if specOwner then
-            text = L("Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.")
+            text = EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class has its own custom Buff Manager, so conditional Buff Managers never apply to it.") or L("Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.")
         end
     end
     if forked and eligible then
@@ -182,7 +182,7 @@ function EllesmereUI.SpecOverrides_BmOverlayState()
     return {
         mode = "activate", kind = kind, gid = g.id,
         text = kind == "spec"
-            and L("This will create a fully unique Buff Manager for this override group. Changes made to your default Buff Manager will no longer affect these specs.")
+            and (EllesmereUI.IS_FOREVER and EllesmereUI.L("This will create a fully unique Buff Manager for this override group. Changes made to your default Buff Manager will no longer affect these classes.") or L("This will create a fully unique Buff Manager for this override group. Changes made to your default Buff Manager will no longer affect these specs."))
             or L("This will create a fully unique Buff Manager for this conditional group. Changes made to your default Buff Manager will no longer affect it."),
     }
 end
@@ -424,9 +424,9 @@ function EllesmereUI.SpecOverrides_DmOverlayState()
         local owner = DmOwnerGid(cur)
         eligible = member and (owner == nil or owner == g.id)
         if not member then
-            text = L("This group's custom Debuff Manager can only be activated or edited while playing one of its specs.")
+            text = EllesmereUI.IS_FOREVER and EllesmereUI.L("This group's custom Debuff Manager can only be activated or edited while playing one of its classes.") or L("This group's custom Debuff Manager can only be activated or edited while playing one of its specs.")
         elseif not eligible then
-            text = L("Another override group already provides the custom Debuff Manager for your current spec.")
+            text = EllesmereUI.IS_FOREVER and EllesmereUI.L("Another override group already provides the custom Debuff Manager for your class.") or L("Another override group already provides the custom Debuff Manager for your current spec.")
         end
     else
         liveKey = "cond:" .. g.id
@@ -435,7 +435,7 @@ function EllesmereUI.SpecOverrides_DmOverlayState()
         local specOwner = DmOwnerGid(cur) ~= nil
         eligible = not specOwner
         if specOwner then
-            text = L("Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.")
+            text = EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.") or L("Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.")
         end
     end
     if forked and eligible then
@@ -449,7 +449,7 @@ function EllesmereUI.SpecOverrides_DmOverlayState()
     return {
         mode = "activate", kind = kind, gid = g.id,
         text = kind == "spec"
-            and L("This will create a fully unique Debuff Manager for this override group. Your current Debuff Manager settings are copied as its starting point, and changes made to your default Debuff Manager will no longer affect these specs.")
+            and (EllesmereUI.IS_FOREVER and EllesmereUI.L("This will create a fully unique Debuff Manager for this override group. Your current Debuff Manager settings are copied as its starting point, and changes made to your default Debuff Manager will no longer affect these classes.") or L("This will create a fully unique Debuff Manager for this override group. Your current Debuff Manager settings are copied as its starting point, and changes made to your default Debuff Manager will no longer affect these specs."))
             or L("This will create a fully unique Debuff Manager for this conditional group. Your current Debuff Manager settings are copied as its starting point, and changes made to your default Debuff Manager will no longer affect it."),
     }
 end

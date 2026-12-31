@@ -204,8 +204,8 @@ end
 -- label, cmpPre; Compare shows "<prefix>: <item>").
 local DUAL_VALUES = { show = "Show", hide = "Hide", off = "None" }
 local DUAL_ORDER = { "show", "hide", "off" }
--- the menu's box colours: Show in the profile's own colour (A the accent,
--- B the compare colour), Hide in the hide lane's red
+-- the menu's box colors: Show in the profile's own color (A the accent,
+-- B the compare color), Hide in the hide lane's red
 local function DualTint(v, isB)
     if v == "show" then
         local c = isB and EllesmereUI.COMPARE_RGB
@@ -411,7 +411,7 @@ do
             elseif not full then
                 return
             elseif t == "togglecolor" then
-                -- the switch, and its colour while it is on in A or B
+                -- the switch, and its color while it is on in A or B
                 local getT = Fn(row.getToggle) or Fn(row.get)
                 if getT then
                     accs[#accs + 1] = { type = "toggle", text = row.label, cmpPre = title, getValue = getT,
@@ -1510,7 +1510,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end -- isHeader else
         end
         -- Compare Profiles: one row per element only the other profile has, its
-        -- name in the compare colour and "Only in", Import on hover (CompareExtraRow)
+        -- name in the compare color and "Only in", Import on hover (CompareExtraRow)
         for _, e in ipairs(cmpExtras) do
             local row = AcquireRow("cmpx", MakeTextRow, child)
             row:ClearAllPoints()

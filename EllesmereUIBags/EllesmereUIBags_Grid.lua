@@ -951,20 +951,26 @@ local function QuickHint(kind)
 end
 
 -- Their header's extras: the hint while its label is hovered, the Hide link
--- (it turns dbKey off), and left of it for Recent Items the opt-in Clear link
--- while there is something to clear
+-- (it turns dbKey off; the section's cog can take the link away), and left of
+-- it for Recent Items the opt-in Clear link while there is something to clear.
+-- With neither link the line keeps the header reset's full width.
 local function QuickHeader(hdr, kind, dbKey)
     ns.SetHeaderHint(hdr, QuickHint(kind))
-    local hide = GetHeaderHideButton(hdr)
-    hide._dbKey = dbKey
-    hide._tooltip = kind == "pinned" and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
-    hide:ClearAllPoints()
-    hide:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
-    hide:Show()
-    local anchor = hide
-    if kind == "recent" and BP().bagShowRecentClear == true and W._recentItems and next(W._recentItems) then
-        anchor = ShowRecentClearButton(hdr, hide)
+    local p = BP()
+    local anchor
+    if p[kind == "pinned" and "bagHidePinnedHideLink" or "bagHideRecentHideLink"] ~= true then
+        anchor = GetHeaderHideButton(hdr)
+        anchor._dbKey = dbKey
+        anchor._tooltip = kind == "pinned" and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
+        ns.FitHeaderLink(anchor, 30)
+        anchor:ClearAllPoints()
+        anchor:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
+        anchor:Show()
     end
+    if kind == "recent" and p.bagShowRecentClear == true and W._recentItems and next(W._recentItems) then
+        anchor = ShowRecentClearButton(hdr, anchor)
+    end
+    if not anchor then return end
     hdr._line:ClearAllPoints()
     hdr._line:SetPoint("LEFT", hdr._hint, "RIGHT", 6, 0)
     hdr._line:SetPoint("RIGHT", anchor, "LEFT", -6, 0)

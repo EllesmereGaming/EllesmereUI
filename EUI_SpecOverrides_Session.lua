@@ -330,9 +330,9 @@ local function AutoCapture(changes, owned)
             if not state then SetEditStatus(text, 1, 1, 0.6) end
         elseif skippedBlack then
             if skippedBlack == "EllesmereUICooldownManager" then
-                SetEditStatus(L("Cooldown Manager has its own per-spec system and can't be overridden here."), 1, 0.55, 0.35)
+                SetEditStatus(EllesmereUI.IS_FOREVER and EllesmereUI.L("Cooldown Manager has its own per-class system and can't be overridden here.") or L("Cooldown Manager has its own per-spec system and can't be overridden here."), 1, 0.55, 0.35)
             elseif FOLDER_BLACKLIST[skippedBlack] then
-                SetEditStatus(L("This module is excluded from Spec Overrides."), 1, 0.55, 0.35)
+                SetEditStatus(EllesmereUI.IS_FOREVER and EllesmereUI.L("This module is excluded from Class Overrides.") or L("This module is excluded from Spec Overrides."), 1, 0.55, 0.35)
             else
                 -- Setting-level exclusion (SETTING_BLACKLIST hit).
                 SetEditStatus(L("This setting can't be overridden."), 1, 0.55, 0.35)
@@ -1084,7 +1084,7 @@ ShowEditBanner = function(group)
     EnsureEditBanner()
     if editBanner._done then editBanner._done:Show() end   -- passive mode hides it
     editBannerText:SetText(string.format(L("Editing as %s"), group.name or "?"))
-    SetEditStatus(L("Any setting you change now applies only to this group's specs."), 1, 1, 0.6)
+    SetEditStatus(EllesmereUI.IS_FOREVER and EllesmereUI.L("Any setting you change now applies only to this group's classes.") or L("Any setting you change now applies only to this group's specs."), 1, 1, 0.6)
     editBanner:Show()
     -- Lock excluded modules on the sidebar for the session's duration.
     if EllesmereUI.RefreshSidebarOverrideLocks then EllesmereUI.RefreshSidebarOverrideLocks() end

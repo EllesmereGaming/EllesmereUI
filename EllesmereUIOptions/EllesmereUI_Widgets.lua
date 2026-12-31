@@ -508,7 +508,7 @@ local function DDNotePill(row, text, tip)
         local k = mf:GetEffectiveScale() / rs
         if math.abs(k - 1) > 0.01 then pill:SetScale(k) end
     end
-    -- A count (a number): the compare pill and a 2px compare-colour edge at
+    -- A count (a number): the compare pill and a 2px compare-color edge at
     -- the row's left side, on the pill's frame so it goes with the pill. Any
     -- other note ("Only in 'A'"): plain dim text. Restyled on every SetCount
     -- (a menu that keeps its rows sets another note later).
