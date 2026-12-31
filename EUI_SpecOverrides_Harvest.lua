@@ -1028,6 +1028,27 @@ function EllesmereUI.SpecOverrides_EditSessionInfo()
     return nil
 end
 
+--- READ-ONLY: true while the session being edited has another value of fkey live than
+--- the current real spec's own, v (SpecOverrides_PeekEffectiveValues). False for what
+--- the session edits for that spec or for the applied conditional, and for a removal
+--- WriteSpecValues skips.
+function EllesmereUI.SpecOverrides_SessionCovers(fkey, v)
+    if v == NIL_SENT and HasRegisteredDefault(fkey) then return false end
+    local specID = CurrentSpecID()
+    if _editGroup then
+        local e = EntryOwning(fkey)
+        if not e or ConflictSpec(e, _editGroup) then return true end
+        for _, sid in ipairs(_editGroup.specs or {}) do
+            if sid == specID then return false end
+        end
+        return true
+    end
+    local C = EllesmereUI._CondOv
+    local g = C and C._edit
+    if not g then return false end
+    return g.id ~= EllesmereUI.Conditions_AppliedGid() or SpecHolds(fkey, specID)
+end
+
 --- READ-ONLY owning group for a spec's VALUES: first group in creation order
 --- containing the spec. Unlock-layout ownership (OwnerGid) is a different,
 --- layout-carrying rule -- never use it for values.
