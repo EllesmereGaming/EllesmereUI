@@ -3556,7 +3556,7 @@ local function Announce(marker)
     SendMarker("F")
 end
 
--- After a pick in the Marker Clash Popup: the ready check's line again.
+-- After a pick in the Focus Marker window: the ready check's line again.
 function ns.KT_AnnounceNow()
     if announceMarker >= 1 then Announce(announceMarker) end
 end

@@ -907,7 +907,6 @@ Counts
 Counts the fifth bag apart from your other bags.
 Create
 Create Custom Buff Manager
-Create Focus Macro
 Create Group
 Create Group With
 Create Macro
@@ -1294,6 +1293,7 @@ Flight time: %s
 Flip a coin, then raid anyway.
 Flips true and false.
 Focus
+Focus Marker
 Follows
 Font changed. A UI reload is needed to apply the new font.
 Fonts are not part of a theme: switching themes leaves them as they are.
@@ -2418,7 +2418,6 @@ SPELL GROUP: %1$s
 STEP %1$d OF %2$d
 SUN SIGN
 Sagittarius
-Same Focus Marker
 Same place, another size
 Same place, other anchor
 Sample Item
@@ -3261,6 +3260,7 @@ Your group's interrupts on the enemy nameplates themselves: who kicked what, who
 Your mail cannot reach another region.
 Your mail cannot reach another ruleset.
 Your mail cannot reach the other faction.
+Your marker: %s
 Your oldest transmog
 Your other characters are hidden by Shown Characters or Minimum Level.
 Your own changes to this theme are dropped. Where it is in use, its own values are set again.

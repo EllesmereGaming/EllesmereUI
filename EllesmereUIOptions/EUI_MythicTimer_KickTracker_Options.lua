@@ -285,7 +285,9 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           values=MarkerValues(), order=MARKER_ORDER,
           getValue=function() return tostring(Get("focusMarker", 0)) end,
           setValue=function(v)
-              Set("focusMarker", tonumber(v) or 0)
+              local marker = tonumber(v) or 0
+              Set("focusMarker", marker)
+              if marker > 0 and Get("macroMarker", false) then EllesmereUI.SetFocusMacroMarker(marker) end
               EllesmereUI:RefreshPage()
           end },
         { type="labeledButton", text="Edit Announce Text", buttonText="Edit", width=90,
@@ -317,7 +319,11 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           disabled=AnnounceOff, disabledTooltip="Focus Announce",
           getValue=function() return Get("clashPopup", false) == true end,
           setValue=function(v) Set("clashPopup", v and true or false) end },
-        EllesmereUI.BlankRowCfg());  y = y - h
+        { type="toggle", text="Update Focus Macro",
+          tooltip="A new Focus Announce marker also changes the Set Focus macro's.",
+          disabled=AnnounceOff, disabledTooltip="Focus Announce",
+          getValue=function() return Get("macroMarker", false) == true end,
+          setValue=function(v) Set("macroMarker", v and true or false) end });  y = y - h
 
     -- The rest of the page exists only while the feature is on.
     if On() then

@@ -687,20 +687,24 @@ local function HasFreeMacroSlot()
     return false
 end
 
--- The Kick Tracker's Marker Clash Popup: the Set Focus macro moves to a marker
--- (1-8). create: makes the macro, with Auto Mark on, where there is none.
+-- The Focus Marker window (Mythic+ Tools): the Set Focus macro's marker (1-8),
+-- and a move to another. create: makes the macro, with Auto Mark on, where
+-- there is none.
+function EllesmereUI.GetFocusMacroMarker()
+    local mark = GetMacroDB("EUI_Focus").markIcon
+    return FOCUS_MARK_COORDS[mark] and mark or FOCUS_DEFAULT_MARK
+end
+
 function EllesmereUI.SetFocusMacroMarker(mark, create)
     local def
     for i = 1, #GENERAL_DEFS do
         if GENERAL_DEFS[i].name == "EUI_Focus" then def = GENERAL_DEFS[i] end
     end
-    local exists = GetMacroIndexByName(def.name) ~= 0
-    if not exists and (not create or InCombatLockdown() or not HasFreeMacroSlot()) then return end
     local db = GetMacroDB(def.name)
     db.markIcon = mark
-    if exists then
+    if GetMacroIndexByName(def.name) ~= 0 then
         UpdateMacro(def, db)
-    else
+    elseif create and not InCombatLockdown() and HasFreeMacroSlot() then
         db.autoMark = true
         CreateMacro(def.name, ResolveMacroIcon(def), BuildMacroBody(def, db), nil)
     end
