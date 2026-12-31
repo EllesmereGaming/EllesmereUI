@@ -244,7 +244,7 @@ local function CleanGroupName(text)
     if type(text) ~= "string" then return nil end
     local name = strtrim(text)
     if name == "" or name == FAV or name == UNGROUPED then return nil end
-    if #name > GROUP_NAME_MAX then name = name:sub(1, GROUP_NAME_MAX) end
+    if #name > GROUP_NAME_MAX then name = EllesmereUI.Utf8Prefix(name, GROUP_NAME_MAX) end
     return name
 end
 
@@ -352,7 +352,13 @@ local function MigrateNoteTags(g)
                 done[key] = true
                 if not g.friendGroupsByTag[key] then
                     if not FindGroup(g, name) then
-                        g.friendGroups[#g.friendGroups + 1] = { name = name, collapsed = false }
+                        -- The tag's group may be stored under its first 32 bytes
+                        local cut = name:sub(1, GROUP_NAME_MAX)
+                        if FindGroup(g, cut) then
+                            name = cut
+                        else
+                            g.friendGroups[#g.friendGroups + 1] = { name = name, collapsed = false }
+                        end
                     end
                     g.friendGroupsByTag[key] = name
                 end
@@ -658,6 +664,7 @@ local function PromptNewGroup(assignKey)
         confirmText = "Create",
         cancelText  = "Cancel",
         maxLetters  = GROUP_NAME_MAX,
+        outsidePanel = true,
         onConfirm   = function(text) CreateGroup(text, assignKey) end,
     })
 end
@@ -668,6 +675,7 @@ local function PromptDeleteGroup(name)
         message     = EllesmereUI.Lf("Delete the group %1$s? Its friends go back to Favorites or the Friends section.", name),
         confirmText = "Delete",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function() DeleteGroup(name) end,
     })
 end
@@ -953,7 +961,7 @@ local function ShowAccountMenu(btn, index)
             }
         end
     end
-    if #menu > 0 then EllesmereUI.ShowContextMenu(btn, menu) end
+    if #menu > 0 then EllesmereUI.ShowContextMenu(btn, menu, { closeWith = root }) end
 end
 
 local function InviteClick(btn)
@@ -1500,6 +1508,7 @@ local function PromptEditGroup(name)
             onClick = function(swatch, repaint) PickSectionColor(name, swatch, repaint) end,
             tooltip = "Color",
         },
+        outsidePanel = true,
         onConfirm   = function(text) RenameGroup(name, text) end,
     })
 end
@@ -1832,6 +1841,7 @@ local function PromptNote(id)
         cancelText  = "Cancel",
         maxLetters  = NOTE_MAX,
         allowEmpty  = true,     -- an empty note deletes it
+        outsidePanel = true,
         onConfirm   = function(text) BNSetFriendNote(id, text or "") end,
     })
 end
@@ -1842,6 +1852,7 @@ local function PromptRemove(id)
         message     = "Remove this friend from your friends list?",
         confirmText = "Remove",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function() BNRemoveFriend(id) end,
     })
 end

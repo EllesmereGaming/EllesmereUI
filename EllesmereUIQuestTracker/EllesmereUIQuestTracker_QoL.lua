@@ -28,9 +28,7 @@ local function InstallSplashFrameFix()
     sf:SetScript("OnHide", function(frame)
         local fromGameMenu = frame.screenInfo and frame.screenInfo.gameMenuRequest
         frame.screenInfo = nil
-        if C_TalkingHead_SetConversationsDeferred then
-            C_TalkingHead_SetConversationsDeferred(false)
-        end
+        C_TalkingHead.SetConversationsDeferred(false)
         if _G.AlertFrame and _G.AlertFrame.SetAlertsEnabled then
             _G.AlertFrame:SetAlertsEnabled(true, "splashFrame")
         end
@@ -238,6 +236,8 @@ local function InstallAutoQuests()
             if not ShiftAllows("autoAccept") then return end
             local questID = GetQuestID()
             if IsIgnoredQuest(questID, C_QuestLog.IsQuestTrivial(questID)) then return end
+            -- Flags the player for PvP: Blizzard's question sits on its own Accept button.
+            if QuestFlagsPVP() then return end
             AcceptQuest()
         elseif event == "QUEST_PROGRESS" then
             -- A turn-in that asks for items shows this page (Continue) before
@@ -252,6 +252,8 @@ local function InstallAutoQuests()
         elseif event == "QUEST_COMPLETE" then
             if not Cfg("autoTurnIn") then return end
             if not ShiftAllows("autoTurnIn") then return end
+            -- Costs gold: Blizzard's question sits on its own Complete Quest button.
+            if (GetQuestMoneyToGet() or 0) > 0 then return end
             local numChoices = GetNumQuestChoices()
             if numChoices <= 1 then
                 GetQuestReward(numChoices)
@@ -300,28 +302,42 @@ end
 -- saved bindings. Override bindings avoid both: they execute a click on our
 -- button directly, and they never touch anything persistent.
 -------------------------------------------------------------------------------
+-- The item the key uses, the first in the log of the best rank: of a quest the
+-- tracker in use lists, then of any other, then of a finished quest whose item
+-- the game no longer offers (Blizzard's own test: QuestUtil.QuestShowsItemByIndex).
 local function ScanForQuestItem()
     if not C_QuestLog then return nil end
     local num = C_QuestLog.GetNumQuestLogEntries() or 0
-    local fallback = nil
+    local best, bestRank, list
     for i = 1, num do
         local info = C_QuestLog.GetInfo(i)
         if info and not info.isHeader and info.questID then
             local logIdx = C_QuestLog.GetLogIndexForQuestID
                 and C_QuestLog.GetLogIndexForQuestID(info.questID) or i
-            local link = GetQuestLogSpecialItemInfo(logIdx)
+            local link, _, _, showDone = GetQuestLogSpecialItemInfo(logIdx)
             if link then
                 local name = link:match("%[(.-)%]")
                 if name then
-                    local wt = C_QuestLog.GetQuestWatchType
-                        and C_QuestLog.GetQuestWatchType(info.questID)
-                    if wt ~= nil then return name end
-                    fallback = fallback or name
+                    -- Our tracker untracks and filters in its own list; the game's
+                    -- watch list tells for Blizzard's, and for a task on both.
+                    local listed
+                    if ns.UseCustomTracker() and not info.isTask then
+                        list = list or EQT.CustomQuests()
+                        -- With every quest listed, the tracked ones still come first.
+                        listed = tContains(list, info.questID) and (not Cfg("customShowAllQuests")
+                            or C_QuestLog.GetQuestWatchType(info.questID) ~= nil)
+                    else
+                        listed = C_QuestLog.GetQuestWatchType(info.questID) ~= nil
+                    end
+                    local rank = listed and 0 or 1
+                    if C_QuestLog.IsComplete(info.questID) and not showDone then rank = rank + 2 end
+                    if rank == 0 then return name end
+                    if not best or rank < bestRank then best, bestRank = name, rank end
                 end
             end
         end
     end
-    return fallback
+    return best
 end
 
 -- One-time repair for profiles that ran the SetBinding version below. That
@@ -471,6 +487,18 @@ local function InstallQuestItemHotkey()
         scanPending = false
         UpdateQuestItemAttribute()
     end
+    -- In a fight nothing is asked: its end scans anyway.
+    local function QueueQuestItemScan()
+        if InCombatLockdown() or not Cfg("questItemHotkey") then return end
+        dirty = true
+        if not scanPending then
+            scanPending = true
+            C_Timer.After(0.3, FlushQuestItemScan)
+        end
+    end
+    -- Our tracker's list changes with no quest event too (Stop Tracking, a pin,
+    -- a filter, the zone).
+    EQT.QuestListChanged = QueueQuestItemScan
 
     local qItemFrame = CreateFrame("Frame")
     qItemFrame:RegisterEvent("QUEST_LOG_UPDATE")
@@ -515,12 +543,7 @@ local function InstallQuestItemHotkey()
             ApplyBinding()
             return
         end
-        if not Cfg("questItemHotkey") then return end
-        dirty = true
-        if not scanPending then
-            scanPending = true
-            C_Timer.After(0.3, FlushQuestItemScan)
-        end
+        QueueQuestItemScan()
     end)
 
     C_Timer.After(1.5, function()

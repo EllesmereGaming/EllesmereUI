@@ -893,7 +893,14 @@ local function PaintSolidTint(sd, cont)
         sd.gradientRevision = gradient.revision
     else
         sd.gradientRevision = nil
-        sd.fill:SetVertexColor(cont._top:GetVertexColor())
+        local r, g, b, a = cont._top:GetVertexColor()
+        -- 12.2 CHANGE [a color read back from a region carries no capability]:
+        -- a secret one is the color PP.SetBorderColor kept, or the ring keeps its own.
+        if EllesmereUI.IS_122 == true and issecretvalue(r) then
+            r, g, b, a = cont._tr, cont._tg, cont._tb, cont._ta
+            if type(r) == "nil" then return end
+        end
+        sd.fill:SetVertexColor(r, g, b, a)
     end
 end
 
@@ -1387,8 +1394,14 @@ GlowOn = function(st, border, bd, radius)
         -- writer of the pieces drops it). A secret color is written, never
         -- compared or kept.
         local r, g, b, a = bd:GetBackdropBorderColor()
+        -- 12.2 CHANGE [a color read back from a region carries no capability]:
+        -- a secret one is the color EllesmereUI.SetBorderStyleColor kept.
+        if EllesmereUI.IS_122 == true and issecretvalue(r) then r, g, b, a = bd._tr, bd._tg, bd._tb, bd._ta end
         local secret = issecretvalue(r) or issecretvalue(g) or issecretvalue(b) or issecretvalue(a)
-        if secret or gl.cr ~= r or gl.cg ~= g or gl.cb ~= b or gl.ca ~= a then
+        -- No color at all (12.2, before the first kept one): the pieces keep theirs.
+        if type(r) == "nil" then
+            gl.cr = nil
+        elseif secret or gl.cr ~= r or gl.cg ~= g or gl.cb ~= b or gl.ca ~= a then
             for i = 1, 4 do
                 gl.corner[i]:SetVertexColor(r, g, b, a)
                 gl.edge[i]:SetVertexColor(r, g, b, a)
@@ -1456,9 +1469,13 @@ GlowOnSlices = function(st, border, sb, radius, w, h)
         GlowPieces(gl, f, S, E, half, corners)
     end
     local r, g, b, a = set.top:GetVertexColor()
-    for i = 1, 4 do
-        gl.corner[i]:SetVertexColor(r, g, b, a)
-        gl.edge[i]:SetVertexColor(r, g, b, a)
+    -- 12.2 CHANGE [a color read back from a region carries no capability]:
+    -- the pieces keep their last one then.
+    if not (EllesmereUI.IS_122 == true and issecretvalue(r)) then
+        for i = 1, 4 do
+            gl.corner[i]:SetVertexColor(r, g, b, a)
+            gl.edge[i]:SetVertexColor(r, g, b, a)
+        end
     end
     gl.cr = nil
     f:Show()
@@ -1866,6 +1883,15 @@ local function FitNewLayers()
     for i = 1, #newLayers do
         local L = newLayers[i]
         newLayers[i] = nil
+        if layers[L._frame] == L and L._frame:IsVisible() then FitLayer(L) end
+    end
+end
+
+-- Seats them at once, for a page built and shown in one frame (Compare
+-- Profiles' Hold to Peek). They stay queued: a seat that is right moves nothing.
+function EllesmereUI.SeatNewLayers()
+    for i = 1, #newLayers do
+        local L = newLayers[i]
         if layers[L._frame] == L and L._frame:IsVisible() then FitLayer(L) end
     end
 end

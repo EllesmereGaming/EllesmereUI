@@ -26,7 +26,11 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
     local hdr
     hdr, h = W:SectionHeader(parent, "POWER BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Power", disabled = powerOff, disabledTooltip = powerDisTip })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_Power",
+        disabled = function() return powerOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return powerOff() and powerDisTip or "Anchor to Cursor" end,
+        requireState = function() return powerOff() and "enabled" or "disabled" end })
 
     local _advTop = y  -- content top; also used by the Simple override overlay
     -- Row 1: Show Power Bar | Orientation
@@ -56,7 +60,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
               c.orientation = v; Refresh()
           end }
     );  y = y - h
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(powerEnableRow._leftRegion, cfg, RebuildPower)
     end
 
@@ -230,8 +234,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(c, 3)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -242,8 +245,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(c, 4)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -377,6 +379,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     local bh = p.primary.borderBehind or false
                     return (p.secondary.borderTexture or "solid") == bt and (p.health.borderTexture or "solid") == bt
                         and (p.secondary.borderBehind or false) == bh and (p.health.borderBehind or false) == bh
+                        and ns.ERB_SameBorderOffsets(p.primary, p.secondary) and ns.ERB_SameBorderOffsets(p.primary, p.health)
                 end,
                 flashTargets = function() return { pwrBsRow._leftRegion } end,
             })
@@ -393,10 +396,12 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                     p.secondary.borderR, p.secondary.borderG, p.secondary.borderB, p.secondary.borderA = r, g, b, a
                     p.secondary.borderSize = sz; p.secondary.borderTexture = bt; p.secondary.cornerRadius = cr; p.secondary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.secondary, p.primary)
+                    ns.ERB_CopyBorderPlacement(p.secondary, p.primary)
                     ns.ERB_CopyBorderColor(p.secondary, p.primary)
                     p.health.borderR, p.health.borderG, p.health.borderB, p.health.borderA = r, g, b, a
                     p.health.borderSize = sz; p.health.borderTexture = bt; p.health.cornerRadius = cr; p.health.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.health, p.primary)
+                    ns.ERB_CopyBorderPlacement(p.health, p.primary)
                     ns.ERB_CopyBorderColor(p.health, p.primary)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
@@ -818,9 +823,10 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   end },
             },
         })
-        if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
     end
     local powerSettingsBtn
+    ns.ERB_ThresholdCompare(powerColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     powerSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = powerColorRow._rightRegion,
@@ -861,9 +867,9 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
         popupTitle = EllesmereUI.L("Power Bar Hash Lines"),
     })
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
-    if EllesmereUI.SpecOverrides_AttachEditLock and not EllesmereUI._prebuilding then
+    if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(powerColorRow._rightRegion,
-            "Thresholds have their own per-spec system and can't be edited while editing a spec group")
+            EllesmereUI.IS_FOREVER and "Thresholds have their own per-class system and can't be edited while editing a class group" or "Thresholds have their own per-spec system and can't be edited while editing a spec group")
     end
     end   -- close Power Bar hidden-while-disabled gate
 

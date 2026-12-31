@@ -234,7 +234,7 @@ end
 
 local function SpellOf(btn)
     local action = ButtonAction(btn)
-    if not (action and HasAction(action)) then return nil end
+    if not (action and C_ActionBar.HasAction(action)) then return nil end
     local kind, id = GetActionInfo(action)
     if kind == "spell" and type(id) == "number" and not issecretvalue(id) then return id end
     return nil

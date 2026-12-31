@@ -74,6 +74,9 @@ end
 -- bars in EVERY spec: profile bucket OUTSIDE specProfiles (same home as the broadcast set).
 -- Keys buffs/cooldowns; absent buffs reads ENABLED, absent cooldowns reads DISABLED (defaults).
 function ns.GetTBBSmoothSettings()
+    -- Compare Profiles: the other profile's, as in GetActiveSpecProfiles
+    local cmp = EllesmereUI._cdmCompareTbbSmooth
+    if cmp then return cmp end
     local name = ns.GetActiveProfileName()
     ns.GetSpecProfilesForProfile(name)
     local sa = SpellStore.Get()
@@ -114,6 +117,10 @@ end
 -- InvalidateSpecKey) plus BuildAllCDMBars' head as belt -- every profile apply, import, layout
 -- switch and options rebuild passes through one of those.
 function ns.GetActiveSpecProfiles()
+    -- Compare Profiles reads the other profile: its throwaway copy, set only
+    -- inside one synchronous read (the reference memos rebuild on the root change).
+    local cmp = EllesmereUI._cdmCompareSpecProfiles
+    if cmp then return cmp end
     local sp = ns._cachedSpecProfiles
     if sp then return sp end
     sp = ns.GetSpecProfilesForProfile(ns.GetActiveProfileName())
@@ -491,10 +498,13 @@ end
 -- True when a spec's bar list holds the custom spell. hosted = the Custom Buff ID a
 -- cooldown bar hosts: listed by its hosted marker (by its plain ID with the hosted flag
 -- in data from before the marker), never by the plain ID a custom cooldown spell uses.
-local function BarHoldsCustom(bs, spellID, hosted)
+-- A plain ID is the custom spell only under its customSpellIDs tag: without it, it is
+-- Blizzard's own spell of that ID (untagged: count that one too).
+local function BarHoldsCustom(bs, spellID, hosted, untagged)
     local list = type(bs) == "table" and bs.assignedSpells
     if type(list) ~= "table" then return false end
     if not hosted then
+        if not (untagged or (bs.customSpellIDs and bs.customSpellIDs[spellID])) then return false end
         for i = 1, #list do
             if list[i] == spellID then return true end
         end
@@ -511,9 +521,10 @@ end
 
 -- One-time copy of a user CUSTOM spell/buff (customSpellIDs-tagged) plus its per-spell settings
 -- onto the SAME bar in other specs of the active profile (bar defs are profile-level, so the bar
--- exists in every spec). A target spec that already has the spell on ANY bar is skipped whole
--- (never duplicates within a spec). Custom Active State is NOT copied: it lives in the
--- profile-level customActiveStates store, already shared across specs. Returns the count copied to.
+-- exists in every spec). A target spec that already has the spell on ANY bar of the same family
+-- (buffs or cooldowns), custom or Blizzard's, is skipped whole. Custom Active State is NOT
+-- copied: it lives in the profile-level customActiveStates store, already shared across specs.
+-- Returns the count copied to.
 -- hosted: the entry is a Custom Buff ID a cooldown bar hosts (the menu's hosted-buff slot). It
 -- is copied as one: its hosted marker, the hosted flag and its settings from the buff store.
 function ns.CopyCustomSpellToSpecs(barKey, spellID, specKeys, hosted)
@@ -540,8 +551,9 @@ function ns.CopyCustomSpellToSpecs(barKey, spellID, specKeys, hosted)
             if not prof.barSpells then prof.barSpells = {} end
             -- Present anywhere in this spec? Skip the whole spec.
             local exists = false
-            for _, bs in pairs(prof.barSpells) do
-                if BarHoldsCustom(bs, spellID, hosted) then exists = true; break end
+            for bk, bs in pairs(prof.barSpells) do
+                if (hosted or ns.SettingsFamilyKey(bk) == famKey)
+                   and BarHoldsCustom(bs, spellID, hosted, true) then exists = true; break end
             end
             if not exists then
                 local bs = prof.barSpells[barKey]
@@ -576,14 +588,17 @@ function ns.CopyCustomSpellToSpecs(barKey, spellID, specKeys, hosted)
     return copied
 end
 
--- Set of OTHER specs (this class, active profile) with the spell on ANY bar. Drives the
--- per-spell menu's Copy/Remove label + the Remove picker's pre-check. Excludes the active spec.
+-- Set of OTHER specs (this class, active profile) with the custom spell on ANY bar of
+-- barKey's family (nil = either family). Drives the per-spell menu's Copy/Remove label + the
+-- Remove picker's pre-check. Excludes the active spec.
 -- hosted: ask for the Custom Buff ID a cooldown bar hosts (BarHoldsCustom).
-function ns.SpecsWithCustomSpell(spellID, hosted)
+function ns.SpecsWithCustomSpell(spellID, hosted, barKey)
     local out = {}
     if type(spellID) ~= "number" or spellID == 0 then return out end
     local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
     if not sp then return out end
+    hosted = (hosted and spellID > 0) or false
+    local famKey = barKey and not hosted and ns.SettingsFamilyKey(barKey)
     local curKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
     for key, prof in pairs(sp) do
         -- WoW Forever: the player's class is one spec there, so its other
@@ -593,8 +608,9 @@ function ns.SpecsWithCustomSpell(spellID, hosted)
            and not (EllesmereUI.IS_FOREVER and ns._playerClass
                     and EllesmereUI.SpecClassOf(tonumber(key)) == ns._playerClass) then
             local found = false
-            for _, bs in pairs(prof.barSpells) do
-                if BarHoldsCustom(bs, spellID, hosted and spellID > 0) then found = true; break end
+            for bk, bs in pairs(prof.barSpells) do
+                if (not famKey or ns.SettingsFamilyKey(bk) == famKey)
+                   and BarHoldsCustom(bs, spellID, hosted) then found = true; break end
             end
             if found then out[key] = true end
         end
@@ -602,18 +618,21 @@ function ns.SpecsWithCustomSpell(spellID, hosted)
     return out
 end
 
--- Inverse of CopyCustomSpellToSpecs: remove the spell + its per-spell settings from the picked
--- specs (scans every bar). Never touches the active spec or the profile-level customActiveState
--- (that stays while the spell exists on ANY spec, incl. the current one). Returns the count removed.
+-- Inverse of CopyCustomSpellToSpecs: remove the custom spell + its per-spell settings from the
+-- picked specs (scans every bar of barKey's family, nil = either). Blizzard's own spell of the
+-- same ID (no customSpellIDs tag) and the other family's settings stay. Never touches the active
+-- spec or the profile-level customActiveState (that stays while the spell exists on ANY spec,
+-- incl. the current one). Returns the count removed.
 -- hosted: remove the Custom Buff ID a cooldown bar hosts (its marker, its hosted flag, its
 -- buff-store settings), and leave a custom cooldown spell of the same ID alone.
-function ns.RemoveCustomSpellFromSpecs(spellID, specKeys, hosted)
+function ns.RemoveCustomSpellFromSpecs(spellID, specKeys, hosted, barKey)
     if type(spellID) ~= "number" or spellID == 0 then return 0 end
     if type(specKeys) ~= "table" then return 0 end
     local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
     if not sp then return 0 end
     hosted = (hosted and spellID > 0) or false
     local marker = hosted and ns.HostedBuffMarker(spellID)
+    local famKey = barKey and not hosted and ns.SettingsFamilyKey(barKey)
     local curKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
     local removed = 0
     for key, on in pairs(specKeys) do
@@ -621,10 +640,13 @@ function ns.RemoveCustomSpellFromSpecs(spellID, specKeys, hosted)
             local prof = sp[key]
             if type(prof) == "table" and type(prof.barSpells) == "table" then
                 local didRemove = false
-                for _, bs in pairs(prof.barSpells) do
-                    if type(bs) == "table" and type(bs.assignedSpells) == "table" then
-                        local hitHere = false
+                for bk, bs in pairs(prof.barSpells) do
+                    local bkFam = hosted and "spellSettingsBuff" or ns.SettingsFamilyKey(bk)
+                    if (not famKey or bkFam == famKey) and BarHoldsCustom(bs, spellID, hosted) then
+                        -- The plain ID is the buff only in data from before the
+                        -- marker; beside one it is a cooldown's own slot.
                         local flag = hosted and bs.hostedBuffSpellIDs and bs.hostedBuffSpellIDs[spellID]
+                            and not ns.ListHasHostedMarker(bs.assignedSpells, spellID)
                         for i = #bs.assignedSpells, 1, -1 do
                             local id = bs.assignedSpells[i]
                             local hit
@@ -633,32 +655,30 @@ function ns.RemoveCustomSpellFromSpecs(spellID, specKeys, hosted)
                             else
                                 hit = id == spellID
                             end
-                            if hit then
-                                table.remove(bs.assignedSpells, i)
-                                hitHere = true; didRemove = true
-                            end
+                            if hit then table.remove(bs.assignedSpells, i) end
                         end
+                        didRemove = true
                         -- Clean the per-id metadata on the bar it lived on.
-                        if hitHere then
-                            if hosted and bs.hostedBuffSpellIDs then bs.hostedBuffSpellIDs[spellID] = nil end
-                            if bs.customSpellIDs then bs.customSpellIDs[spellID] = nil end
-                            if bs.spellDurations then bs.spellDurations[spellID] = nil end
-                            if bs.customSpellDurations then bs.customSpellDurations[spellID] = nil end
-                            if bs.customSpellGroups then
-                                for variantID, primaryID in pairs(bs.customSpellGroups) do
-                                    if primaryID == spellID or variantID == spellID then
-                                        bs.customSpellGroups[variantID] = nil
-                                    end
+                        if hosted and bs.hostedBuffSpellIDs then bs.hostedBuffSpellIDs[spellID] = nil end
+                        -- The buff and a custom cooldown of one ID share this tag.
+                        if bs.customSpellIDs
+                           and not BarHoldsCustom(bs, spellID, not hosted and spellID > 0, true) then
+                            bs.customSpellIDs[spellID] = nil
+                        end
+                        if bs.spellDurations then bs.spellDurations[spellID] = nil end
+                        if bs.customSpellDurations then bs.customSpellDurations[spellID] = nil end
+                        if bs.customSpellGroups then
+                            for variantID, primaryID in pairs(bs.customSpellGroups) do
+                                if primaryID == spellID or variantID == spellID then
+                                    bs.customSpellGroups[variantID] = nil
                                 end
                             end
                         end
+                        -- Its settings are in the store of the family it was in.
+                        if prof[bkFam] then prof[bkFam][spellID] = nil end
                     end
                 end
                 if didRemove then
-                    -- Drop the per-spell settings entry (keyed by spellID, so clearing both family stores is safe -- only one holds it).
-                    -- A hosted Custom Buff ID keeps its settings in the buff store alone.
-                    if not hosted and prof.spellSettingsCD then prof.spellSettingsCD[spellID] = nil end
-                    if prof.spellSettingsBuff then prof.spellSettingsBuff[spellID] = nil end
                     -- Entry deletion (belt: non-active specs by contract).
                     ns._cdmResGen = ns._cdmResGen + 1
                     removed = removed + 1
@@ -965,6 +985,35 @@ function ns.PresetHasCdState(frame)
     return hide ~= nil or glow ~= nil or ns.CdmStanceBarOf(cas) ~= nil
 end
 
+-- The gate scans below read the active profile only (its spell store and its db.profile), so
+-- their scanned-once latches hold for one profile. When either table is another one, clear
+-- the latches so each scan runs once more. The gates themselves are never cleared.
+function ns.RearmGateScans()
+    local store, profile = SpellStore.GetSpecProfiles(), ECME.db.profile
+    if ns._gateScanStore == store and ns._gateScanProfile == profile then return end
+    ns._gateScanStore, ns._gateScanProfile = store, profile
+    ns._maxStacksFlagScanned = nil
+    ns._buffSoundFlagScanned = nil
+    ns._cdReadySoundFlagScanned = nil
+    ns._buffReplaceFlagScanned = nil
+    ns._chargeCdTextFlagScanned = nil
+    ns._spellDurationTextFlagScanned = nil
+    ns._hideChargeTextFlagScanned = nil
+    ns._suppressGcdFlagScanned = nil
+    ns._chargeStyleFlagScanned = nil
+    ns._customItemFlagScanned = nil
+    ns._customRangeColorScanned = nil
+    ns._reverseSwipeFlagScanned = nil
+    ns._thresholdTextFlagScanned = nil
+    ns._customIconFlagScanned = nil
+    ns._activeGlowFlagScanned = nil
+    ns._talentCondFlagScanned = nil
+    ns._showSpecFlagScanned = nil
+    ns._stanceBarFlagScanned = nil
+    ns._swingSweepFlagScanned = nil
+    ns._frigidPowerFlagScanned = nil
+end
+
 -- Max Stacks Glow gate: set ns._cdmAnyMaxStacksGlow once if any saved spell (any spec) has
 -- the glow enabled, so RefreshCDMIconAppearance skips its per-icon watch check entirely for
 -- non-users -- 0 cost when off. Monotonic + scanned-once: runtime enables come from the option's setValue, so this only discovers already-saved settings at/after login.
@@ -992,6 +1041,19 @@ function ns.RescanMaxStacksGlowFlag()
     end
 end
 
+-- Turns the Audio on Buff Gain/Loss gate on and hooks the items already out of Blizzard's
+-- buff viewer pools, which have no sound hook if they were acquired while the gate was off:
+-- a buff that is down reaches no icon pass before its first gain. Safe to repeat.
+function ns.EnableBuffSounds()
+    ns._cdmAnyBuffSound = true
+    for _, name in ipairs({ "BuffIconCooldownViewer", "BuffBarCooldownViewer" }) do
+        local pool = _G[name] and _G[name].itemFramePool
+        if pool then
+            for frame in pool:EnumerateActive() do ns.EnsureBuffSoundHook(frame) end
+        end
+    end
+end
+
 -- Audio on Buff Gain/Loss gate: set ns._cdmAnyBuffSound once if any saved buff icon or
 -- tracking bar (any spec) has a gain OR loss sound chosen, so DecorateFrame/RefreshCDMIconAppearance
 -- skip attaching the apply-edge sound hook for non-users. The icon half keeps the scanned-once +
@@ -1012,6 +1074,7 @@ function ns.RescanBuffSoundFlag()
                 end
             end)
         end
+        if ns._cdmAnyBuffSound then ns.EnableBuffSounds() end
     end
     -- Tracking Bars keep the same two keys on their bar configs, which the
     -- settings-block walk above never visits. EnsureTBBSoundHooks flips both
@@ -1038,6 +1101,7 @@ function ns.FindBuffSoundKey(sid, field)
     local st = prof.spellSettingsBuff
     local own = st and st[sid]
     if own then
+        if ns._cdmAnyShowSpec and ns.SpecShowHidden(own) then return nil end
         local v = rawget(own, field)
         if v ~= nil then
             if v and v ~= "none" then return v end

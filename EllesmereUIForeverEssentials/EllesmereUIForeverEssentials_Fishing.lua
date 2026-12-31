@@ -22,7 +22,8 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --  Every action but the gear swaps is a real key press or click on a secure
 --  button, bound out of combat only. A session starts with a cast and ends on moving, combat
 --  or a load; the CVars it changes go through EllesmereUI.HoldCVar, their
---  values from before saved and put back at the next login after a reload.
+--  values from before saved and put back at the next login after a reload. One
+--  the player changes during the session stays as they set it.
 -------------------------------------------------------------------------------
 local _, module = ...
 local BUTTON_NAME = "EllesmereUIFishingCastButton"
@@ -117,6 +118,9 @@ local function ReportRestore(report)
     if #report.missing > 0 then
         FishError(EllesmereUI.Lf("Not in your bags, not put back: %s", table.concat(report.missing, " ")))
     end
+    if #report.refused > 0 then
+        FishError(EllesmereUI.Lf("Could not be put back on, still in your bags: %s", table.concat(report.refused, " ")))
+    end
     if #report.noSpace > 0 then
         FishError(EllesmereUI.Lf("No bag space to take off: %s", table.concat(report.noSpace, " ")))
     end
@@ -145,7 +149,7 @@ local function ResolveFishing()
     fishingID, fishingName = nil, nil
     for i = 1, #FISHING_SPELLS do
         local id = FISHING_SPELLS[i]
-        if IsPlayerSpell(id) then
+        if C_SpellBook.IsSpellKnown(id) then
             fishingID, fishingName = id, C_Spell.GetSpellName(id)
             return
         end
@@ -178,7 +182,7 @@ local function PoleInBags()
     return best
 end
 
--- modeItems: the set the mode put on, so a set changed or deleted mid-mode still counts.
+-- modeItems: what the mode put on (the set or the pole), so a set changed or deleted mid-mode still counts.
 local function IsFishingItem(slot, id)
     if IsPole(id) then return true end
     local state = GearState()
@@ -193,7 +197,7 @@ local trackQueued = false
 local function TrackGear()
     trackQueued = false
     if not F.Get("key") or LegacyKey() then return end
-    if not gear.Track(GearState(true), IsFishingItem) then
+    if not gear.Track(GearState(true), IsFishingItem, modeActive or PoleInHand()) then
         trackQueued = true
         C_Timer.After(TRACK_DELAY, TrackGear)
     end
@@ -249,8 +253,16 @@ local function Release(set)
     local held = F.Read().held
     local was = held and held[set]
     if not was then return end
+    -- Under the Gamepad interface style the reel CVars read the game's own temporary values.
+    local readable = set ~= "reel" or not EllesmereUI.PadGamepadUI()
     for name, value in pairs(was) do
-        module.OwnCVarWrite(EllesmereUI.ReleaseCVar, name, value, "EllesmereUIForeverEssentials")
+        local ours = EllesmereUI.CVarLastSet(name, "EllesmereUIForeverEssentials")
+        if readable and ours and C_CVar.GetCVar(name) ~= ours then
+            -- Changed by the player since: it stays theirs.
+            EllesmereUI.DropHold(name, "EllesmereUIForeverEssentials")
+        else
+            module.OwnCVarWrite(EllesmereUI.ReleaseCVar, name, value, "EllesmereUIForeverEssentials")
+        end
     end
     held[set] = nil
     -- Sparkles leaves the soft interact CVars a session holds alone: its holds
@@ -332,7 +344,7 @@ local function UpdateCastButton(viaClick)
             return
         end
     end
-    if PoleInHand() and not GetWeaponEnchantInfo() and F.Get("noLure") ~= (viaClick and "click" or "key") then
+    if PoleInHand() and not C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_MAINHAND) and F.Get("noLure") ~= (viaClick and "click" or "key") then
         local lure = BestLure()
         if lure then
             castButton:SetAttribute("type", "macro")
@@ -415,7 +427,11 @@ end
 --  Session
 -------------------------------------------------------------------------------
 local function StartSession()
-    if ReelOn() then Hold("reel", REEL_CVARS) end
+    -- Before the running-session return: the mode can go on mid-session.
+    if ReelOn() then
+        Hold("reel", REEL_CVARS)
+        ev:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
+    end
     if F.Get("sound") and not Held("sound") then
         -- Asked only as the hold is taken: once held, the game's sound reads on.
         local off = C_CVar.GetCVar("Sound_EnableAllSound") == "0"
@@ -425,7 +441,6 @@ local function StartSession()
     if inSession then return end
     inSession = true
     ev:RegisterEvent("PLAYER_STARTED_MOVING")
-    if ReelOn() then ev:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED") end
 end
 
 EndSession = function()
@@ -447,17 +462,26 @@ local function Resume()
         EllesmereUI.CombatQueue.Defer("FishingResume", Resume)
         return
     end
-    state.paused, paused = nil, false
-    if modeActive then gear.SwapWeapons(weapons, ReportRestore) end
+    paused = false
+    if modeActive then
+        gear.SwapWeapons(weapons, state.modeItems, function(report)
+            -- Kept until the swap has run: a dead player's waits, and a reload drops what waits.
+            if not paused then state.paused = nil end
+            ReportRestore(report)
+        end)
+    else
+        state.paused = nil
+    end
     BindCast()
 end
 
 -- Swap Weapons in Combat: real weapons on while still unlocked, the fishing ones back after.
 local function PauseForCombat(state)
     if not (F.Get("combatWeapons") and modeActive and state and state.normal) then return end
-    if not state.paused then
-        state.paused = gear.Weapons()
-        gear.SwapWeapons(state.normal, ReportRestore)
+    if not paused then
+        -- Still there while the last fight's swap back runs: that is what goes back on.
+        state.paused = state.paused or gear.Weapons(state.modeItems)
+        gear.SwapWeapons(state.normal, state.modeItems, ReportRestore)
     end
     paused = true
     BindCast()
@@ -502,6 +526,11 @@ local function BuildButton()
             state.paused, paused = nil, false
             if not gear.Restore(state, IsFishingItem, ReportRestore) then
                 FishError(EllesmereUI.L("No gear saved to put back."))
+            elseif type((UnitChannelInfo("player"))) ~= "nil" then
+                -- The gear waits for the line: this press takes it in. A cast with
+                -- a cast time (a mount, a Hearthstone) goes on, the gear after it.
+                self:SetAttribute("type", "macro")
+                self:SetAttribute("macrotext", "/stopcasting")
             end
             toggling = false
         else
@@ -517,11 +546,12 @@ local function BuildButton()
                 return
             end
             local pole = not setID and not PoleInHand() and PoleInBags()
-            if not gear.Track(state, IsFishingItem) then
+            -- What is worn now and the set doesn't replace stays on when the mode ends.
+            if not gear.Track(state, IsFishingItem, PoleInHand()) then
                 FishError(EllesmereUI.L("Your gear is still moving: press again in a moment."))
                 return
             end
-            state.modeItems = setName and gear.SetItems(setID) or nil
+            state.modeItems = setName and gear.SetItems(setID) or pole and { [INVSLOT_MAINHAND] = pole } or nil
             if (setName and not equipped) or pole then
                 if setName then
                     self:SetAttribute("type", "equipmentset")
@@ -599,6 +629,8 @@ end
 ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         TrackSoon()
+    elseif event == "EQUIPMENT_SETS_CHANGED" then
+        gear.FollowSet(GearState())
     elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
         UpdateReel(arg2)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
@@ -626,7 +658,8 @@ ev:SetScript("OnEvent", function(_, event, _, arg2, arg3)
             if not InCombatLockdown() then
                 castButton:SetAttribute("useOnKeyDown", IsWheelKey(CastKey()))
                 PauseForCombat(GearState())
-                local macro = not paused and (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
+                -- Set while paused too: the automatic swap waits for the line, the key does not.
+                local macro = (modeActive or gear.Restoring()) and gear.CombatMacro(GearState())
                 restoreButton:SetAttribute("type", macro and "macro" or nil)
                 restoreButton:SetAttribute("macrotext", macro or nil)
             end
@@ -702,6 +735,10 @@ local function Apply()
         if held then
             for set in pairs(held) do Release(set) end
         end
+    elseif F.Get("doubleClick") and F.Get("lureChoice") == nil then
+        -- Turned on after MigrateLure ran, so no old setup: saved as the lure
+        -- in use, or the next login would carry it over as one.
+        F.Cfg().lureChoice = "best"
     end
     if modeActive and not (F.Get("key") and not LegacyKey()) then
         -- The toggle key was unbound mid-mode: nothing could end it any more.
@@ -724,6 +761,11 @@ local function Apply()
         SetOverrideBindingClick(restoreButton, true, toggleKey, "EllesmereUIFishingRestoreButton")
         ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         TrackSoon()
+        local state = GearState()
+        if state and state.fishingSet then
+            ev:RegisterEvent("EQUIPMENT_SETS_CHANGED")
+            gear.FollowSet(state)
+        end
     end
     ResolveFishing()
     if IndicatorOn() then BuildIndicator() end  -- placed in Unlock Mode before the first cast

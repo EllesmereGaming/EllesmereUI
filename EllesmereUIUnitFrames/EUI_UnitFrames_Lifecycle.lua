@@ -9,7 +9,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local _, ns = ...
 
-local GetSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+local GetSpecialization = C_SpecializationInfo.GetSpecialization
 local issecretvalue = issecretvalue
 
 local I = ns._internals
@@ -22,6 +22,16 @@ local db -- assigned by EllesmereUF:OnInitialize below, no setter
 
 local EllesmereUF = EllesmereUI.Lite.NewAddon("EllesmereUIUnitFrames")
 
+-- Starts Target of Target on the Target frame's look (a profile that has a
+-- look source, or none of the frame's settings, keeps what it has).
+local function SeedTotLook()
+    local tot = db.profile.targettarget
+    if tot and tot.lookSource == nil then tot.lookSource = "target" end
+end
+-- A standalone has no setup wizard: a new account's first session, once the
+-- store above is open and before anything is built.
+if EllesmereUI._IS_STANDALONE then EllesmereUI.OnFreshStandalone(SeedTotLook) end
+
 function EllesmereUF:OnInitialize()
     db = EllesmereUI.Lite.NewDB("EllesmereUIUnitFramesDB", defaults, true)
     I.SetDB(db)
@@ -29,10 +39,7 @@ function EllesmereUF:OnInitialize()
     -- A fresh install starts Target of Target on the Target frame's look; a
     -- profile from an earlier version keeps Automatic (no lookSource). Written
     -- here, not a default: the logout strip drops a value equal to its default.
-    if EllesmereUI._firstInstallPending then
-        local tot = db.profile.targettarget
-        if tot and tot.lookSource == nil then tot.lookSource = "target" end
-    end
+    if EllesmereUI._firstInstallPending then SeedTotLook() end
 
     ResolveFontPath()
 
@@ -225,10 +232,7 @@ do
     local visCount, ticker = 0, nil
 
     local function Known(sid)
-        if C_SpellBook and C_SpellBook.IsSpellInSpellBook and Enum.SpellBookSpellBank then
-            return C_SpellBook.IsSpellInSpellBook(sid, Enum.SpellBookSpellBank.Player, true)
-        end
-        return IsSpellKnown and IsSpellKnown(sid)
+        return C_SpellBook.IsSpellInSpellBook(sid, Enum.SpellBookSpellBank.Player, true)
     end
 
     local function ResolveRangeSpells()
@@ -362,17 +366,17 @@ do
     -- The token is equally blind to talent dispels: a shaman's poison removal is
     -- Poison Cleansing Totem, so Poison never passes for them. Raid Frames applies
     -- the same rule to its group-wide dispel slots (EUI_RaidFrames_AuraContainers.lua).
-    -- Cached: IsPlayerSpell can lag both addon load and the trait event that
+    -- Cached: IsSpellKnown can lag both addon load and the trait event that
     -- announces a change; the shaman watcher in EUI_UnitFrames_AuraContainers.lua
     -- calls UF_RefreshPoisonTotem on trait and spellbook events and reloads the
     -- dispel slots when it reports a flip.
     local POISON_CLEANSING_TOTEM = 383013
     local _, ufPlayerClass = UnitClass("player")
     local poisonTotemKnown = ufPlayerClass == "SHAMAN"
-        and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+        and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
     function ns.UF_RefreshPoisonTotem()
         local known = ufPlayerClass == "SHAMAN"
-            and IsPlayerSpell(POISON_CLEANSING_TOTEM) or false
+            and C_SpellBook.IsSpellKnown(POISON_CLEANSING_TOTEM) or false
         if known == poisonTotemKnown then return false end
         poisonTotemKnown = known
         return true

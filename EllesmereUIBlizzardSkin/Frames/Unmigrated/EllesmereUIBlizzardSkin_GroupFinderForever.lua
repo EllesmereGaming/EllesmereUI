@@ -148,11 +148,13 @@ local function SkinWhoRow(row)
 end
 
 -- Blizzard anchors the browse ScrollBox about 24px below the list's bottom
--- divider, so the last partial row overhangs the footer. Measured once the list
--- is laid out, then re-asserted on each repaint pass.
+-- divider, so the last partial row overhangs the footer. The raised offset is
+-- measured once the list is laid out; the point's other values stay Blizzard's,
+-- whose x differs with and without the scroll bar.
 local function ClampBrowseBottom(sb)
     local sd = GetFFD(sb)
-    if not sd.clampPt then
+    local raise
+    if not sd.clampY then
         local bf = _G.LFGBrowseFrame
         if not bf then return end
         local line
@@ -166,16 +168,18 @@ local function ClampBrowseBottom(sb)
         local target = line and line:GetTop()
         local cur = sb:GetBottom()
         if not (target and cur and (target - cur) > 1) then return end
-        for i = 1, sb:GetNumPoints() do
-            local p, rel, rp, x, y = sb:GetPoint(i)
-            if p and p:find("BOTTOM", 1, true) and y then
-                sd.clampPt = { p, rel, rp, x, y + (target - cur) }
-                break
-            end
+        raise = target - cur
+    end
+    for i = 1, sb:GetNumPoints() do
+        local p, rel, rp, x, y = sb:GetPoint(i)
+        if p and p:find("BOTTOM", 1, true) and y then
+            sd.clampY = sd.clampY or (y + raise)
+            sd.clamping = true
+            sb:SetPoint(p, rel, rp, x, sd.clampY)
+            sd.clamping = false
+            break
         end
     end
-    local c = sd.clampPt
-    if c then sb:SetPoint(c[1], c[2], c[3], c[4], c[5]) end
 end
 
 -- The group-entry tooltip is its own frame, not a GameTooltip, so the tooltip
@@ -540,8 +544,12 @@ local function Skin_LFGVanilla()
         if not sd.hooked then
             sd.hooked = true
             hooksecurefunc(sb, "Update", function()
-                if not sd.clampPt then ClampBrowseBottom(sb) end
+                if not sd.clampY then ClampBrowseBottom(sb) end
                 sb:ForEachFrame(SkinBrowseFrame)
+            end)
+            -- Blizzard re-anchors the list whenever its scroll bar shows or hides.
+            hooksecurefunc(sb, "SetPoint", function()
+                if sd.clampY and not sd.clamping then ClampBrowseBottom(sb) end
             end)
         end
     end

@@ -109,8 +109,8 @@ initFrame:SetScript("OnEvent", function(self)
         local function BgOpacity() return ns.OwnListGet("windowBgOpacity") or 100 end
         local function QuickOn() return EllesmereUIDB and EllesmereUIDB.quickSignup and true or false end
         _, h = W:SectionHeader(parent, "GENERAL", y); y = y - h
-        local bgRow
-        bgRow, h = W:DualRow(parent, y,
+        -- the section's slots, two to a row; after(region) finishes one once its row stands
+        local slots = {
             { type = "toggle", text = "Enable Group Finder",
               disabled = function() return PGFLoaded() and not ns.Enabled() end,
               disabledTooltip = "Premade Groups Filter", requireState = "disabled",
@@ -132,37 +132,40 @@ initFrame:SetScript("OnEvent", function(self)
                       onCancel    = function() EUI:RefreshPage() end,
                   })
               end },
-            -- the window look and the signup options are retail's (forever has no sign ups)
-            EUI.IS_FOREVER and EUI.BlankRowCfg() or { type = "slider", text = "Background", min = 0, max = 100, step = 5,
+        }
+        local after = {}
+        -- the window look and the signup options are retail's (forever has no sign ups); the
+        -- window is painted by Blizzard Skins+, which a standalone does not have
+        if not EUI.IS_FOREVER and not EUI._IS_STANDALONE then
+            slots[#slots + 1] = { type = "slider", text = "Background", min = 0, max = 100, step = 5,
               getValue = BgOpacity,
               setValue = function(v)
                   local was = BgOpacity() == 0
                   ns.SetWindowLook("windowBgOpacity", v)
                   -- the swatch greys out at 0
                   if was ~= (v == 0) then EUI:RefreshPage() end
-              end });  y = y - h
-        if not EUI._prebuilding and not EUI.IS_FOREVER then
-            EUI.BuildInlineSwatches(bgRow._rightRegion, {
-                { tooltip = "Background tint color and strength.",
-                  hasAlpha = true,
-                  disabled = function() return BgOpacity() == 0 end,
-                  disabledTooltip = "Background above 0",
-                  getValue = function()
-                      local c = ns.OwnListGet("windowBgColor")
-                      if c then return c.r, c.g, c.b, c.a or 0.62 end
-                      return 0, 0, 0, 0.62
-                  end,
-                  setValue = function(r, g, b, a)
-                      ns.SetWindowLook("windowBgColor", { r = r, g = g, b = b, a = a })
-                  end },
-            })
+              end }
+            after[#slots] = function(rgn)
+                EUI.BuildInlineSwatches(rgn, {
+                    { tooltip = "Background tint color and strength.",
+                      hasAlpha = true,
+                      disabled = function() return BgOpacity() == 0 end,
+                      disabledTooltip = "Background above 0",
+                      getValue = function()
+                          local c = ns.OwnListGet("windowBgColor")
+                          if c then return c.r, c.g, c.b, c.a or 0.62 end
+                          return 0, 0, 0, 0.62
+                      end,
+                      setValue = function(r, g, b, a)
+                          ns.SetWindowLook("windowBgColor", { r = r, g = g, b = b, a = a })
+                      end },
+                })
+            end
         end
         if not EUI.IS_FOREVER then
-            -- both account-wide
-            local noteRow
-            noteRow, h = W:DualRow(parent, y,
-                -- one dropdown over the account-wide quickSignup switch and this
-                -- profile's click count
+            -- the two signup switches are account-wide; the dropdown is a view over
+            -- quickSignup and this profile's click count
+            slots[#slots + 1] =
                 { type = "dropdown", text = "Quick Signup",
                   tooltip = "Hold Shift to keep the note box open.",
                   values = { disabled = "Disabled", single = "Single-click", double = "Double-click", triple = "Triple-click" },
@@ -179,7 +182,8 @@ initFrame:SetScript("OnEvent", function(self)
                           ns.SetOwnListValue("signupClicks", v)
                       end
                       if EUI._applyQuickSignup then EUI._applyQuickSignup() end
-                  end },
+                  end }
+            slots[#slots + 1] =
                 { type = "toggle", text = "Persistent Signup Note",
                   tooltip = "A saved note you can copy into the Sign Up dialog.",
                   getValue = function() return EllesmereUIDB and EllesmereUIDB.persistSignupNote or false end,
@@ -187,9 +191,9 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUIDB.persistSignupNote = v
                       if EUI._applyPersistSignupNote then EUI._applyPersistSignupNote() end
                       EUI:RefreshPage()
-                  end });  y = y - h
-            do
-                EUI.BuildInlineCog(noteRow._rightRegion, {
+                  end }
+            after[#slots] = function(rgn)
+                EUI.BuildInlineCog(rgn, {
                     gap = 9, tip = "Edit the saved signup note.",
                     disabled = function() return not (EllesmereUIDB and EllesmereUIDB.persistSignupNote) end,
                     disabledTooltip = "Persistent Signup Note",
@@ -210,15 +214,22 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 })
             end
-            _, h = W:DualRow(parent, y,
+            slots[#slots + 1] =
                 { type = "toggle", text = "Cancel Oldest Application",
                   tooltip = "At the application limit, cancels your oldest one to make room.",
                   getValue = function() return ns.Cfg().cancelOldest == true end,
-                  setValue = function(v) ns.Cfg().cancelOldest = v and true or false end },
+                  setValue = function(v) ns.Cfg().cancelOldest = v and true or false end }
+            slots[#slots + 1] =
                 { type = "toggle", text = "Cancel Mismatched Applications",
                   tooltip = "Cancels applications that no longer match your filters.",
                   getValue = function() return ns.Cfg().autoCancelMismatch == true end,
-                  setValue = function(v) ns.Cfg().autoCancelMismatch = v and true or nil end });  y = y - h
+                  setValue = function(v) ns.Cfg().autoCancelMismatch = v and true or nil end }
+        end
+        for i = 1, #slots, 2 do
+            local row
+            row, h = W:DualRow(parent, y, slots[i], slots[i + 1] or EUI.BlankRowCfg());  y = y - h
+            if after[i] then after[i](row._leftRegion) end
+            if after[i + 1] then after[i + 1](row._rightRegion) end
         end
         if PGFLoaded() then
             _, h = W:DualRow(parent, y,
@@ -451,9 +462,9 @@ initFrame:SetScript("OnEvent", function(self)
                   if ns.Redecorate then ns.Redecorate() end
               end },
             { type = "toggle", text = "Members in Tooltip",
-              tooltip = "Dungeons and arenas list names only; other groups add full details.",
+              tooltip = "Adds the members' names to a group's tooltip.",
               getValue = function() return ns.Cfg().classTooltip ~= false end,
-              setValue = function(v) ns.Cfg().classTooltip = v and true or false end });  y = y - h
+              setValue = function(v) ns.Cfg().classTooltip = v and true or false; EUI:RefreshPage() end });  y = y - h
         do
             -- the rating text shows with the game's colors too, so the cog stays
             -- open without Raider.IO
@@ -463,6 +474,25 @@ initFrame:SetScript("OnEvent", function(self)
                     { type = "slider", label = "Rating Text Size", min = 8, max = 20, step = 1,
                       get = function() return ns.OwnListSize("scoreSize") end,
                       set = function(v) ns.SetOwnListSize("scoreSize", v) end },
+                },
+            })
+            -- the class icon themes are the friends list's
+            local Kit = EUI.FriendsKit
+            local values = { below = "Names Below", text = "Text", spec = "Default Spec Icons", specEUI = "EllesmereUI Spec Icons" }
+            local order = { "below", "text", "---1", "spec", "specEUI", "---2" }
+            for _, k in ipairs(Kit.ICON_STYLE_ORDER) do
+                values[k] = Kit.ICON_STYLE_VALUES[k]
+                order[#order + 1] = k
+            end
+            EUI.BuildInlineCog(rioRow._rightRegion, {
+                title = "Member Display",
+                disabled = function() return ns.Cfg().classTooltip == false end,
+                disabledTooltip = "Members in Tooltip",
+                rows = {
+                    { type = "dropdown", label = "Member Style", values = values, order = order, ddWidth = 170,
+                      tooltip = "How group members are listed in the tooltip.",
+                      get = function() return ns.Cfg().memberStyle or "below" end,
+                      set = function(v) ns.Cfg().memberStyle = v end },
                 },
             })
         end
@@ -613,12 +643,15 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end })
         y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local function InfoHidden(key) return ns.OwnListGet(key) == true end
+        EUI.CompareCheckItems(applicantRow._rightRegion, "Hide Applicant Info", HIDE_INFO_ITEMS, InfoHidden)
         if not EUI._prebuilding then
             local rgn = applicantRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local dd, ddRefresh = EUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, HIDE_INFO_ITEMS,
-                function(key) return ns.OwnListGet(key) == true end,
+                InfoHidden,
                 function(key, v)
                     ns.SetOwnListValue(key, v and true or false)
                     EUI:RefreshPage()  -- the Hide in Tooltip cog follows the tooltip entries
@@ -650,7 +683,23 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "toggle", text = "Class Colored Role Icons",
               getValue = function() return ns.OwnListGet("roleClassColors") == true end,
               setValue = function(v) ns.SetOwnListValue("roleClassColors", v and true or false) end },
-            EUI.BlankRowCfg())
+            { type = "dropdown", text = "Applicant Icon Position",
+              tooltip = "Where the leaver icon and the friend, guild and recent ally icon sit.",
+              values = { left = "Left of Name", right = "Right of Name" }, order = { "left", "right" },
+              getValue = function() return ns.OwnListGet("applicantIconSide") end,
+              setValue = function(v) ns.SetOwnListValue("applicantIconSide", v) end })
+        y = y - h
+        _, h = W:DualRow(parent, y,
+            { type = "dropdown", text = "Group Marker",
+              tooltip = "How applicants who signed up together are marked.",
+              values = { dot = "Dot", branch = "Branch", bracket = "Bracket" },
+              order = { "dot", "branch", "bracket" },
+              getValue = function() return ns.OwnListGet("groupMarker") end,
+              setValue = function(v) ns.SetOwnListValue("groupMarker", v) end },
+            { type = "toggle", text = "Group Icon",
+              tooltip = "Shows a group icon and the group's size after the leader's name.",
+              getValue = function() return ns.OwnListGet("groupIcon") == true end,
+              setValue = function(v) ns.SetOwnListValue("groupIcon", v and true or false) end })
         y = y - h
         return y
     end
@@ -726,12 +775,14 @@ initFrame:SetScript("OnEvent", function(self)
               getValue=function() return APGet("texture", "none") end,
               setValue=function(v) APSet("texture", v) end });  y = y - h
 
+        local function VisGet(key) return APGet(key, true) == true end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EUI.CompareCheckItems(visRow._leftRegion, VIS_LABEL, VIS_ITEMS, VisGet)
         if not EUI._prebuilding then
             local rgn = visRow._leftRegion
             if rgn._control then rgn._control:Hide() end
             local visDD, visDDRefresh = EUI.BuildVisOptsCBDropdown(
-                rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS,
-                function(key) return APGet(key, true) == true end,
+                rgn, 210, rgn:GetFrameLevel() + 2, VIS_ITEMS, VisGet,
                 function(key, v) APSet(key, v and true or false) end,
                 nil, nil, nil, nil, nil, { undo = true, disabled = APOff, disabledTooltip = APOffTip })
             EUI.PanelPP.Point(visDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -769,6 +820,13 @@ initFrame:SetScript("OnEvent", function(self)
             nil, offOpts)
         y = y - h
         return y
+    end
+
+    -- Compare Profiles' peek repaints the own-listing header preview under
+    -- the other profile (it skips itself while hidden, sizes the header).
+    EUI._comparePreview = EUI._comparePreview or {}
+    EUI._comparePreview[ADDON_NAME] = function()
+        if ns.OwnListPreviewPaint then ns.OwnListPreviewPaint() end
     end
 
     EUI:RegisterModule(ADDON_NAME, {

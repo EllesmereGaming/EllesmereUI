@@ -1236,6 +1236,8 @@ do
 
         -- Store callbacks on the popup for dimmer/ESC access
         specPopup._onCancel = opts.onCancel
+        -- profileBound: the answer writes into the live profile (_DropProfileQuestions)
+        specPopup._profileBound = opts.profileBound
 
         -- Show/hide Cancel button and reposition Done button
         local BTN_GAP = 12

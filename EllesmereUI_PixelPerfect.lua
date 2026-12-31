@@ -300,7 +300,6 @@ do
     -- External weak-keyed set: NEVER write custom keys onto Blizzard's secure widget
     -- tables (taints them -> "secret value" errors).
     local _pixelSnapDisabled = setmetatable({}, { __mode = "k" })
-    local IS_122 = EllesmereUI.IS_122 == true
 
     function PP.DisablePixelSnap(obj)
         if not obj then return end
@@ -308,10 +307,6 @@ do
         if issecrettable and issecrettable(obj) then return end
         if _pixelSnapDisabled[obj] then return end
         if obj.IsForbidden and obj:IsForbidden() then return end
-        -- 12.2 ACCESS [CooldownViewer items]: an object that refuses our calls right now (the Cooldown
-        -- Manager's item icons while cooldowns are secret) is skipped and not
-        -- cached, so its first image set after the restriction lifts unsnaps it.
-        if IS_122 and not EllesmereUI.CanAccessObject(obj) then return end
 
         -- Textures and FontStrings expose SetSnapToPixelGrid directly
         local target = obj
@@ -564,23 +559,28 @@ do
     --  no later snap can skip it as unchanged, and PP.ResnapAllBorders re-snaps it wholesale.
     function PP._pendingSnapOnShow(container)
         local frame = container._pendingSnap
+        -- (each removal under pcall: refused like the arming below; the handler then
+        -- stays and returns here at every show)
         if not frame then
-            container:SetScript("OnShow", nil)
+            pcall(container.SetScript, container, "OnShow", nil)
             return
         end
         local pok, pes = pcall(frame.GetEffectiveScale, frame)
         -- Still collapsed (shown inside a hidden/zero-scale ancestor): stay armed for the next show.
         if not pok or not pes or pes < 0.1 then return end
         container._pendingSnap = nil
-        container:SetScript("OnShow", nil)
+        pcall(container.SetScript, container, "OnShow", nil)
         local bd = _ppBorderData[frame]
         SnapBorderTextures(container, frame, bd and bd.borderSize or 1)
     end
 
     function PP.ArmPendingSnap(container, frame)
         if container._pendingSnap then return end
-        container._pendingSnap = frame
-        container:SetScript("OnShow", PP._pendingSnapOnShow)
+        -- The game refuses scripts on a border inside an aura button that has shown a
+        -- secret aura, also after the match. The two nets above re-snap that one.
+        if pcall(container.SetScript, container, "OnShow", PP._pendingSnapOnShow) then
+            container._pendingSnap = frame
+        end
     end
 
     ---------------------------------------------------------------------------
@@ -876,6 +876,9 @@ do
         if c._bottom then c._bottom:SetVertexColor(r, g, b, a) end
         if c._left then c._left:SetVertexColor(r, g, b, a) end
         if c._right then c._right:SetVertexColor(r, g, b, a) end
+        -- 12.2 CHANGE [a color read back from a region carries no capability]:
+        -- the ring below takes the color from here.
+        if EllesmereUI.IS_122 == true then c._tr, c._tg, c._tb, c._ta = r, g, b, a end
         -- A rounded ring over these strips takes the new color (one lookup
         -- while none is): also a write its own pass cannot follow, such as
         -- an edit in combat, where the rounding pass waits for combat's end.
@@ -1472,6 +1475,7 @@ do
             values[entry.key] = entry.name
             order[#order + 1] = entry.key
         end
+        values._borderStyles = true   -- how the options undo knows a Border Style pick
         return values, order
     end
 
@@ -2298,6 +2302,8 @@ do
                     local gradient = bd._euiBackdropGradient
                     local cr, cg, cb, ca
                     if not gradient then cr, cg, cb, ca = bd:GetBackdropBorderColor() end
+                    -- 12.2 CHANGE [a color read back from a region carries no capability]
+                    if EllesmereUI.IS_122 == true and issecretvalue(cr) then cr, cg, cb, ca = bd._tr, bd._tg, bd._tb, bd._ta end
                     local wasShown = bf:IsShown()
                     EllesmereUI.ApplyBorderStyle(bf, bd._pxSize, bd._pxR, bd._pxG, bd._pxB, bd._pxA,
                         bd._pxTex, bd._pxOffX, bd._pxOffY, bd._pxShX, bd._pxShY,
@@ -2509,6 +2515,8 @@ do
         if bdFrame and bdFrame:IsShown() then
             if bdFrame._euiBackdropGradient then ClearBackdropGradient(bdFrame) end
             bdFrame:SetBackdropBorderColor(r, g, b, a)
+            -- 12.2 CHANGE [a color read back from a region carries no capability]
+            if EllesmereUI.IS_122 == true then bdFrame._tr, bdFrame._tg, bdFrame._tb, bdFrame._ta = r, g, b, a end
         end
     end
 

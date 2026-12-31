@@ -185,7 +185,6 @@ local DB_DEFAULTS = {
         scale             = 1.0,
         standaloneAlpha   = 0,
         showAccent        = false,
-        showPreview       = false,
         enemyForcesPos    = "BOTTOM",
         enemyForcesPctPos = "LABEL",
         -- enemyForcesTextSize: intentionally unset so it falls back to objectivesSize
@@ -975,6 +974,12 @@ local function OnTimerTick()
     local deathCount, timeLost = C_ChallengeMode.GetDeathCount()
     currentRun.deaths = deathCount or 0
     currentRun.deathTimeLost = timeLost or 0
+    -- The first real time read tells a key taken up mid-run (a reload, coming back) by the
+    -- deaths it already has: who died then is not known, so the tooltip lists nobody.
+    if currentRun._checkDeaths and elapsed > 0 then
+        currentRun._checkDeaths = nil
+        currentRun._earlierDeaths = currentRun.deaths > 0
+    end
 
     -- Detect per-player deaths, then refresh alive snapshot for next tick
     CheckForNewDeaths(deathCount or 0)
@@ -1062,20 +1067,41 @@ end
 -- combat is blocked (ADDON_ACTION_BLOCKED). In combat, suppress with alpha only
 -- (top-level frame, never children, never mouse state) and finish the real Hide once
 -- combat drops. Each new in-combat request re-queues the one-shot finish.
+local _trackerHeld = false -- we hide it while Blizzard's own code wants it shown
+local function HideTrackerNow(otf)
+    local held = _trackerHeld
+    otf:SetAlpha(1)  -- clear any combat alpha-suppression before hiding
+    otf:Hide()
+    _trackerHeld = held  -- cleared by the Hide hook below
+end
 local function FinishTrackerHide()
     local f = _G.ObjectiveTrackerFrame
     if not f then return end
-    f:SetAlpha(1)
-    if TrackerShouldBeHidden() then f:Hide() end
+    if TrackerShouldBeHidden() then HideTrackerNow(f) else f:SetAlpha(1) end
 end
 local function HideTracker(otf)
+    if otf:IsShown() then _trackerHeld = true end
     if InCombatLockdown() then
         otf:SetAlpha(0)
         ns.CombatQueue.Defer("TrackerHide", FinishTrackerHide)
     else
-        otf:SetAlpha(1)  -- clear any combat alpha-suppression before hiding
-        otf:Hide()
+        HideTrackerNow(otf)
     end
+end
+
+-- Gives Blizzard's tracker back where no Quest Tracker module does it, and only
+-- while we hold it: one that Blizzard emptied or another addon hid stays hidden.
+-- Show() is protected in combat like Hide().
+local function ReleaseTracker()
+    if not _trackerHeld or TrackerShouldBeHidden() then return end
+    local otf = _G.ObjectiveTrackerFrame
+    otf:SetAlpha(1)
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("TrackerShow", ReleaseTracker)
+        return
+    end
+    _trackerHeld = false
+    otf:Show()
 end
 
 local _trackerHookInstalled = false
@@ -1089,6 +1115,7 @@ local function InstallTrackerHook()
             HideTracker(otf)
         end
     end)
+    hooksecurefunc(otf, "Hide", function() _trackerHeld = false end)
 end
 
 -- Force a re-evaluation now (used at run start / option change). If we're
@@ -1102,12 +1129,19 @@ local function ApplyTrackerVisibility()
     end
 end
 
+local _mplusSuppressed = false
 local function SuppressBlizzardMPlus()
+    _mplusSuppressed = true
     ApplyTrackerVisibility()
     if _G._EQT_SetSuppressed then _G._EQT_SetSuppressed("MythicPlus", true) end
 end
 local function UnsuppressBlizzardMPlus()
-    if _G._EQT_SetSuppressed then _G._EQT_SetSuppressed("MythicPlus", false) end
+    _mplusSuppressed = false
+    if _G._EQT_SetSuppressed then
+        _G._EQT_SetSuppressed("MythicPlus", false)
+    else
+        ReleaseTracker()
+    end
 end
 
 -- Run lifecycle
@@ -1138,6 +1172,8 @@ local function StartRun()
     currentRun.elapsed       = 0
     currentRun.deaths        = 0
     currentRun.deathTimeLost = 0
+    currentRun._checkDeaths  = true
+    currentRun._earlierDeaths = nil
     wipe(playerDeaths)
     _prevDeathCount = 0
     ScanPartyAlive()
@@ -1264,11 +1300,13 @@ end
 -- The timer's own repaint: the timer's options rows (the Mythic+ Timer page,
 -- its rows on the Fonts and Textures pages) call this on every write.
 _G._EMT_ApplyTimer = function()
+    ns.ResumeRunningKey()
     -- Render before CENTER re-apply so height is known (placeholder is 200px).
     if _G._EMT_StandaloneRefresh then _G._EMT_StandaloneRefresh() end
     if _G._EMT_ApplyStandalonePosition then
         _G._EMT_ApplyStandalonePosition()
     end
+    if db and db.profile.enabled then ns.RegisterTimerUnlock() end
 end
 
 -- The whole module: a profile switch or a Spec Override flip lands here, and
@@ -1667,10 +1705,6 @@ do
     local PLATE_UNITS = {}
     for i = 1, 40 do PLATE_UNITS[i] = "nameplate" .. i end
     local GROUP_UNITS = { "player", "party1", "party2", "party3", "party4" }
-    -- 12.2 UNTAGGED [C_ScenarioInfo.GetUnitCriteriaProgressValues]: SetValue
-    -- takes a secret only when it is tagged, and the forces values are not, so a
-    -- secret value places no segment there (UpdatePullSegments, tagged the same).
-    local IS_122 = EllesmereUI.IS_122 == true
 
     -- A secret never counts as true.
     local function IsPlainTrue(v)
@@ -1738,9 +1772,7 @@ do
                     -- only ever handed to SetValue, never read: the nil test
                     -- reads its type tag, never the (secret) value.
                     local value = C_ScenarioInfo.GetUnitCriteriaProgressValues(unit)
-                    -- 12.2 UNTAGGED [C_ScenarioInfo.GetUnitCriteriaProgressValues]:
-                    -- once tagged, drop the IS_122 test.
-                    if type(value) ~= "nil" and not (IS_122 and issecretvalue(value)) then
+                    if type(value) ~= "nil" then
                         n = n + 1
                         anchor = PlaceSegment(f, n, anchor, value)
                     end
@@ -1976,14 +2008,10 @@ local function CreateStandaloneFrame()
     end
 
     f._deathHit:SetScript("OnEnter", function(self)
-        local deaths = playerDeaths
-        if not next(deaths) and currentRun.deaths and currentRun.deaths > 0 then
-            deaths = { [UnitName("player") or "You"] = currentRun.deaths }
-        end
-        if not next(deaths) then return end
+        if currentRun._earlierDeaths or not next(playerDeaths) then return end
 
         local list = {}
-        for name, count in pairs(deaths) do
+        for name, count in pairs(playerDeaths) do
             list[#list + 1] = { name = name, count = count }
         end
         table.sort(list, function(a, b)
@@ -2092,9 +2120,18 @@ local function CreateStandaloneFrame()
     return f
 end
 
+-- The settings page's sample run (its preview eye): ns.timerPreview, for this
+-- session only and never in a profile, so it holds across a profile switch
+-- until the panel closes or the timer is off. The Quest Tracker makes room for it.
+function ns.SetTimerPreview(on)
+    ns.timerPreview = on
+    if _G._EQT_SetSuppressed then _G._EQT_SetSuppressed("MTimerPreview", on) end
+end
+
 local function RenderStandalone()
     if not db or not db.profile.enabled then
         if standaloneFrame then standaloneFrame:Hide() end
+        if ns.timerPreview then ns.SetTimerPreview(false) end
         return
     end
 
@@ -2102,7 +2139,7 @@ local function RenderStandalone()
     local isPreview = false
     local run = currentRun
     if not run.active and not run.completed then
-        if p.showPreview or unlockLayoutActive then
+        if ns.timerPreview or unlockLayoutActive then
             run = PREVIEW_RUN
             LocalizePreview()
             isPreview = true
@@ -2159,10 +2196,9 @@ local function RenderStandalone()
     end
 
     local _gAlign = (p.alignAllText == "LEFT") and "LEFT" or "RIGHT"
-    local function _ra() return _gAlign end
 
     local function RenderTitleAffixes()
-        local titleAlign = _ra(p.titleAlign or "CENTER")
+        local titleAlign = _gAlign
         local tR, tG, tB
         if p.titleUseAccent ~= false then
             tR, tG, tB = aR, aG, aB
@@ -2245,7 +2281,7 @@ local function RenderStandalone()
 
     -- Deaths (toggle removed; always on when there are deaths)
     if run.deaths > 0 and not p.deathsInTitle then
-        local deathAlign = _ra(p.deathAlign or "LEFT")
+        local deathAlign = _gAlign
         local dPad = ContentPad(deathAlign)
         SetFS(f._deathFS, 12)
         ApplyShadow(f._deathFS)
@@ -2580,7 +2616,7 @@ local function RenderStandalone()
             return
         end
 
-        local objAlign = _ra(p.objectiveAlign or "LEFT")
+        local objAlign = _gAlign
         local ePad = ContentPad(objAlign)
         local pctRaw = min(100, max(0, enemyObj.quantity))
         local pctPos = p.enemyForcesPctPos or "LABEL"
@@ -2624,8 +2660,6 @@ local function RenderStandalone()
             enemyHost:ClearAllPoints()
             if objAlign == "RIGHT" then
                 enemyHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), y)
-            elseif objAlign == "CENTER" then
-                enemyHost:SetPoint("TOP", f, "TOP", 0, y)
             else
                 enemyHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, y)
             end
@@ -2723,7 +2757,7 @@ local function RenderStandalone()
 
     -- Timer text (with optional inline detail rendered as one combined block)
     if not timerInBar then
-        local timerAlign = _ra(p.timerAlign or "CENTER")
+        local timerAlign = _gAlign
         SetTimerFS(f._timerFS, p.timerTextSize or 20)
         ApplyShadow(f._timerFS)
         f._timerFS:SetTextColor(tR, tG, tB)
@@ -2776,8 +2810,8 @@ local function RenderStandalone()
 
         -- Optional "+key  |" prefix to the left of the timer clock. keyExtra is the
         -- horizontal room it needs on the left; the timer group is shifted right by
-        -- keyExtra (LEFT align) or keyExtra/2 (CENTER) so the whole "+21 | timer"
-        -- block stays aligned, and is left untouched (flush right, growing left) for
+        -- keyExtra under LEFT align so the whole "+21 | timer" block stays
+        -- aligned, and is left untouched (flush right, growing left) for
         -- RIGHT align. Single-anchored with no explicit width, so it never truncates.
         local keyExtra, keySpacing = 0, 0
         if keyLevelOnTimer then
@@ -2836,16 +2870,12 @@ local function RenderStandalone()
             end
 
             local gap = 4
-            local detailW = f._timerDetailFS:GetStringWidth() or 0
             if timerAlign == "RIGHT" then
                 -- Main timer flush right; detail sits to the LEFT of main.
                 f._timerFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + ALIGN_PAD), y)
                 f._timerDetailFS:SetPoint("BOTTOMRIGHT", f._timerFS, "BOTTOMLEFT", -gap, 4)
-            elseif timerAlign == "LEFT" then
-                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
-                f._timerDetailFS:SetPoint("BOTTOMLEFT", f._timerFS, "BOTTOMRIGHT", gap, 4)
             else
-                f._timerFS:SetPoint("TOP", f, "TOP", -(detailW + gap) / 2 + keyExtra / 2, y)
+                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
                 f._timerDetailFS:SetPoint("BOTTOMLEFT", f._timerFS, "BOTTOMRIGHT", gap, 4)
             end
             f._timerDetailFS:Show()
@@ -2862,10 +2892,8 @@ local function RenderStandalone()
         else
             if timerAlign == "RIGHT" then
                 f._timerFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + ALIGN_PAD), y)
-            elseif timerAlign == "LEFT" then
-                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
             else
-                f._timerFS:SetPoint("TOP", f, "TOP", keyExtra / 2, y)
+                f._timerFS:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + ALIGN_PAD + keyExtra, y)
             end
             f._timerDetailFS:Hide()
             -- Key prefix immediately left of the clock, separated by the spacing.
@@ -2907,24 +2935,29 @@ local function RenderStandalone()
         RenderThresholdText()
     end
 
-    -- Timer bar
-    if maxTime > 0 and p.showTimerBar ~= false then
-        local barW = math.min(p.barWidth or 210, innerW - TBAR_PAD * 2)
-        if barW < 60 then barW = 60 end
+    -- Timer bar. Its host is placed with the bar off too, since the threshold
+    -- texts anchor to it: Ticks hangs them 2px below the host, so a hidden host
+    -- sits just above their row; Gaps stands them on its top edge.
+    local timerBarShown = maxTime > 0 and p.showTimerBar ~= false
+    local barW = math.min(p.barWidth or 210, innerW - TBAR_PAD * 2)
+    if barW < 60 then barW = 60 end
+    local barHost, barClip = EnsureBarShell(f, "_barHost")
+    local barHostY = y
+    if not timerBarShown and p.timerBarStyle ~= "SEGMENTS" then
+        barHostY = y + TBAR_H + 2
+    end
+    barHost:ClearAllPoints()
+    local _barAlign = _gAlign
+    if _barAlign == "RIGHT" then
+        barHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), barHostY)
+    else
+        barHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, barHostY)
+    end
+    barHost:SetSize(barW, TBAR_H)
 
-        local barHost, barClip = EnsureBarShell(f, "_barHost")
+    if timerBarShown then
         EnsureShellTextures(barClip, f, "_barBg", "_barFill")
         local barInset = GetBarBleedInset(p, false)
-        barHost:ClearAllPoints()
-        local _barAlign = _ra(p.timerAlign or "CENTER")
-        if _barAlign == "RIGHT" then
-            barHost:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(PAD + TBAR_PAD), y)
-        elseif _barAlign == "LEFT" then
-            barHost:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + TBAR_PAD, y)
-        else
-            barHost:SetPoint("TOP", f, "TOP", 0, y)
-        end
-        barHost:SetSize(barW, TBAR_H)
         LayoutBarClip(barHost, barClip, barInset)
         barHost:Show()
 
@@ -3146,7 +3179,7 @@ local function RenderStandalone()
     -- Objectives
     local objIdx = 0
     if p.showObjectives then
-        local objAlign = _ra(p.objectiveAlign or "LEFT")
+        local objAlign = _gAlign
         local oPad = ContentPad(objAlign)
         for i, obj in ipairs(run.objectives) do
             if not obj.isWeighted then
@@ -3230,10 +3263,6 @@ local function RenderStandalone()
                         if objAlign == "RIGHT" then
                             nameFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -oPad + objTextX, objY)
                             timeFS:SetPoint("TOPRIGHT", nameFS, "TOPLEFT", -splitGap, 0)
-                        elseif objAlign == "CENTER" then
-                            local groupW = timeW + splitGap + nameW
-                            timeFS:SetPoint("TOP", f, "TOP", objTextX - (groupW - timeW) / 2, objY)
-                            nameFS:SetPoint("TOPLEFT", timeFS, "TOPRIGHT", splitGap, 0)
                         else
                             timeFS:SetPoint("TOPLEFT", f, "TOPLEFT", oPad + objTextX, objY)
                             nameFS:SetPoint("TOPLEFT", timeFS, "TOPRIGHT", splitGap, 0)
@@ -3242,10 +3271,6 @@ local function RenderStandalone()
                         if objAlign == "RIGHT" then
                             timeFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -oPad + objTextX, objY)
                             nameFS:SetPoint("TOPRIGHT", timeFS, "TOPLEFT", -splitGap, 0)
-                        elseif objAlign == "CENTER" then
-                            local groupW = nameW + splitGap + timeW
-                            nameFS:SetPoint("TOP", f, "TOP", objTextX - (groupW - nameW) / 2, objY)
-                            timeFS:SetPoint("TOPLEFT", nameFS, "TOPRIGHT", splitGap, 0)
                         else
                             nameFS:SetPoint("TOPLEFT", f, "TOPLEFT", oPad + objTextX, objY)
                             timeFS:SetPoint("TOPLEFT", nameFS, "TOPRIGHT", splitGap, 0)
@@ -3256,8 +3281,6 @@ local function RenderStandalone()
                     timeFS:Hide()
                     if objAlign == "RIGHT" then
                         nameFS:SetPoint("TOPRIGHT", f, "TOPRIGHT", -oPad + objTextX, objY)
-                    elseif objAlign == "CENTER" then
-                        nameFS:SetPoint("TOP", f, "TOP", objTextX, objY)
                     else
                         nameFS:SetPoint("TOPLEFT", f, "TOPLEFT", oPad + objTextX, objY)
                     end
@@ -3283,7 +3306,7 @@ local function RenderStandalone()
     local totalH = abs(y) + PAD
     f:SetHeight(totalH)
 
-    if isPreview and p.showPreview then
+    if isPreview and ns.timerPreview then
         SetFS(f._previewFS, 8)
         f._previewFS:SetTextColor(0.5, 0.5, 0.5, 0.6)
         f._previewFS:SetText(EllesmereUI.L("PREVIEW"))
@@ -3461,6 +3484,32 @@ local function SyncRunEvents()
     end
 end
 
+-- The timer turned on mid-key (its toggle, a profile switch, an override) takes
+-- the run up as a reload does. Called on every options write, so a run already
+-- shown stays as it is. The active map alone is no proof of a running key: a
+-- finished one has its timer stopped or every objective complete.
+-- Turned off with a run up, the timer only gives the quest tracker back: the run
+-- is kept until the next run event, because a finished one could not be taken up
+-- again if the timer is turned back on.
+function ns.ResumeRunningKey()
+    if not db then return end
+    local enabled = db.profile.enabled
+    if currentRun.active or currentRun.completed then
+        if enabled and not _mplusSuppressed then
+            SuppressBlizzardMPlus()
+        elseif not enabled and _mplusSuppressed then
+            UnsuppressBlizzardMPlus()
+        end
+        return
+    end
+    if not enabled then return end
+    if C_ChallengeMode.GetActiveChallengeMapID() and GetWorldElapsedTimers()
+            and not IsDungeonComplete() then
+        StartRun()
+        SyncRunEvents()
+    end
+end
+
 for _, ev in ipairs(_ALWAYS_EVENTS) do runtimeFrame:RegisterEvent(ev) end
 runtimeFrame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" then
@@ -3488,10 +3537,6 @@ function EMT:OnInitialize()
                 pp[key] = type(value) == "table" and CopyTable(value) or value
             end
         end
-        -- showPreview is a transient options-panel state. /reload doesn't fire
-        -- the EUI window's OnHide auto-off, so the saved value can persist
-        -- as true across reloads. Force it off at every login.
-        pp.showPreview = false
     end
 
     -- Season-based data purge: clear split records from previous seasons.
@@ -3531,6 +3576,19 @@ function EMT:OnInitialize()
     -- runtimeFrame is now event-driven (registered above); no OnUpdate needed.
 end
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): the timer of the profile in
+-- use, read only. Its mover exists only once the timer was on this session.
+-- The size is an estimate: the frame grows with its dungeon.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIMythicTimer = function()
+    local p = db and db.profile
+    if not p then return {} end
+    local at, k = p.standalonePos, p.scale or 1
+    at = at and at.centerX and at.centerY and at
+    return { { key = "EMT_MythicTimer", label = "Mythic+ Timer", off = not p.enabled, w = 260 * k, h = 200 * k, est = true,
+        point = at and "CENTER", x = at and at.centerX, y = at and at.centerY } }
+end
+
 function EMT:OnEnable()
     -- Mythic+ Tools features initialize BEFORE the timer's own enable guard:
     -- they carry their own per-feature enable flags and must work with the
@@ -3540,6 +3598,15 @@ function EMT:OnEnable()
     if ns.RS_OnEnable then ns.RS_OnEnable(db) end
     if ns.KT_OnEnable then ns.KT_OnEnable(db) end
     if not db or not db.profile.enabled then return end
+    ns.RegisterTimerUnlock()
+end
+
+-- The timer's Unlock Mode element and listener, registered once, the first time
+-- the timer is on: at login, or in _EMT_ApplyTimer when it is turned on later.
+local timerUnlockDone = false
+function ns.RegisterTimerUnlock()
+    if timerUnlockDone then return end
+    timerUnlockDone = true
 
     if EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
         EllesmereUI:RegisterUnlockModeListener("EMT_MythicTimer", function(active)
@@ -3554,7 +3621,7 @@ function EMT:OnEnable()
                 RenderStandalone()
                 if not anchored then ApplyStandalonePosition() end
             else
-                if not db.profile.showPreview
+                if not ns.timerPreview
                     and not currentRun.active and not currentRun.completed then
                     if standaloneFrame then standaloneFrame:Hide() end
                 else
@@ -3562,6 +3629,9 @@ function EMT:OnEnable()
                 end
                 if not anchored then ApplyStandalonePosition() end
             end
+        end, function(on)
+            unlockLayoutActive = on
+            RenderStandalone()
         end)
     end
 
@@ -3583,7 +3653,7 @@ function EMT:OnEnable()
                     return 260, 200
                 end,
                 isHidden = function()
-                    return false
+                    return not db.profile.enabled
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     -- Stored as delta in UIParent-logical units (matches the
@@ -3602,10 +3672,17 @@ function EMT:OnEnable()
                     -- Unlock Cancel hands back the pre-session snapshot, i.e. the
                     -- value already stored, while the frame still sits at the
                     -- dragged spot: keep the stored value, never the live read.
+                    --
+                    -- An override layout hands over loadPos coordinates for a frame
+                    -- that has not moved yet (or is not built): store those. Unlock
+                    -- Mode's own saves keep the live read, since a nudge steps in
+                    -- the frame's scaled units.
                     local f = standaloneFrame
                     local cur = db.profile.standalonePos
                     local isRestore = cur and x ~= nil and cur.centerX == x and cur.centerY == y
-                    if not isRestore and f and f:GetCenter() then
+                    if EllesmereUI._unlockLayerApplying then
+                        db.profile.standalonePos = { centerX = x, centerY = y }
+                    elseif not isRestore and f and f:GetCenter() then
                         local cx, cy = f:GetCenter()
                         local upX, upY = UIParent:GetCenter()
                         local fes = f:GetEffectiveScale() or 1

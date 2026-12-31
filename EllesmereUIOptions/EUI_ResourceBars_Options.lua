@@ -30,12 +30,13 @@ local function HasFormatAccessor(rgn, text)
 end
 function ns.ERB_AddCustomFormatAccessor(rgn, label, cfg, apply)
     local c = cfg()
-    if not (c and rgn) or EllesmereUI._prebuilding then return end
+    if not (c and rgn) then return end
     if c.textFormat ~= "custom" and type(c.textCustomFormat) ~= "string" then return end
     if HasFormatAccessor(rgn, label .. " Custom Format") then return end
     EllesmereUI.TextTags.AddFormatAccessor(rgn, label,
         function() local t = cfg(); return t and t.textCustomFormat end,
-        function(v) local t = cfg(); if t then t.textCustomFormat = v; apply() end end)
+        function(v) local t = cfg(); if t then t.textCustomFormat = v; apply() end end,
+        function() local t = cfg(); return t ~= nil and t.textFormat == "custom" end)
 end
 -- Health/Power Text values with a Custom entry: it opens the template popup (preview
 -- in color(c), help examples o.examples), then setValue("custom"). The save gives the
@@ -130,6 +131,13 @@ end
 -- Two bars agree when both are unset (nil or false) or hold the same value.
 function ns.ERB_SameBorderPx(a, b)
     return (a.borderSizePx or false) == (b.borderSizePx or false)
+end
+-- What a Border Style brings besides its texture, for the "Apply Border to all
+-- Bars" syncs: Show Behind, and the offsets and shifts (unset = the style's own).
+function ns.ERB_CopyBorderPlacement(t, s)
+    t.borderBehind = s.borderBehind
+    t.borderTextureOffset = s.borderTextureOffset; t.borderTextureOffsetY = s.borderTextureOffsetY
+    t.borderTextureShiftX = s.borderTextureShiftX; t.borderTextureShiftY = s.borderTextureShiftY
 end
 -- The border's color mode and Gradient (ns.ERB_BorderRGBA, EUI_ResourceBars_Frames.lua)
 -- travel with the "apply to all" border syncs, as the color does: a value the
@@ -477,6 +485,98 @@ function ns.ERB_ClassicBorderSync(region, dbFn, key, refresh, flashFn)
     })
 end
 
+-- Compare Profiles: a bar's threshold entries (thresholdSpecs, edited in the
+-- Threshold & Hash Lines editor) as elements of rgn's row, known by their
+-- specs and talent variant; an entry only one profile has, or with other
+-- settings, counts once. Set outside the hidden build's skip of the editor.
+-- An import (put) replaces or adds the entry of that key, nil removes it.
+local function ThresholdKeys(bd)
+    local keys, seen = {}, {}
+    for n, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+        local ids = {}
+        for i, sid in ipairs(ent.specIDs or {}) do ids[i] = tostring(sid) end
+        table.sort(ids)
+        local key = table.concat(ids, ",") .. "|" .. tostring(ent.talentSpellID)
+        seen[key] = (seen[key] or 0) + 1
+        if seen[key] > 1 then key = key .. "#" .. seen[key] end
+        keys[n] = key
+    end
+    return keys
+end
+
+-- What two entries of one key differ in, by the editor's row names.
+local function ThresholdDiff(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return nil end
+    local out, seen = {}, {}
+    local function Walk(from)
+        for k in pairs(from) do
+            if type(k) == "string" and not EllesmereUI.CompareSameDeep(a[k], b[k]) then
+                local row = k == "thresholdTextInstead" and "Recolor Text Instead Of Bar"
+                    or k:find("^threshold") and "Threshold Color" or k:find("[bB]and") and "Multi-band Coloring"
+                    or k:find("^buff") and "Buff Colors" or k:find("^spender") and "Spender Colors"
+                    or k:find("^hash") and "Hash Lines"
+                if row and not seen[row] then
+                    seen[row] = true
+                    out[#out + 1] = EllesmereUI.L(row)
+                end
+            end
+        end
+    end
+    Walk(a)
+    Walk(b)
+    table.sort(out)
+    return table.concat(out, "\n"), EllesmereUI.L("Differs")
+end
+
+function ns.ERB_ThresholdCompare(rgn, getBarData, field)
+    if not EllesmereUI.CompareItems then return end
+    EllesmereUI.CompareItems(rgn, "Threshold & Hash Lines", function()
+        local bd = getBarData()
+        local out, keys = {}, ThresholdKeys(bd)
+        for n, ent in ipairs(type(bd) == "table" and type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}) do
+            local key = keys[n]
+            local text = ns.EntryLabel and ns.EntryLabel(ent) or key
+            if ent.talentName then text = text .. " (" .. ent.talentName .. ")" end
+            local v = ent[field or "thresholdPct"]
+            local chip = v ~= nil and tostring(v) or nil
+            -- Multi-band replaces the threshold: the bands' limits instead
+            if ent.multiBandEnabled and type(ent.bands) == "table" and ent.bands[1] then
+                local to = {}
+                for i, band in ipairs(ent.bands) do to[i] = tostring(band.to or 0) end
+                chip = EllesmereUI.L("Bands") .. " " .. table.concat(to, ", ")
+            end
+            out[#out + 1] = { key = key, text = text, value = ent, chip = chip, diffTip = ThresholdDiff }
+        end
+        return out
+    end, function(key, ent)
+        local bd = getBarData()
+        if type(bd) ~= "table" then return end
+        bd.thresholdSpecs = type(bd.thresholdSpecs) == "table" and bd.thresholdSpecs or {}
+        local specs, at = bd.thresholdSpecs, nil
+        for n, k in ipairs(ThresholdKeys(bd)) do
+            if k == key then at = n; break end
+        end
+        if ent then specs[at or (#specs + 1)] = ent
+        elseif at then table.remove(specs, at) end
+        EllesmereUI.RunModuleRefresh("EllesmereUIResourceBars")
+    end, function(key)
+        -- the editor's rule (ns.SpecsConflict): one card per spec and talent
+        -- variant, the older one would win; a card of this key is replaced
+        local bd, ids = getBarData(), {}
+        local specs, gate = key:match("^(.-)|([^#]*)")
+        for sid in (specs or ""):gmatch("%d+") do ids[#ids + 1] = tonumber(sid) end
+        local keys, taken = ThresholdKeys(bd), nil
+        for n, k in ipairs(keys) do
+            if k == key then return nil end
+            local ent = bd.thresholdSpecs[n]
+            if tostring(ent.talentSpellID) == gate and ns.SpecsConflict(ids, ent.specIDs) then
+                taken = EllesmereUI.L("Already used by another card for this spec")
+            end
+        end
+        return taken
+    end)
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function(self)
@@ -613,21 +713,8 @@ initFrame:SetScript("OnEvent", function(self)
     local CONTENT_PAD = 45
     local SIDE_PAD = 20
 
-    local CLASS_COLORS = {
-        WARRIOR     = { 0.78, 0.61, 0.43 },
-        PALADIN     = { 0.96, 0.55, 0.73 },
-        HUNTER      = { 0.67, 0.83, 0.45 },
-        ROGUE       = { 1.00, 0.96, 0.41 },
-        PRIEST      = { 1.00, 1.00, 1.00 },
-        DEATHKNIGHT = { 0.77, 0.12, 0.23 },
-        SHAMAN      = { 0.00, 0.44, 0.87 },
-        MAGE        = { 0.25, 0.78, 0.92 },
-        WARLOCK     = { 0.53, 0.53, 0.93 },
-        MONK        = { 0.00, 1.00, 0.60 },
-        DRUID       = { 1.00, 0.49, 0.04 },
-        DEMONHUNTER = { 0.64, 0.19, 0.79 },
-        EVOKER      = { 0.20, 0.58, 0.50 },
-    }
+    -- The palette the live bars read (custom class colors, Class Color Darken), as {r, g, b}.
+    local CLASS_COLORS = ns.CLASS_COLORS
 
     -- Dark Mode preview colors come from the global per-profile palette (GetDarkModeFill/GetDarkModeBg); like the live bars, opacity sliders are ignored (background stays at alpha 1).
 
@@ -747,8 +834,10 @@ initFrame:SetScript("OnEvent", function(self)
             if _G._ERB_BarHiddenByForm and _G._ERB_BarHiddenByForm(p.primary) then
                 return EllesmereUI.L("This option is turned off for the current form")
             end
-            -- Power hides while the class resource replaces it, as live.
-            if sp.hidePowerIfResource and sp.enabled ~= false and HasClassResource() then
+            -- Power hides while the class resource replaces it, as live: not in
+            -- a form the class resource is off for.
+            if sp.hidePowerIfResource and sp.enabled ~= false and HasClassResource()
+                and not (_G._ERB_BarHiddenByForm and _G._ERB_BarHiddenByForm(sp)) then
                 return EllesmereUI.DisabledTooltip("Hide Power Bar if Resource", "disabled")
             end
         elseif key == "health" then
@@ -976,7 +1065,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- Discrete pip count for the current spec: the real resource max (Fury
     -- Whirlwind 4, Arms Sweeping Strikes 18, DK runes 6, Maelstrom Weapon
     -- 5/10, ...) so the preview matches the live bar; 5 when none exists.
-    local function PreviewPipCount()
+    local function PreviewPipCount(sp)
         local gsr = _G._ERB_GetSecondaryResource
         local info = gsr and gsr()
         if not info or info.type == "bar" then return 5 end
@@ -988,6 +1077,8 @@ initFrame:SetScript("OnEvent", function(self)
         elseif info.power == "MAELSTROM_WEAPON" and EllesmereUI and EllesmereUI.GetMaelstromWeapon then
             local _, realMax = EllesmereUI.GetMaelstromWeapon()
             if realMax and realMax > 0 then m = realMax end
+            -- Enhance 5 Bar Style: five pips, as live
+            if sp.enhanceFiveBar and m > 5 then m = 5 end
         end
         if type(m) == "number" and m >= 2 and m <= 20 then return m end
         return 5
@@ -1027,7 +1118,10 @@ initFrame:SetScript("OnEvent", function(self)
                 if rr then pr, pg, pb = rr, rg, rb
                 else pr, pg, pb = cc and cc[1] or 0.95, cc and cc[2] or 0.90, cc and cc[3] or 0.60 end
             elseif sp.classColored ~= false then
-                pr, pg, pb = cc and cc[1] or 0.95, cc and cc[2] or 0.90, cc and cc[3] or 0.60
+                -- As live: a power-type resource in its power color, any other in the class color
+                local info = _G._ERB_GetSecondaryResource and _G._ERB_GetSecondaryResource()
+                local c = info and _G._ERB_PowerColors and _G._ERB_PowerColors[info.power] or cc
+                pr, pg, pb = c and c[1] or 0.95, c and c[2] or 0.90, c and c[3] or 0.60
             else
                 -- classColored explicitly false: custom fill color
                 pr, pg, pb = sp.fillR, sp.fillG, sp.fillB
@@ -1042,6 +1136,24 @@ initFrame:SetScript("OnEvent", function(self)
                 if (tse and tse.thresholdEnabled ~= false) or (info and info.power == "BREWMASTER_STAGGER")
                     or (_G._ERB_ResolveBandConfig and _G._ERB_ResolveBandConfig(sp, tse)) then
                     pvGrad = false
+                end
+            end
+            -- Stagger in its own colors, as live: the Extended Stagger steps, else green / yellow /
+            -- red. A threshold or bands replace the three; Recolor Text Instead keeps the fill at base.
+            if isBar and not sp.darkTheme then
+                local info = _G._ERB_GetSecondaryResource and _G._ERB_GetSecondaryResource()
+                if info and info.power == "BREWMASTER_STAGGER" then
+                    local tse = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(sp)
+                    if not (tse and tse.thresholdTextInstead and sp.showText) then
+                        if sp.brewExtendedStaggerBar then
+                            pr, pg, pb = ns.ExtStaggerColor(sp, _previewBarFillPct, ns.ExtStaggerScale(sp))
+                        elseif not ((tse and tse.thresholdEnabled ~= false)
+                            or (_G._ERB_ResolveBandConfig and _G._ERB_ResolveBandConfig(sp, tse))) then
+                            if _previewBarFillPct >= 60 then pr, pg, pb = 1.0, 0.2, 0.2
+                            elseif _previewBarFillPct >= 30 then pr, pg, pb = 1.0, 0.85, 0.2
+                            else pr, pg, pb = 0.2, 0.8, 0.2 end
+                        end
+                    end
                 end
             end
             -- The fill Gradient's end as live: picked, or the color its End mode follows.
@@ -1068,24 +1180,30 @@ initFrame:SetScript("OnEvent", function(self)
                 local totalW = p.primary.width or 214
                 pc:SetSize(totalW, pipH)
 
+                -- Made here, not by the header build: a toggle or a form can turn
+                -- a header built for pips or for no resource into a bar.
+                if not pc._barFill then
+                    pc._barBg = pc:CreateTexture(nil, "BACKGROUND")
+                    -- Fill: status-bar style via texture + width clipping
+                    pc._barFill = pc:CreateTexture(nil, "ARTWORK")
+                    pc._barFill:SetPoint("LEFT")
+                end
+
                 if pc._barBg then
                     if sp.darkTheme then
                         local _dbr, _dbg, _dbb = EllesmereUI.GetDarkModeBg()
                         pc._barBg:SetColorTexture(_dbr, _dbg, _dbb, 1)
-                    elseif sp.classColored then
-                        pc._barBg:SetColorTexture(pr * 0.3, pg * 0.3, pb * 0.3, 0.5)
                     else
                         pc._barBg:SetColorTexture(sp.bgR, sp.bgG, sp.bgB, sp.bgA)
                     end
                     UnsnapTex(pc._barBg)
+                    pc._barBg:Show()
                     -- Textured Background on the preview's one background, in the color above.
                     if p.general.barTextureBg or pc._barBg._erbBgTex then
                         local br, bgg, bb, ba = sp.bgR, sp.bgG, sp.bgB, sp.bgA
                         if sp.darkTheme then
                             br, bgg, bb = EllesmereUI.GetDarkModeBg()
                             ba = 1
-                        elseif sp.classColored then
-                            br, bgg, bb, ba = pr * 0.3, pg * 0.3, pb * 0.3, 0.5
                         end
                         ns.ERB_BgTexture(pc._barBg, p.general.barTextureBg and (sp.fillOpacity or 100) >= 100
                             and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, p.general.barTexture, nil), br, bgg, bb, ba)
@@ -1191,7 +1309,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 local totalW = PipSnap(sp.pipWidth)
                 local snappedPipH = PipSnap(sp.pipHeight)
-                local numPips = PreviewPipCount()
+                local numPips = PreviewPipCount(sp)
                 local isVertical = false
                 local isReversed = false
 
@@ -1240,14 +1358,18 @@ initFrame:SetScript("OnEvent", function(self)
                 local _pvTsEnabled = _pvTsEntry2 and (_pvTsEntry2.thresholdEnabled ~= false) or false
                 local _pvThreshCount = _pvTsEntry2 and _pvTsEntry2.thresholdCount or sp.thresholdCount or 3
                 -- Enhance Five Bar needs at least 7 (5 pips + overflow), as live clamps it.
-                if _pvTsEnabled and sp.enhanceFiveBar and _pvThreshCount < 7 then
+                local _pvEnhFive = false
+                if sp.enhanceFiveBar then
                     local info = _G._ERB_GetSecondaryResource and _G._ERB_GetSecondaryResource()
-                    if info and info.power == "MAELSTROM_WEAPON" then _pvThreshCount = 7 end
+                    _pvEnhFive = info and info.power == "MAELSTROM_WEAPON"
                 end
+                if _pvTsEnabled and _pvEnhFive and _pvThreshCount < 7 then _pvThreshCount = 7 end
                 local _pvPartialOnly = _pvTsEntry2 and _pvTsEntry2.thresholdPartialOnly
                 if _pvPartialOnly == nil then _pvPartialOnly = sp.thresholdPartialOnly end
                 local _pvReverse = _pvTsEntry2 and _pvTsEntry2.thresholdReverse
                 if _pvReverse == nil then _pvReverse = sp.thresholdReverse end
+                -- A warrior's charge bars take every card as "From", as live.
+                if cf == "WARRIOR" then _pvReverse = false end
                 if _pvReverse then _pvPartialOnly = false end
                 -- The random fill only: a threshold or band colors it when the value reaches it, as live.
                 local filledCount = _previewPipCount
@@ -1265,14 +1387,16 @@ initFrame:SetScript("OnEvent", function(self)
                 local tb = _pvTsEntry2 and _pvTsEntry2.thresholdB or sp.thresholdB
                 local useThresh = _pvTsEnabled and ((_pvReverse and filledCount <= _pvThreshCount)
                     or ((not _pvReverse) and filledCount >= _pvThreshCount))
-                if _pvBandOn then
+                if _pvBandOn and not _pvEnhFive then  -- Enhance Five Bar takes no bands, as live
                     local band = FindCountBand(_pvBands, filledCount, _pvBandRev)
                     useThresh = band ~= nil
                     if band then tr, tg, tb = band.r or 1, band.g or 1, band.b or 1 end
                 end
                 -- Recolor Text Instead: the count text takes the color, the pips stay at base.
+                -- Runes without Simple Runes have no count text and take the color, as live.
                 pc._pvTextCol = nil
-                if _pvTsEntry2 and _pvTsEntry2.thresholdTextInstead and sp.showText then
+                if _pvTsEntry2 and _pvTsEntry2.thresholdTextInstead and sp.showText
+                    and (cf ~= "DEATHKNIGHT" or sp.runesSimple) then
                     if useThresh then pc._pvTextCol = { tr, tg, tb } end
                     useThresh = false
                 end
@@ -1309,8 +1433,6 @@ initFrame:SetScript("OnEvent", function(self)
                     elseif sp.darkTheme then
                         local _dbr, _dbg, _dbb = EllesmereUI.GetDarkModeBg()
                         pip._bg:SetColorTexture(_dbr, _dbg, _dbb, 1)
-                    elseif sp.classColored then
-                        pip._bg:SetColorTexture(pr * 0.5, pg * 0.5, pb * 0.5, 0.5)
                     else
                         pip._bg:SetColorTexture(sp.bgR, sp.bgG, sp.bgB, sp.bgA)
                     end
@@ -1321,8 +1443,6 @@ initFrame:SetScript("OnEvent", function(self)
                         if sp.darkTheme then
                             br, bgg, bb = EllesmereUI.GetDarkModeBg()
                             ba = 1
-                        elseif sp.classColored then
-                            br, bgg, bb, ba = pr * 0.5, pg * 0.5, pb * 0.5, 0.5
                         end
                         ns.ERB_BgTexture(pip._bg, p.general.barTextureBg and not pvPipBg
                             and (sp.fillOpacity or 100) >= 100 and EllesmereUI.ResolveTexturePath(_G._ERB_BarTextures, p.general.barTexture, nil), br, bgg, bb, ba)
@@ -1388,8 +1508,8 @@ initFrame:SetScript("OnEvent", function(self)
                     if not (baseFill and pvEachDir) then pip._fill:SetAlpha(_pvPipOp) end
                     pip._bg:SetAlpha((active and (_pvPipOp < 1 or pvPipBg)) and 0 or 1)
 
-                    -- DK rune durations: fake cooldown numbers on unfilled pips
-                    if cf == "DEATHKNIGHT" and sp.showText then
+                    -- DK rune durations: fake cooldown numbers on unfilled pips (none under Simple Runes)
+                    if cf == "DEATHKNIGHT" and sp.showText and not sp.runesSimple then
                         if not pip._pvCdText then
                             local overlay = CreateFrame("Frame", nil, pip)
                             overlay:SetAllPoints(pip)
@@ -1460,7 +1580,8 @@ initFrame:SetScript("OnEvent", function(self)
                         (on and sp.edgeSepV ~= false) and slots or nil, numPips, false, false)
                 end
 
-                -- Hide bar fill / ticks left from a previous build
+                -- Hide bar background / fill / ticks left from a bar-type resource
+                if pc._barBg then pc._barBg:Hide() end
                 if pc._barFill then pc._barFill:Hide() end
                 if pc._previewTicks then
                     for i = 1, #pc._previewTicks do pc._previewTicks[i]:Hide() end
@@ -1594,9 +1715,9 @@ initFrame:SetScript("OnEvent", function(self)
                 pc._pipBarBg:Hide()
             end
 
-            -- Count text (centered on bar); DK uses per-pip durations instead
-            local isDK = cf == "DEATHKNIGHT"
-            if sp.showText and pc._countText and not isDK then
+            -- Count text (centered on bar); a DK without Simple Runes uses per-pip durations instead
+            local runeTimers = cf == "DEATHKNIGHT" and not sp.runesSimple
+            if sp.showText and pc._countText and not runeTimers then
                 SetPVFont(pc._countText, FONT_PATH, sp.textSize)
                 pc._countText:ClearAllPoints()
                 local _pvTA = sp.textAnchor or "CENTER"
@@ -1781,29 +1902,9 @@ initFrame:SetScript("OnEvent", function(self)
             local totalW = p.primary.width or 214
             pipC:SetSize(totalW, pipH)
             pipC:SetPoint("CENTER", container, "CENTER", 0, 0)
-
-            local bg = pipC:CreateTexture(nil, "BACKGROUND")
-            bg:SetAllPoints()
-            UnsnapTex(bg)
-            pipC._barBg = bg
-
-            -- Fill: status-bar style via texture + width clipping
-            local fill = pipC:CreateTexture(nil, "ARTWORK")
-            fill:SetPoint("LEFT")
-            fill:SetHeight(pipH)
-            local texKey = p.general.barTexture or "none"
-            local texLookup = _G._ERB_BarTextures or {}
-            local texPath = texLookup[texKey]
-            if texPath then
-                fill:SetTexture(texPath)
-            else
-                fill:SetTexture("Interface\\Buttons\\WHITE8x8")
-            end
-            UnsnapTex(fill)
-            pipC._barFill = fill
         else
             -- pipWidth is the TOTAL bar width, divided evenly across pips; remainder pixels go into pip widths, never spacing.
-            local numPips = PreviewPipCount()
+            local numPips = PreviewPipCount(sp)
             local totalW = sp.pipWidth
             local pipSp = sp.pipSpacing
             local baseW = math.floor((totalW - (numPips - 1) * pipSp) / numPips)
@@ -1828,10 +1929,6 @@ initFrame:SetScript("OnEvent", function(self)
                 if sp.darkTheme then
                     local _dbr, _dbg, _dbb = EllesmereUI.GetDarkModeBg()
                     bg:SetColorTexture(_dbr, _dbg, _dbb, 1)
-                elseif sp.classColored then
-                    local cc = CLASS_COLORS[classFile]
-                    local cr, cg, cb = cc and cc[1] or 0.95, cc and cc[2] or 0.90, cc and cc[3] or 0.60
-                    bg:SetColorTexture(cr * 0.5, cg * 0.5, cb * 0.5, 0.5)
                 else
                     bg:SetColorTexture(sp.bgR, sp.bgG, sp.bgB, sp.bgA)
                 end
@@ -2503,11 +2600,8 @@ initFrame:SetScript("OnEvent", function(self)
         row.input = input
 
         -- Commit on focus loss. Enter clears focus -> triggers this; Escape sets _cancelCommit so leaving the field discards the typed text.
-        local function CommitInput(self)
+        local function CommitInput(self, ent, band)
             if self._cancelCommit then self._cancelCommit = nil; return end
-            local ent = CurrentBandEntry()
-            local band = ent and ent.bands and ent.bands[row._idx]
-            if not band then return end
             local val = tonumber(self:GetText())
             if val then
                 local pctMax = _bandPercentMax or 100
@@ -2521,7 +2615,12 @@ initFrame:SetScript("OnEvent", function(self)
         end
         input:SetScript("OnEditFocusLost", function(self)
             if self._cancelCommit then self._cancelCommit = nil; return end
-            BandWrite(self, CommitInput, self)
+            -- A row hidden by its band's delete has no band left to commit. An
+            -- undo step opened here would replace the delete's own running step.
+            local ent = CurrentBandEntry()
+            local band = ent and ent.bands and ent.bands[row._idx]
+            if not band then return end
+            BandWrite(self, CommitInput, self, ent, band)
         end)
         input:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
         input:SetScript("OnEscapePressed", function(self) self._cancelCommit = true; self:ClearFocus(); RefreshBandEditor() end)
@@ -2681,7 +2780,7 @@ initFrame:SetScript("OnEvent", function(self)
     -- matching spell wins, and rows drag to reorder like BuildCogPopup's 'reorder' row.
     -- Buff Colors and Spender Colors each build one. o = { field, title, addLabel }
     -- (title/addLabel already localized). Returns Show(params), params =
-    -- { getBarData, refreshFn, entryIdx, anchor }; the popup is built on first Show.
+    -- { getBarData, refreshFn, entryIdx, anchor, undoLabel }; the popup is built on first Show.
     local function MakeColorListEditor(o)
         local field = o.field
         local POPUP_W, ROW_H = 320, 26
@@ -2703,6 +2802,39 @@ initFrame:SetScript("OnEvent", function(self)
             local ent = CurrentEntry()
             local list = ent and ent[field]
             return list and list[row._idx]
+        end
+        local function ItemColor(e)
+            if not e then return 0.2, 0.6, 1.0, 1 end
+            return e.r or 0.2, e.g or 0.6, e.b or 1.0, e.a or 1
+        end
+
+        -- Undo: a step keeps the entry it was made on (by undo time the popup may
+        -- show another one). Root returns that entry while its bar data holds it;
+        -- After runs once undo or redo wrote it: selects the entry in the open
+        -- threshold editor and redraws the bar and the popup.
+        local function UndoTarget()
+            local ent, getBar, refresh = CurrentEntry(), getBarData, refreshFn
+            local function Root()
+                local bd = getBar and getBar()
+                if ent and bd and bd.thresholdSpecs and tContains(bd.thresholdSpecs, ent) then return ent end
+            end
+            local function After()
+                if _openThrPage and _openThrPage._selectEntry then _openThrPage._selectEntry(ent) end
+                if refresh then refresh() end
+                if popup:IsShown() then
+                    if CurrentEntry() == ent then Refresh() else popup:Hide() end
+                end
+            end
+            return Root, After
+        end
+        -- Runs fn(...), which edits the entry's list, as one undo step; one that
+        -- changed nothing leaves no step and no barrier.
+        local function ListWrite(frame, fn, ...)
+            local root, after = UndoTarget()
+            local u = EllesmereUI._UndoInputBegin(popup, frame, nil, after, "diff", nil, root, true)
+            if u and not u.input then u.quiet, u.softRefresh = true, true end
+            fn(...)
+            EllesmereUI._UndoInputEnd(u)
         end
 
         local function OnPopupUpdate(pp)
@@ -2760,6 +2892,25 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI._popupFrames[#EllesmereUI._popupFrames + 1] = { popup = popup }
             EllesmereUI:RegisterOnHide(function() popup:Hide() end)
             EllesmereUI:RegisterOnCollapse(function(on) if on then popup:Hide() end end)
+            -- Undo: steps carry the popup's title. A color step keeps its list
+            -- item, not the row's index; a gone item leaves the step stale.
+            popup._undoTag = o.title
+            popup._swatchRow = {}
+            popup._undoResolve = function(set, _, diffOnly)
+                if diffOnly then return nil, set end
+                local row = popup._swatchRow[set]
+                local item = row and RowItem(row)
+                if not item then return end
+                local root, after = UndoTarget()
+                return function()
+                    local ent = root()
+                    if not (ent and ent[field] and tContains(ent[field], item)) then return {} end
+                    return ItemColor(item)
+                end, function(r, g, b, a)
+                    item.r, item.g, item.b, item.a = r, g, b, a
+                    after()
+                end
+            end
 
             local titleFS = EllesmereUI.MakeFont(popup, 13, nil, 1, 1, 1)
             titleFS:SetAlpha(0.7)
@@ -2779,13 +2930,14 @@ initFrame:SetScript("OnEvent", function(self)
             albl:SetAlpha(0.5); albl:SetPoint("CENTER"); albl:SetText(o.addLabel)
             addBtn:SetScript("OnEnter", function() albl:SetAlpha(0.7); addBtn._border:SetColor(1, 1, 1, 0.6) end)
             addBtn:SetScript("OnLeave", function() albl:SetAlpha(0.5); addBtn._border:SetColor(1, 1, 1, 0.4) end)
-            addBtn:SetScript("OnClick", function()
+            local function AddItem()
                 local ent = CurrentEntry(); if not ent then return end
                 if not ent[field] then ent[field] = {} end
                 ent[field][#ent[field] + 1] = { spellID = nil, r = 0.2, g = 0.6, b = 1.0, a = 1 }
                 if refreshFn then refreshFn() end
                 Refresh()
-            end)
+            end
+            addBtn:SetScript("OnClick", function(self) ListWrite(self, AddItem) end)
         end
 
         local function EnsureRow(k)
@@ -2857,20 +3009,17 @@ initFrame:SetScript("OnEvent", function(self)
                 RefreshName()
                 if refreshFn then refreshFn() end
             end
-            input:SetScript("OnEditFocusLost", CommitInput)
+            input:SetScript("OnEditFocusLost", function(self) ListWrite(self, CommitInput, self) end)
             input:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
             input:SetScript("OnEscapePressed", function(self) self._cancelCommit = true; self:ClearFocus(); Refresh() end)
 
+            local function SwatchSet(r, g, b, a)
+                local e = RowItem(row)
+                if e then e.r, e.g, e.b, e.a = r, g, b, a; if refreshFn then refreshFn() end end
+            end
+            popup._swatchRow[SwatchSet] = row
             local swatch, swatchSnap = EllesmereUI.BuildColorSwatch(rf, rf:GetFrameLevel() + 3,
-                function()
-                    local e = RowItem(row)
-                    if not e then return 0.2, 0.6, 1.0, 1 end
-                    return e.r or 0.2, e.g or 0.6, e.b or 1.0, e.a or 1
-                end,
-                function(r, g, b, a)
-                    local e = RowItem(row)
-                    if e then e.r, e.g, e.b, e.a = r, g, b, a; if refreshFn then refreshFn() end end
-                end, true, 19)
+                function() return ItemColor(RowItem(row)) end, SwatchSet, true, 19)
             swatch:SetPoint("RIGHT", rf, "RIGHT", -24, 0)
             row.swatch = swatch
             row.swatchSnap = swatchSnap
@@ -2883,14 +3032,15 @@ initFrame:SetScript("OnEvent", function(self)
             delIcon:SetAllPoints(); delIcon:SetTexture(_bandCloseIcon); delIcon:SetAlpha(0.4)
             delBtn:SetScript("OnEnter", function() delIcon:SetAlpha(0.9) end)
             delBtn:SetScript("OnLeave", function() delIcon:SetAlpha(0.4) end)
-            delBtn:SetScript("OnClick", function()
+            local function DeleteItem()
                 local ent = CurrentEntry()
                 if ent and ent[field] and ent[field][row._idx] then
                     table.remove(ent[field], row._idx)
                     if refreshFn then refreshFn() end
                     Refresh()
                 end
-            end)
+            end
+            delBtn:SetScript("OnClick", function(self) ListWrite(self, DeleteItem) end)
             row.delBtn = delBtn
 
             rows[k] = row
@@ -2978,9 +3128,10 @@ initFrame:SetScript("OnEvent", function(self)
                 insLine:Hide()
                 d.row = nil; d.active = false
                 if list and from and from ~= to then
-                    local mv = table.remove(list, from)
-                    table.insert(list, to, mv)
-                    if refreshFn then refreshFn() end
+                    ListWrite(row.frame, function()
+                        table.insert(list, to, table.remove(list, from))
+                        if refreshFn then refreshFn() end
+                    end)
                 end
                 Refresh()
             end
@@ -2993,6 +3144,9 @@ initFrame:SetScript("OnEvent", function(self)
             entryIdx   = params.entryIdx
             local ent = CurrentEntry()
             if ent and not ent[field] then ent[field] = {} end
+            popup._undoOwner, popup._undoLabel = params.anchor, params.undoLabel
+            EllesmereUI._UndoStamp(popup)
+            if _openThrPage then _openThrPage._listPopup = popup end  -- closes with it (ThrPageClosed)
             Refresh()
             popup:ClearAllPoints()
             popup:SetPoint("TOP", params.anchor, "BOTTOM", 0, -4)
@@ -3499,6 +3653,9 @@ initFrame:SetScript("OnEvent", function(self)
                     local o = bandPopup._undoOwner
                     if not (o and o:IsVisible()) then bandPopup:Hide() end
                 end
+                -- So does a Buff Colors or Spender Colors popup.
+                local lp = thrPage._listPopup
+                if lp and lp:IsShown() and not lp._undoOwner:IsVisible() then lp:Hide() end
                 -- Undo the stretch unless a search pass has resized the page since
                 if thrGrewTo and math.abs(content:GetHeight() - thrGrewTo) < 0.5 then
                     content:SetHeight(thrGrewFrom)
@@ -4075,6 +4232,7 @@ initFrame:SetScript("OnEvent", function(self)
                 end,
                 function(r, g, b, a)
                     local ent = CurEntry(); if not ent then return end
+                    EllesmereUI._PickerKeys(ent, nil, "thresholdR", "thresholdG", "thresholdB", "thresholdA")
                     ent.thresholdR, ent.thresholdG, ent.thresholdB, ent.thresholdA = r, g, b, a
                     if cfg.swatchRefreshFn then cfg.swatchRefreshFn() else cfg.refreshFn() end
                 end, true, 19)
@@ -4177,6 +4335,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ShowBuffEditor({
                         getBarData = cfg.getBarData, refreshFn = cfg.refreshFn,
                         entryIdx = _selectedIdx, anchor = self,
+                        undoLabel = thrPage and thrPage._undoLabel,
                     })
                 end)
                 local buffToggle
@@ -4211,6 +4370,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ShowSpenderEditor({
                         getBarData = cfg.getBarData, refreshFn = cfg.refreshFn,
                         entryIdx = _selectedIdx, anchor = self,
+                        undoLabel = thrPage and thrPage._undoLabel,
                     })
                 end)
                 local spToggle
@@ -4593,8 +4753,8 @@ initFrame:SetScript("OnEvent", function(self)
                 elseif firstSID and EllesmereUI.IS_FOREVER then
                     classFile = EllesmereUI.SpecClassOf(firstSID)
                 end
-                local cc = classFile and CLASS_COLORS[classFile]
-                if cc then ef._specLbl:SetTextColor(cc[1], cc[2], cc[3], 1)
+                local cc = classFile and EllesmereUI.CLASS_COLOR_MAP[classFile]
+                if cc then ef._specLbl:SetTextColor(cc.r, cc.g, cc.b, 1)
                 else ef._specLbl:SetTextColor(1, 1, 1, 1) end
 
                 -- Talent variants are single-spec only: "All Specs"/multi-spec entries span specs, so a talent gate is meaningless. Hide "Add Variant" there and strip any stale gate.
@@ -4649,6 +4809,13 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         settingsBtn:SetScript("OnClick", function() ToggleFrame() end)
+        -- Compare Profiles: Hold to Peek rebuilds the page; an open editor
+        -- opens again on the new build (known by its section).
+        if EllesmereUI.CompareKeepOpen and cfg.pageHdr then
+            EllesmereUI.CompareKeepOpen("ERB:" .. tostring(rawget(cfg.pageHdr, "_sectionName")),
+                function() return thrPage ~= nil and thrPage:IsShown() end,
+                function() if not (thrPage and thrPage:IsShown()) then ToggleFrame() end end)
+        end
         -- Close on page switch or main panel close. Hidden inside its page's own
         -- hide, the editor may get no OnHide of its own (the engine's cascade
         -- order decides), so it also leaves the spec / talent watcher here (a
@@ -4941,8 +5108,8 @@ initFrame:SetScript("OnEvent", function(self)
         local fR, fG, fB, fA = cb.fillR, cb.fillG, cb.fillB, 1
         if cb.classColored == true then
             local _, cf = UnitClass("player")
-            local cc = cf and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
-            if cc then fR, fG, fB = cc.r, cc.g, cc.b end
+            local cc = cf and CLASS_COLORS[cf]
+            if cc then fR, fG, fB = cc[1], cc[2], cc[3] end
         end
         local fillOp = (cb.fillOpacity or 100) / 100
         if blizzKit then
@@ -5874,6 +6041,38 @@ initFrame:SetScript("OnEvent", function(self)
             -- Header shown again from the cache: take the hint back before the update sizes it.
             if not IsPreviewHintDismissed() then RehomeHint(PAGE_TOTEM) end
             UpdateTotemPreview()
+        end
+    end
+
+    -- The panel shown again on the page it closed on (back from Unlock Mode
+    -- too) runs no page callback: that page's preview takes the current sizes.
+    EllesmereUI:RegisterOnShow(function()
+        if EllesmereUI:GetActiveModule() ~= "EllesmereUIResourceBars" then return end
+        local pageName = EllesmereUI:GetActivePage()
+        if pageName == PAGE_DISPLAY then
+            UpdatePreviewHeader()
+        elseif pageName == PAGE_CASTBAR then
+            UpdateCastBarPreview()
+        elseif pageName == PAGE_GCD then
+            ns._ERB_OptEnv.UpdateGCDPreview()
+        elseif pageName == PAGE_TOTEM then
+            ns._ERB_OptEnv.UpdateTotemPreview()
+        end
+    end)
+
+    -- Compare Profiles' peek repaints the open page's header preview under
+    -- the other profile (the Display preview sizes the header itself).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIResourceBars = function()
+        local page, env = EllesmereUI:GetActivePage(), ns._ERB_OptEnv
+        if page == PAGE_DISPLAY then
+            UpdatePreviewHeader()
+        elseif page == PAGE_CASTBAR then
+            UpdateCastBarPreview()
+        elseif page == PAGE_GCD and env and env.UpdateGCDPreview then
+            env.UpdateGCDPreview()
+        elseif page == PAGE_TOTEM and env and env.UpdateTotemPreview then
+            env.UpdateTotemPreview()
         end
     end
 

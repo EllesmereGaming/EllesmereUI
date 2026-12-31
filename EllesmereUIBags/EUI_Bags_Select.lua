@@ -34,6 +34,7 @@ ns.PIN_PLUS_TIP = "Pin an Item"
 ns.ASSIGN_PLUS_TIP = "Assign an item to this category"
 do
     local function PlusOnEnter(self)
+        if self._plusOff then return end  -- looks like an empty slot (ns.SyncPlusCells)
         self._hover = true
         self.plus:SetTextColor(1, 1, 1, 1)
         EUI.ShowWidgetTooltip(self, self._plusTip)
@@ -75,6 +76,7 @@ function ns.PinCursorItem()
     if not pinned then ClearCursor(); return true end
     if not IsItemPinned(pinned, cursorLink, itemID) then
         pinned[NormalizePinKey(cursorLink, itemID)] = IsGearItem(cursorLink) and 1 or 999
+        EUI_CategoryManager:OnJunkChanged()
     end
     ClearCursor()
     EUI_Bags:RefreshInventory()
@@ -82,31 +84,50 @@ function ns.PinCursorItem()
 end
 
 -- Assigns the item on the cursor to the category catKey (the assign "+"
--- overlay, a Compact drop zone) and refreshes; returns true when it did.
-function ns.AssignCursorItem(catKey)
+-- overlay, a Compact drop zone) and refreshes; returns true when the cursor held
+-- an item. win: the "+" cell's window. In the bank an item from outside it goes
+-- in too, and is filed only once it does (no room, a refund kept: left as it was).
+function ns.AssignCursorItem(catKey, win)
     local cursorType, itemID = GetCursorInfo()
     if cursorType ~= "item" or not itemID or not catKey then return false end
-    EUI_CategoryManager:AssignItem(itemID, catKey)
+    local function File()
+        EUI_CategoryManager:AssignItem(itemID, catKey)
+        ns.RepaintShared()
+    end
+    if win and win ~= EUI_Bags and win.PlaceHeldItem(File) then return true end
     ClearCursor()
-    EUI_Bags:RefreshInventory()
+    File()
     return true
 end
 
 -- The "+" overlays lie over an empty slot's item button and its overlays (the
 -- window's level + 9 to + 15, ns.PinItemButton), so each placement levels them
 -- from the window's current level: 100 over a window at level 1
-local function OverSlots(ov)
-    ov:SetFrameLevel(EUI_Bags:GetFrameLevel() + 99)
+local function OverSlots(ov, win)
+    ov:SetFrameLevel((win or EUI_Bags):GetFrameLevel() + 99)
     return ov
+end
+
+-- A press or drop on a hidden "+" cell (ns.PlusCellsOn) pins and assigns
+-- nothing. It acts as the empty space it looks like: an item from outside the
+-- cell's window goes to a free slot, any other stays on the cursor.
+local function HiddenPlusPress(self)
+    if ns.PlusCellsOn() then return false end
+    self._win.PlaceHeldItem()
+    return true
 end
 
 -- Pin "+" overlay: a click-catcher frame placed over a regular empty slot
 local function GetOrCreatePinOverlay()
     if EUI_Bags._pinOverlayBtn then return OverSlots(EUI_Bags._pinOverlayBtn) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.PIN_PLUS_TIP)
+    ov._win = EUI_Bags
     ns.SizeSlot(ov)
-    ov:SetScript("OnReceiveDrag", ns.PinCursorItem)
+    ov:SetScript("OnReceiveDrag", function(self)
+        if not HiddenPlusPress(self) then ns.PinCursorItem() end
+    end)
     ov:SetScript("OnClick", function(self)
+        if HiddenPlusPress(self) then return end
         -- Click-to-place also pins
         if ns.PinCursorItem() then return end
         -- Controller cursor on screen: select mode hit-tests the hidden
@@ -126,16 +147,22 @@ local function GetOrCreatePinOverlay()
 end
 
 -- Assign "+" overlay: click/drag an item to assign to a category; pooled so multiple sections can show one simultaneously.
-local _assignOverlays = {}
+-- One pool per window (the bags, the bank): a pass hides and reuses only its own window's.
+local _assignPools = {}  -- win -> its overlays (n: how many its last pass placed)
+local _assignOverlays = { n = 0 }  -- the window being laid out's pool
 local _assignOverlayIdx = 0
+local _assignWin  -- that window
 
 local function GetOrCreateAssignOverlay()
     _assignOverlayIdx = _assignOverlayIdx + 1
-    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx]) end
+    _assignOverlays.n = _assignOverlayIdx
+    if _assignOverlays[_assignOverlayIdx] then return OverSlots(_assignOverlays[_assignOverlayIdx], _assignWin) end
     local ov = ns.CreatePlusButton(EUI_Bags, ns.ASSIGN_PLUS_TIP)
+    ov._win = _assignWin or EUI_Bags  -- the pool's window
     ns.SizeSlot(ov)
     local function DoAssign(self)
-        if ns.AssignCursorItem(self._assignCatKey) then return end
+        if HiddenPlusPress(self) then return end
+        if ns.AssignCursorItem(self._assignCatKey, self._win) then return end
         -- No cursor item: enter assign select mode (like pin select)
         if self._assignCatKey then
             -- Controller cursor on screen: select mode hit-tests the hidden
@@ -154,14 +181,94 @@ local function GetOrCreateAssignOverlay()
     ov:SetScript("OnClick", DoAssign)
     ov:Hide()
     _assignOverlays[_assignOverlayIdx] = ov
-    return OverSlots(ov)
+    return OverSlots(ov, _assignWin)
 end
 
-local function ResetAssignOverlays()
-    for i = 1, _assignOverlayIdx do
-        _assignOverlays[i]:Hide()
+-- A window's pass starts: its pool's overlays hide, and the pass fills that pool
+local function ResetAssignOverlays(win)
+    win = win or EUI_Bags
+    local pool = _assignPools[win]
+    if not pool then pool = { n = 0 }; _assignPools[win] = pool end
+    for i = 1, pool.n do pool[i]:Hide() end
+    pool.n = 0
+    _assignOverlays, _assignOverlayIdx, _assignWin = pool, 0, win
+end
+
+-- Show + Cells (bagPlusCells): nil = always, "shift" = while Shift is held,
+-- "drag" = only while the cursor holds an item, "never". With "shift" an item on the
+-- cursor does not show them, so a split stack is not assigned by accident. A
+-- hidden cell keeps its place and its mouse (the slot button under it never
+-- takes the click) and looks like an empty slot; with Close Up While Hidden
+-- (bagPlusCellsCollapse) the layout leaves it out and lays out again when it
+-- shows. "never" always leaves it out.
+function ns.PlusCellsOn()
+    local mode = BP().bagPlusCells
+    if mode == "shift" then return IsShiftKeyDown() and true or false end
+    if mode == "drag" then return GetCursorInfo() == "item" end
+    return mode ~= "never"
+end
+
+local function PlusLook(ov, on)
+    ov._plusOff = (not on) or nil
+    ov.plus:SetShown(on)
+    ov.bg:SetShown(on)
+    if not on then ns.EndPlusHover(ov) end
+end
+
+-- Whether the layout places the "+" cells: shown, or hidden in their room
+function ns.PlusCellsPlaced()
+    local p = BP()
+    if p.bagPlusCells == "never" then return false end
+    return p.bagPlusCellsCollapse ~= true or ns.PlusCellsOn()
+end
+
+-- Listens for Shift only in While Holding Shift with a window open (closing:
+-- the window whose OnHide asks)
+local plusKeyWatch
+function ns.WatchPlusKey(closing)
+    local want = false
+    if BP().bagPlusCells == "shift" then
+        for _, w in ipairs(ns.Windows) do
+            if w ~= closing and w:IsVisible() then want = true; break end
+        end
     end
-    _assignOverlayIdx = 0
+    if want then
+        if not plusKeyWatch then
+            plusKeyWatch = CreateFrame("Frame")
+            plusKeyWatch:SetScript("OnEvent", function(_, _, key)
+                if key == "LSHIFT" or key == "RSHIFT" then ns.SyncPlusCells() end
+            end)
+        end
+        plusKeyWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    elseif plusKeyWatch then
+        plusKeyWatch:UnregisterEvent("MODIFIER_STATE_CHANGED")
+    end
+end
+
+-- Paints the placed pin and assign cells for the current mode, cursor and
+-- Shift; a layout drawn without them (or with them) for another state lays
+-- out again (win._plusLaidOut: whether the window's last Grid pass placed its
+-- "+" cells, nil when its view has none)
+function ns.SyncPlusCells()
+    ns.WatchPlusKey()  -- the option or the profile may have changed
+    ns.CompactZonesSync()
+    local on = ns.PlusCellsOn()
+    local placed, again = ns.PlusCellsPlaced(), false
+    for _, w in ipairs(ns.Windows) do
+        if w._plusLaidOut ~= nil and w._plusLaidOut ~= placed then
+            w._plusLaidOut = nil
+            if w:IsVisible() then
+                again = true
+                w:RefreshInventory()
+            end
+        end
+    end
+    if again then return end  -- those passes came through here
+    for _, pool in pairs(_assignPools) do
+        for i = 1, pool.n do PlusLook(pool[i], on) end
+    end
+    local pin = EUI_Bags._pinOverlayBtn
+    if pin then PlusLook(pin, on) end
 end
 
 ExitPinSelectMode = function()
@@ -192,6 +299,35 @@ end
 function ns.RefreshOpenBank()
     local bank = _G.EUI_BankFrame
     if bank then bank:RefreshBank() end
+end
+
+-- whether the open bank shows the Warband's side (the bags then dim what it
+-- cannot take)
+function ns.WarbandShown()
+    local bank = _G.EUI_BankFrame
+    return bank and bank:IsVisible() and bank.IsWarbandView and bank:IsWarbandView() and true or false
+end
+
+-- a change to what the windows share (the categories, their groups, order,
+-- collapse, filing and looks): on the next frame every open one repaints once
+-- (the bags, the bank, the detached reagent bag, the customization panel),
+-- however many changes this frame makes. Nothing while none is open.
+local repaintQueued = false
+local function RepaintOpen()
+    repaintQueued = false
+    for _, w in ipairs(ns.Windows) do
+        if w:IsVisible() then w:RefreshInventory() end
+    end
+    if EUI_BagsReagent:IsVisible() then EUI_BagsReagent:RefreshInventory() end
+    if ns.RepaintVisibility then ns.RepaintVisibility() end
+end
+function ns.RepaintShared()
+    if repaintQueued then return end
+    local open = EUI_BagsReagent:IsVisible()
+    for _, w in ipairs(ns.Windows) do open = open or w:IsVisible() end
+    if not open then return end
+    repaintQueued = true
+    C_Timer.After(0, RepaintOpen)
 end
 
 -------------------------------------------------------------------------------
@@ -231,6 +367,11 @@ local function ExitAssignSelectMode()
     end
     local sf = EUI_Bags._scrollFrame
     if sf then sf:SetFrameStrata(EUI_Bags:GetFrameStrata()) end
+    local bank = _G.EUI_BankFrame
+    if bank and bank._assignRaised then
+        bank._assignRaised = nil
+        bank._scrollFrame:SetFrameStrata(bank:GetFrameStrata())
+    end
     -- The coins mark mode put on junk items go
     if wasJunk then ns.PaintJunkModeMarks() end
     -- The coin goes back into the header's layer and takes its own clicks again
@@ -246,13 +387,13 @@ end
 -- only over the scroll frame (rows scrolled out of view stay shown under the
 -- header, the footer or outside the window; the scroll frame only clips them).
 -- Cursor / each button's OWN effective scale: GetRect() is in button units.
--- withBank (mark mode): the open bank's slots and rows count too, under its
--- own scroll frame; the bags win where the two windows overlap.
+-- withBank (mark and assign modes): the open bank's slots and rows count too,
+-- under its own scroll frame; the bags win where the two open windows overlap.
 function ns.SelectSlotUnderCursor(withBank)
     if ns.OfflineUp and ns.OfflineUp() then return nil end  -- an alt's items aren't real slots
     local sf = EUI_Bags._scrollFrame
     local pool, rows = itemSlots, ns.ListRows
-    if not (sf and sf:IsMouseOver()) then
+    if not (sf and sf:IsVisible() and sf:IsMouseOver()) then
         local bank = withBank and _G.EUI_BankFrame
         local bsf = bank and bank:IsShown() and bank._scrollFrame
         if not (bsf and bsf:IsMouseOver()) then return nil end
@@ -279,15 +420,16 @@ end
 
 -- Mark mode going on or off: the coin on every shown junk item, in the bags
 -- and the open bank (on while the mode is; off again after it, except where
--- Show Coin Icon keeps it on the bag window's grid). One pass per switch.
+-- Show Coin Icon keeps it on the grid slots). One pass per switch.
 local function MarkJunkPool(pool, optCoin)
     if not pool then return end
     local marking = EUI_Bags._junkMode
     local keep = marking or (optCoin and BP().bagShowJunkCoin == true)
     for _, btn in pairs(pool) do
         if (marking or btn._junkCoin) and btn:IsShown() and btn:GetParent():IsShown() then
-            local id = keep and C_Container.GetContainerItemID(btn:GetParent():GetID(), btn:GetID())
-            ns.PaintJunkCoin(btn, id and EUI_CategoryManager:IsJunk(id) or false)
+            local bag, slot = btn:GetParent():GetID(), btn:GetID()
+            local id = keep and C_Container.GetContainerItemID(bag, slot)
+            ns.PaintJunkCoin(btn, id and EUI_CategoryManager:IsJunk(id, nil, nil, C_Container.GetContainerItemLink(bag, slot), bag, slot) or false)
         end
     end
 end
@@ -296,7 +438,7 @@ function ns.PaintJunkModeMarks()
     MarkJunkPool(ns.ListRows)
     local bank = _G.EUI_BankFrame
     if bank and bank:IsShown() and not (ns.BankOfflineUp and ns.BankOfflineUp()) then
-        MarkJunkPool(bank._bankSlots)
+        MarkJunkPool(bank._bankSlots, true)
         MarkJunkPool(bank._bankRows)
     end
 end
@@ -353,6 +495,12 @@ EnterAssignSelectMode = function(catKey, junk)
     -- Raise scroll frame above overlay
     local sf = EUI_Bags._scrollFrame
     if sf then sf:SetFrameStrata("FULLSCREEN_DIALOG") end
+    -- Assigning takes the open bank's items too (Junk Marker leaves the bank undimmed)
+    local bank = not junk and _G.EUI_BankFrame
+    if bank and bank:IsShown() and bank._scrollFrame then
+        bank._scrollFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+        bank._assignRaised = true
+    end
 
     local FindBtnUnderCursor = ns.SelectSlotUnderCursor
 
@@ -391,13 +539,12 @@ EnterAssignSelectMode = function(catKey, junk)
             local x, y = GetCursorPosition()
             local sf = EUI_Bags._scrollFrame
             local s = sf and sf:GetVerticalScroll() or 0
-            local junkMode = EUI_Bags._junkMode
-            local bsf = junkMode and _G.EUI_BankFrame and _G.EUI_BankFrame._scrollFrame
+            local bsf = _G.EUI_BankFrame and _G.EUI_BankFrame._scrollFrame
             local bs = bsf and bsf:GetVerticalScroll() or 0
             if x == lastX and y == lastY and s == lastScroll and bs == lastBankScroll and not self._hoverDirty then return end
             lastX, lastY, lastScroll, lastBankScroll = x, y, s, bs
             self._hoverDirty = nil
-            local btn = FindBtnUnderCursor(junkMode)
+            local btn = FindBtnUnderCursor(true)
             if btn == hoveredBtn then return end
             ClearHover()
             if btn and btn.icon and btn.icon:IsShown() then
@@ -438,7 +585,7 @@ EnterAssignSelectMode = function(catKey, junk)
                 bank._closeBtn:Click()
                 return
             end
-            local btn = FindBtnUnderCursor(junkMode)
+            local btn = FindBtnUnderCursor(true)
             if btn then
                 local bagID = btn:GetParent():GetID()
                 local slotID = btn:GetID()
@@ -458,7 +605,7 @@ EnterAssignSelectMode = function(catKey, junk)
                             ClearHover()
                             EUI_CategoryManager:AssignItem(info.itemID, _assignSelectCatKey)
                             ExitAssignSelectMode()
-                            EUI_Bags:RefreshInventory()
+                            ns.RepaintShared()
                         end
                         return
                     end
@@ -648,6 +795,9 @@ function EUI_Bags:SyncHeaderIcons()
     self._sortBtn:SetShown(sortOn)
     local forever = ns.BagsForever()
     if sortOn or forever then prev, gap = self._sortBtn, 6 end
+    -- Lock Item Positions (EllesmereUIBags_SortLock.lua), off by default: beside Sort
+    local sortLock = ns.SyncSortLockIcon and ns.SyncSortLockIcon(prev, gap)
+    if sortLock then prev, gap = sortLock, 6 end
     local bagsOn = p.bagShowBagsIcon ~= false
     bags:ClearAllPoints()
     bags:SetPoint("RIGHT", prev, "LEFT", -gap, 0)
@@ -698,7 +848,7 @@ function EUI_Bags:SyncHeaderIcons()
     if forever then
         local search, header = self._searchBox, bags:GetParent()
         search:ClearAllPoints()
-        search:SetPoint("LEFT", header, "TOPLEFT", 45, header._foreverToolsY)
+        search:SetPoint("LEFT", header, "TOPLEFT", header._foreverSearchX, header._foreverToolsY)
         search:SetPoint("RIGHT", edge, "LEFT", -6, 0)
     end
     if not junkOn and self._junkMode then ExitAssignSelectMode() end
@@ -708,27 +858,40 @@ function EUI_Bags:SyncHeaderIcons()
     end
 end
 
+-- Did the player leave this bag out of junk selling (Blizzard's bag menu)?
+local function JunkSaleOff(bag)
+    if bag == 0 then return C_Container.GetBackpackSellJunkDisabled() end
+    return C_Container.GetBagSlotFlag(bag, Enum.BagSlotFlags.ExcludeJunkSell)
+end
+
 -- The slots one Sell Junk sweep may sell, gathered once as bag * 1000 + slot
 -- (ids holds each one's itemID): marked or grey junk worth something, outside
 -- WoW Forever's special bags, equipment sets and pins, and not still
 -- refundable (Blizzard's own right-click never sells those without asking, and
 -- a fresh purchase of a marked item would otherwise go unasked). Returns how
 -- many junk items it kept back (the summary counts them as not sold).
--- greys: every grey but the protected ones instead of what the Junk Marker
+-- A bag left out of junk selling keeps its greys, uncounted: only items marked
+-- as junk by hand sell from it.
+-- greys: every grey that is junk (IsGreyJunk) instead of what the Junk Marker
 -- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL).
 local function GatherJunkSlots(slots, ids, greys)
     local special = ns.SpecialBags()
     local setGear = EUI_CategoryManager:GetSetGearLookup()
     local pinned = PinnedItems()
     local kept = 0
+    EUI_CategoryManager:BeginFiling()
     for bag = 0, 5 do
         if not (special and special[bag]) then
+            local markedOnly = JunkSaleOff(bag)
             for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
                 local info = C_Container.GetContainerItemInfo(bag, slot)
                 local junk = info and info.itemID and (greys
-                    and info.quality == Enum.ItemQuality.Poor and not ns.IsItemProtected(info.itemID)
-                        and not EUI_CategoryManager:IsJunkBlocked(info.itemID)
-                    or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality))
+                    and info.quality == Enum.ItemQuality.Poor
+                        and EUI_CategoryManager:IsGreyJunk(info.itemID, nil, info.hyperlink, bag, slot)
+                    or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality, nil, info.hyperlink, bag, slot))
+                if junk and markedOnly then
+                    junk = not greys and EUI_CategoryManager:GetAssignment(info.itemID) == EUI_CategoryManager.JUNK_KEY
+                end
                 if junk then
                     local keep = info.hasNoValue or setGear[bag * 1000 + slot]
                         or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
@@ -746,6 +909,7 @@ local function GatherJunkSlots(slots, ids, greys)
             end
         end
     end
+    EUI_CategoryManager:EndFiling()
     return kept
 end
 
@@ -798,7 +962,7 @@ function EUI_Bags:SellJunk(force, greys)
         local tag = EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
         if sold > 0 then
             local msg = EllesmereUI.Lf("Sold %1$d junk item(s)", sold)
-            if earned > 0 then msg = msg .. "  " .. C_CurrencyInfo.GetCoinTextureString(earned) end
+            if earned > 0 then msg = msg .. "  " .. EllesmereUI.CoinString(earned) end
             EllesmereUI.Print(tag .. msg)
         end
         if left > 0 then
@@ -842,12 +1006,17 @@ function EUI_Bags:SellJunk(force, greys)
     step()
 end
 
--- Profile switch: the categories (Junk with them) and the header icons follow the new profile
+-- Profile switch: the window's spot, the categories (Junk with them), the
+-- header icons and the customization panel follow the new profile
 function EUI_Bags:OnProfileApplied()
+    -- Before the refresh, which sizes the window by its scale. Not there until
+    -- StartAddon, which places the window itself.
+    if ns.PlaceBagsForProfile then ns.PlaceBagsForProfile(true) end
     self.InvalidateSetCategories()
     self:SyncHeaderIcons()
-    if self:IsShown() then self:RefreshInventory() end
+    if self:IsShown() then self:RefreshInventory() else self:QueuePoolWarm() end
     ns.RefreshOpenBank()
+    if ns.PanelProfileApplied then ns.PanelProfileApplied() end
     EUI_CategoryManager:OnJunkChanged()  -- the new profile may switch the Junk Marker
 end
 end -- Junk Marker
@@ -969,6 +1138,7 @@ EnterPinSelectMode = function()
                         local itemLink = C_Container.GetContainerItemLink(bagID, slotID)
                         local pinKey = NormalizePinKey(itemLink, info.itemID)
                         pinned[pinKey] = (pinned[pinKey] or 0) + 1
+                        EUI_CategoryManager:OnJunkChanged()
                         ClearPinHover()
                         ExitPinSelectMode()
                         EUI_Bags:RefreshInventory()
@@ -985,17 +1155,10 @@ EnterPinSelectMode = function()
     end
     -- Position catcher over the scroll frame area
     local sf = EUI_Bags._scrollFrame
-    if sf and EUI.IS_FOREVER then
-        -- WoW Forever: the window can grow while open (fit to content), so the catcher follows the scroll frame.
+    if sf then
+        -- Anchored, not sized from GetRect: the window has its own scale and can grow while open.
         EUI_Bags._pinCatcher:ClearAllPoints()
         EUI_Bags._pinCatcher:SetAllPoints(sf)
-    elseif sf then
-        local l, b, w, h = sf:GetRect()
-        if l and b and w and h then
-            EUI_Bags._pinCatcher:ClearAllPoints()
-            EUI_Bags._pinCatcher:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l, b)
-            EUI_Bags._pinCatcher:SetSize(w, h)
-        end
     end
     EUI_Bags._pinCatcher._hoverDirty = true
     EUI_Bags._pinCatcher:RegisterEvent("PLAYER_REGEN_DISABLED")

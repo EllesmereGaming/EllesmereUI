@@ -71,7 +71,8 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
     -- Player-only hint: this is the compact mini cast bar under the player frame;
     -- the full-size one belongs to Resource & Cast Bars, deep-linked here. The page
     -- fully rebuilds on unit change, so gating on selectedUnit re-evaluates per unit.
-    if optState.selectedUnit == "player" then
+    -- A standalone has no Resource & Cast Bars to link to, so no hint.
+    if optState.selectedUnit == "player" and not EllesmereUI._IS_STANDALONE then
         local ar, ag, ab = EllesmereUI.GetAccentColor()
         ar, ag, ab = ar or 12/255, ag or 210/255, ab or 157/255
         local accentHex = EllesmereUI.HexColor(ar, ag, ab)
@@ -330,19 +331,26 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         }
     end
     -- Inline cast color swatch(es) on Show Cast Bar
-    if not EllesmereUI._prebuilding then
+    do
         local leftRgn = sharedCastRow1._leftRegion
         local function AddCastColorSwatch(tooltip, colorKey, fallback, disabledFn)
+            local function castColorGet()
+                local c = SGetSupported(colorKey)
+                c = c or fallback
+                return c.r, c.g, c.b, 1
+            end
+            local function castColorSet(r, g, b)
+                EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, colorKey)
+                SSetSupported(colorKey, { r = r, g = g, b = b })
+                ReloadAndUpdate(); UpdatePreview()
+            end
+            -- Compare Profiles' row pass takes only the setting (no swatch).
+            if EllesmereUI._prebuilding then
+                EllesmereUI.PrebuildSwatchCapture(leftRgn, castColorGet, castColorSet)
+                return
+            end
             local sw, updateSw = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
-                function()
-                    local c = SGetSupported(colorKey)
-                    c = c or fallback
-                    return c.r, c.g, c.b, 1
-                end,
-                function(r, g, b)
-                    SSetSupported(colorKey, { r = r, g = g, b = b })
-                    ReloadAndUpdate(); UpdatePreview()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                castColorGet, castColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(sw, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             sw:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, tooltip) end)
             sw:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
@@ -374,7 +382,7 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         else
             local fillSw, fillUpdate = AddCastColorSwatch("Fill Color", "castbarFillColor", { r = 1, g = 0.7, b = 0 })
             -- The player's Gradient is on: the fill color dims, and a click on it turns it off.
-            if castGradient then
+            if castGradient and fillSw then
                 local fillAlpha = EllesmereUI.GradientSibling(leftRgn, fillSw, {}, castGradient, true)
                 local function applyFillAlpha()
                     if fillUpdate then fillUpdate() end
@@ -687,17 +695,19 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline swatch on Bar Background; defaults to the cast bar's hardcoded black.
+    local bgSwGet = function()
+        local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
+        if c then return c.r, c.g, c.b end
+        return 0, 0, 0
+    end
+    local bgSwSet = function(r, g, b)
+        EllesmereUI._PickerKeys(UNIT_DB_MAP[optState.selectedUnit](), nil, "castBgColor")
+        UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castRow2._rightRegion, bgSwGet, bgSwSet)
     if not EllesmereUI._prebuilding then
         local rgn = castRow2._rightRegion
-        local bgSwGet = function()
-            local c = UNIT_DB_MAP[optState.selectedUnit]().castBgColor
-            if c then return c.r, c.g, c.b end
-            return 0, 0, 0
-        end
-        local bgSwSet = function(r, g, b)
-            UNIT_DB_MAP[optState.selectedUnit]().castBgColor = { r=r, g=g, b=b }
-            ReloadAndUpdate(); UpdatePreview()
-        end
         local bgSw, bgSwUpdate = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, bgSwGet, bgSwSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSw, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSw
@@ -821,18 +831,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch on Spell Name Size
+    local castSpellNameColorGet = function()
+        local c = SGetSupported("castSpellNameColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
+    end
+    local castSpellNameColorSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castTextRow._leftRegion, castSpellNameColorGet, castSpellNameColorSet)
     if not EllesmereUI._prebuilding then
         local snRgn = castTextRow._leftRegion
         local snSw = EllesmereUI.BuildColorSwatch(snRgn, snRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGetSupported("castSpellNameColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castSpellNameColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            castSpellNameColorGet,
+            castSpellNameColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         snSw:SetPoint("RIGHT", snRgn._lastInline or snRgn._control, "LEFT", -8, 0)
         snRgn._lastInline = snSw
     end
@@ -862,18 +875,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch on Duration Size
+    local castDurationColorGet = function()
+        local c = SGetSupported("castDurationColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
+    end
+    local castDurationColorSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castTextRow._rightRegion, castDurationColorGet, castDurationColorSet)
     if not EllesmereUI._prebuilding then
         local dtRgn = castTextRow._rightRegion
         local dtSw = EllesmereUI.BuildColorSwatch(dtRgn, dtRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGetSupported("castDurationColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castDurationColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            castDurationColorGet,
+            castDurationColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         dtSw:SetPoint("RIGHT", dtRgn._lastInline or dtRgn._control, "LEFT", -8, 0)
         dtRgn._lastInline = dtSw
     end
@@ -1021,18 +1037,21 @@ function ns.UFO_BuildCastBarSection(parent, y, ctx)
         })
     end
     -- Inline color swatch on Spell Target Size
+    local castSpellTargetColorGet = function()
+        local c = SGetSupported("castSpellTargetColor")
+        c = c or { r=1, g=1, b=1 }
+        return c.r, c.g, c.b, 1
+    end
+    local castSpellTargetColorSet = function(r, g, b)
+        UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
+        ReloadAndUpdate(); UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castTargetRow._leftRegion, castSpellTargetColorGet, castSpellTargetColorSet)
     if not EllesmereUI._prebuilding then
         local trgRgn = castTargetRow._leftRegion
         local trgSw = EllesmereUI.BuildColorSwatch(trgRgn, trgRgn:GetFrameLevel() + 5,
-            function()
-                local c = SGetSupported("castSpellTargetColor")
-                c = c or { r=1, g=1, b=1 }
-                return c.r, c.g, c.b, 1
-            end,
-            function(r, g, b)
-                UNIT_DB_MAP[optState.selectedUnit]().castSpellTargetColor = { r=r, g=g, b=b }
-                ReloadAndUpdate(); UpdatePreview()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            castSpellTargetColorGet,
+            castSpellTargetColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         trgSw:SetPoint("RIGHT", trgRgn._lastInline or trgRgn._control, "LEFT", -8, 0)
         trgRgn._lastInline = trgSw
     end
@@ -1345,7 +1364,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Buffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow2
     sharedAddRow2, h = W:DualRow(parent, y,
+        -- undoDeep: a pick can move the debuffs or leave their merged stack. The
+        -- frame's own settings only: the repaint may seed the aura bar filters.
         { type="dropdown", text="Buff Display", values=buffDispValues, order=buffDispOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs debuffs at a spot of their own (not None, not Anchor to Buffs).
           itemDisabled=function(v)
               return v == "anchor_debuffs" and not DebuffsPlaced()
@@ -1394,30 +1416,48 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Sync icon: Buffs Location (left)
     if not EllesmereUI._prebuilding then
         local rgn = sharedAddRow2._leftRegion
+        -- The location a unit's Buff Display reads, Anchor to Debuffs included.
+        local function BuffsLocation(key)
+            local s = UNIT_DB_MAP[key]()
+            if ns.UF_AuraMergeLead(key, s) == "buffs" then return "anchor_debuffs" end
+            if s.showBuffs == false then return "none" end
+            return s.buffAnchor or "topleft"
+        end
+        -- A unit with no Debuff Display has no stack to join: Anchor to Debuffs
+        -- is not applied to it, and its buffs stay as they are.
+        local function CanTakeLocation(key, loc)
+            return loc ~= "anchor_debuffs" or (UNIT_DB_MAP[key]().debuffAnchor or "none") ~= "none"
+        end
+        local function ApplyBuffsLocation(keys)
+            local loc = BuffsLocation(optState.selectedUnit)
+            for _, key in ipairs(keys) do
+                local s = UNIT_DB_MAP[key]()
+                if loc == "anchor_debuffs" then
+                    if CanTakeLocation(key, loc) then
+                        s.debuffAnchorBuffs = true
+                        s.showBuffs = false
+                        s.buffAnchorDebuffs = nil
+                    end
+                else
+                    s.showBuffs = loc ~= "none"
+                    if loc ~= "none" then
+                        -- Buffs never land on the unit's debuffs (as in the
+                        -- dropdown).
+                        SwapAuraSlot(s, "buffAnchor", loc)
+                    end
+                    s.debuffAnchorBuffs = nil
+                end
+            end
+            ReloadAndUpdate(); EllesmereUI:RefreshPage()
+        end
         EllesmereUI.BuildSyncIcon({
             region  = rgn,
             tooltip = "Apply Buffs Location to all Frames",
-            onClick = function()
-                local s = UNIT_DB_MAP[optState.selectedUnit]()
-                local showV = s.showBuffs
-                if showV == nil then showV = true end
-                local anchorV = s.buffAnchor or "topleft"
-                for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    UNIT_DB_MAP[key]().showBuffs = showV
-                    if showV then UNIT_DB_MAP[key]().buffAnchor = anchorV end
-                end
-                ReloadAndUpdate(); EllesmereUI:RefreshPage()
-            end,
+            onClick = function() ApplyBuffsLocation(GROUP_UNIT_ORDER) end,
             isSynced = function()
-                local s = UNIT_DB_MAP[optState.selectedUnit]()
-                local showV = s.showBuffs
-                if showV == nil then showV = true end
-                local anchorV = s.buffAnchor or "topleft"
+                local loc = BuffsLocation(optState.selectedUnit)
                 for _, key in ipairs(GROUP_UNIT_ORDER) do
-                    local os = UNIT_DB_MAP[key]()
-                    local ov = os.showBuffs; if ov == nil then ov = true end
-                    if ov ~= showV then return false end
-                    if showV and (os.buffAnchor or "topleft") ~= anchorV then return false end
+                    if BuffsLocation(key) ~= loc and CanTakeLocation(key, loc) then return false end
                 end
                 return true
             end,
@@ -1426,17 +1466,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 elementKeys   = GROUP_UNIT_ORDER,
                 elementLabels = SHORT_LABELS,
                 getCurrentKey = function() return optState.selectedUnit end,
-                onApply       = function(checkedKeys)
-                    local s = UNIT_DB_MAP[optState.selectedUnit]()
-                    local showV = s.showBuffs
-                    if showV == nil then showV = true end
-                    local anchorV = s.buffAnchor or "topleft"
-                    for _, key in ipairs(checkedKeys) do
-                        UNIT_DB_MAP[key]().showBuffs = showV
-                        if showV then UNIT_DB_MAP[key]().buffAnchor = anchorV end
-                    end
-                    ReloadAndUpdate(); EllesmereUI:RefreshPage()
-                end,
+                onApply       = ApplyBuffsLocation,
             },
         })
     end
@@ -1511,11 +1541,15 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         })
     end
     -- Inline "Show Cooldown Text" toggle on Buff Duration Size (always enabled)
+    local function buffDurTextGet() return SValSupported("buffShowCooldownText", false) end
+    local function buffDurTextSet(v) SSetSupported("buffShowCooldownText", v) end
+    EllesmereUI.AddCaptureAccessor(sharedBuffRow2._leftRegion, { type = "toggle", text = "Show Cooldown Text",
+        getValue = buffDurTextGet, setValue = buffDurTextSet })
     if not EllesmereUI._prebuilding then
     EllesmereUI.BuildInlineToggle({
         region   = sharedBuffRow2._leftRegion,
-        getValue = function() return SValSupported("buffShowCooldownText", false) end,
-        setValue = function(v) SSetSupported("buffShowCooldownText", v) end,
+        getValue = buffDurTextGet,
+        setValue = buffDurTextSet,
         onToggle = function() EllesmereUI:RefreshPage() end,
     })
     end
@@ -1563,7 +1597,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Debuffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow3
     sharedAddRow3, h = W:DualRow(parent, y,
+        -- undoDeep: a pick can move the buffs or leave their merged stack.
         { type="dropdown", text="Debuff Display", values=debuffDispValues, order=debuffDispOrder,
+          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs buffs at a spot of their own (not None, not Anchor to Debuffs).
           itemDisabled=function(v)
               return v == "anchor_buffs" and not BuffsPlaced(UNIT_DB_MAP[optState.selectedUnit]())
@@ -1707,11 +1743,15 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         })
     end
     -- Inline "Show Cooldown Text" toggle on Debuff Duration Size (always enabled)
+    local function debuffDurTextGet() return SValSupported("debuffShowCooldownText", false) end
+    local function debuffDurTextSet(v) SSetSupported("debuffShowCooldownText", v) end
+    EllesmereUI.AddCaptureAccessor(sharedDebuffRow2._leftRegion, { type = "toggle", text = "Show Cooldown Text",
+        getValue = debuffDurTextGet, setValue = debuffDurTextSet })
     if not EllesmereUI._prebuilding then
     EllesmereUI.BuildInlineToggle({
         region   = sharedDebuffRow2._leftRegion,
-        getValue = function() return SValSupported("debuffShowCooldownText", false) end,
-        setValue = function(v) SSetSupported("debuffShowCooldownText", v) end,
+        getValue = debuffDurTextGet,
+        setValue = debuffDurTextSet,
         onToggle = function() EllesmereUI:RefreshPage() end,
     })
     end
@@ -1789,7 +1829,8 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             function(v) SSetSupported("auraBorderCornerRadius", v) end,
             function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
             function() return EllesmereUI.BlizzStyle.Label("unitframes") end))
-        if EllesmereUI._prebuilding or (auraBorderTex ~= "solid" and auraBorderTex ~= "") then
+        -- The search indexes the cog on every style; Compare's pass counts what the page shows.
+        if (EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild) or (auraBorderTex ~= "solid" and auraBorderTex ~= "") then
             EllesmereUI.BuildInlineCog(auraBorderRow._leftRegion, {
                 title="Border Options",
                 disabled=function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
@@ -1838,15 +1879,18 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
             })
         end
 
+        local auraBorderColorGet = function() return SVal("auraBorderR", 0), SVal("auraBorderG", 0), SVal("auraBorderB", 0), SVal("auraBorderA", 1) end
+        local auraBorderColorSet = function(r, g, b, a)
+            local s = SDB(); s.auraBorderR = r; s.auraBorderG = g; s.auraBorderB = b; s.auraBorderA = a
+            ReloadAndUpdate(); UpdatePreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(auraBorderRow._rightRegion, auraBorderColorGet, auraBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = auraBorderRow._rightRegion
             local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, auraBorderRow:GetFrameLevel() + 3,
-                function() return SVal("auraBorderR", 0), SVal("auraBorderG", 0), SVal("auraBorderB", 0), SVal("auraBorderA", 1) end,
-                function(r, g, b, a)
-                    local s = SDB(); s.auraBorderR = r; s.auraBorderG = g; s.auraBorderB = b; s.auraBorderA = a
-                    ReloadAndUpdate(); UpdatePreview()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                auraBorderColorGet,
+                auraBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(refreshSwatch)
@@ -1877,9 +1921,9 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                 and optState.selectedUnit or nil
             buffFilterItems = {}
             if buffTrackUnit then
-                buffFilterItems[#buffFilterItems + 1] = { isTopAction = true, label = "Edit Tracked Auras",
-                    onClick = function()
-                        if ns.UFOpt_ShowBuffTrackedAuras then ns.UFOpt_ShowBuffTrackedAuras(buffTrackUnit) end
+                buffFilterItems[#buffFilterItems + 1] = { isTopAction = true, label = "Edit Tracked Auras", undo = false,
+                    onClick = function(ddBtn)
+                        if ns.UFOpt_ShowBuffTrackedAuras then ns.UFOpt_ShowBuffTrackedAuras(buffTrackUnit, ddBtn) end
                     end }
             end
             -- AND-modifier (engine: ChainFor), not a class: never locks a lane.
@@ -1934,15 +1978,102 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         -- while All Buffs is on, ADD with it off; toggling clears selection. Other units keep the class-checkbox model.
         do
             local rgn = filterRow._leftRegion
+            -- Other units: Compare Profiles reads the boxes here; the dropdown
+            -- lends its setter. (The player's list keeps its own model.)
+            local function BuffFilterGet(k, neg)
+                if k == "__hasDuration" then return SDB().buffDurOnly == true end
+                if k == "__trackedOnly" then return SDB().buffTrackedOnly == true end
+                if neg then
+                    local m = SDB().buffNegClasses
+                    local sk = BUFF_NEG_SKEYS[k]
+                    return m ~= nil and sk ~= nil and m[sk] == true
+                end
+                return SValSupported(BUFF_FILTER_KEYS[k], false)
+            end
+            if optState.selectedUnit ~= "player" and buffFilterItems then
+                EllesmereUI.CompareCheckItems(rgn, unitLabel .. " Buff Filter", buffFilterItems, BuffFilterGet)
+            end
+            if buffTrackUnit then ns.UFOpt_CompareTracked(rgn, buffTrackUnit, true) end
+            -- Player: the shared Player Aura Bars filters, which Compare Profiles
+            -- pairs by name (ns.PABMP_CompareFilters); pps is the profile it reads.
+            local pps, PlayerBuffGet, PlayerBuffSet
+            local ALL_KEY, DUR_KEY = "__allBuffs", "__hasDuration"
+            if optState.selectedUnit == "player" then
+                local unit = optState.selectedUnit
+                pps = UNIT_DB_MAP[unit]()
+                EllesmereUI.CompareRebind(function() pps = UNIT_DB_MAP[unit]() end)
+                function PlayerBuffGet(k, neg)
+                    if k == ALL_KEY then return pps.buffShowAll ~= false end
+                    if k == DUR_KEY then return pps.buffHasDuration == true end
+                    if neg then
+                        local nf = pps.buffNegFilters
+                        return nf and nf[k] == true
+                    end
+                    return pps.buffFilters and pps.buffFilters[k] == true
+                end
+                function PlayerBuffSet(k, v, neg)
+                    if k == ALL_KEY then
+                        -- Written unconditionally (Player Aura Bars parity): the
+                        -- Show lane is locked while a broad mode is on, so a
+                        -- no-empty guard here would make the toggle impossible to
+                        -- turn off. AttachEmptyFilterWarn below owns the feedback
+                        -- for the resulting empty selection instead.
+                        pps.buffShowAll = v
+                        -- Mutually exclusive with Has Duration (both are broad-content
+                        -- modes). Lanes persist across mode flips (the hide lane
+                        -- subtracts in both modes).
+                        pps.buffHasDuration = nil
+                        ReloadAndUpdate()
+                        EllesmereUI:RefreshPage()
+                        return
+                    end
+                    if k == DUR_KEY then
+                        pps.buffHasDuration = v or nil
+                        -- Mutually exclusive with All Buffs (its own broad-content
+                        -- mode); lanes persist.
+                        if v then pps.buffShowAll = false end
+                        ReloadAndUpdate()
+                        EllesmereUI:RefreshPage()
+                        return
+                    end
+                    -- Two-lane filter write: checking one lane clears the other;
+                    -- emptied lane tables drop to nil (saved-variable hygiene).
+                    if neg then
+                        pps.buffNegFilters = pps.buffNegFilters or {}
+                        pps.buffNegFilters[k] = v or nil
+                        if not next(pps.buffNegFilters) then pps.buffNegFilters = nil end
+                        if v and pps.buffFilters then pps.buffFilters[k] = nil end
+                    else
+                        pps.buffFilters = pps.buffFilters or {}
+                        pps.buffFilters[k] = v or nil
+                        if v and pps.buffNegFilters then
+                            pps.buffNegFilters[k] = nil
+                            if not next(pps.buffNegFilters) then pps.buffNegFilters = nil end
+                        end
+                    end
+                    if pps.buffFilters and not next(pps.buffFilters) then pps.buffFilters = nil end
+                    ReloadAndUpdate()
+                    -- Non-force: runs only the registered lightweight refresh
+                    -- callbacks (the empty-selection warning below) in place,
+                    -- without closing this open dropdown.
+                    EllesmereUI:RefreshPage()
+                end
+                -- The filter list needs the curated presets present (idempotent;
+                -- PAB may be disabled).
+                if not EllesmereUI._prebuilding and ns.PAB_ImportBM2Filters then ns.PAB_ImportBM2Filters() end
+                if ns.PABMP_CompareFilters then
+                    ns.PABMP_CompareFilters(rgn, unitLabel .. " Buff Filter", {
+                        { key = ALL_KEY, label = "All Buffs" }, { key = DUR_KEY, label = "Has Duration" },
+                    }, PlayerBuffGet, PlayerBuffSet, { key = "buffBlacklist", store = function() return pps end,
+                        idle = function() return pps.buffShowAll == false and pps.buffHasDuration ~= true end,
+                        changed = function() ReloadAndUpdate() end })
+                end
+            end
             if not EllesmereUI._prebuilding then
                 if rgn._control then rgn._control:Hide() end
                 local cbDD, cbRefresh
                 if optState.selectedUnit == "player" then
-                    -- The registry list needs the curated presets present
-                    -- (idempotent; PAB may be disabled).
-                    if ns.PAB_ImportBM2Filters then ns.PAB_ImportBM2Filters() end
                     local ps = UNIT_DB_MAP[optState.selectedUnit]()
-                    local ALL_KEY, DUR_KEY = "__allBuffs", "__hasDuration"
                     -- Hovering a dimmed Show box explains the dim (the lane is inert
                     -- while a broad mode already shows everything), same wording as
                     -- the Debuff Filter.
@@ -1980,33 +2111,27 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             ReloadAndUpdate()
                         end
                         if cbRefresh then cbRefresh(true) end
-                        EllesmereUI:RefreshPage()
+                        -- Compare Profiles names the filters as the page is built
+                        EllesmereUI:RefreshPage(EllesmereUI.ProfileCompareActive() or nil)
                     end
                     local function FilterItems()
                         local items = {
                             { isTopAction = true, label = "Edit Filters", onClick = function()
                                 if ns.PABMP_ShowFilterEditor then
                                     ns.PABMP_ShowFilterEditor(FiltersEditorClosed)
-                                    -- Filter edits change the resolved spell
-                                    -- sets; refresh the frame when the modal
-                                    -- closes (the editor is our own frame).
-                                    local ed = ns._pabFilterEditor
-                                    if ed and not ed._ufReloadHook then
-                                        ed._ufReloadHook = true
-                                        ed:HookScript("OnHide", function() ReloadAndUpdate() end)
-                                    end
                                 end
                             end },
                             -- Blacklist editing only matters while broad
                             -- content is on (All Buffs / Has Duration).
-                            { isTopAction = true, label = "Edit Blacklist",
+                            { isTopAction = true, label = "Edit Blacklist", undo = false,
                               lockedFn = function()
                                   return ps.buffShowAll == false and ps.buffHasDuration ~= true
                               end,
                               lockedTooltip = function() return EllesmereUI.DisabledTooltip("All Buffs or Has Duration", "enabled") end,
-                              onClick = function()
+                              onClick = function(ddBtn)
                                   EllesmereUI.ShowSpellBlacklistPopup({
                                       title = "Buff Blacklist",
+                                      undoFrame = ddBtn,
                                       get = function() return ps.buffBlacklist end,
                                       add = function(id)
                                           ps.buffBlacklist = ps.buffBlacklist or {}
@@ -2030,24 +2155,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                         local BroadOn = function()
                             return ps.buffShowAll ~= false or ps.buffHasDuration == true
                         end
-                        local list = ns.PAB_Filters and ns.PAB_Filters() or {}
-                        -- Buff Manager parity ordering (matches the PAB pages'
-                        -- SortFiltersCanonical): presets in curated catalogue
-                        -- order (Defensives leads), then user filters in
-                        -- creation order.
-                        local rank = {}
-                        local BP = EllesmereUI.BUFF_PRESETS
-                        if BP and BP.filters then
-                            for i = 1, #BP.filters do rank[BP.filters[i].name] = i end
-                        end
-                        local sorted, pos = {}, {}
-                        for i = 1, #list do
-                            sorted[#sorted + 1] = list[i]
-                            pos[list[i]] = i
-                        end
-                        table.sort(sorted, function(a, b)
-                            return (rank[a.name] or (1000 + pos[a])) < (rank[b.name] or (1000 + pos[b]))
-                        end)
+                        -- Buff Manager parity ordering: presets in curated
+                        -- catalogue order (Defensives leads), then user filters
+                        -- in creation order.
+                        local sorted = ns.PABMP_SortedFilters and ns.PABMP_SortedFilters() or {}
                         for i = 1, #sorted do
                             items[#items + 1] = { key = sorted[i].id, label = sorted[i].name,
                                 dual = true, showLockedFn = BroadOn, showLockedTooltip = lockedTip }
@@ -2058,63 +2169,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     local warnClosed
                     cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         rgn, 210, rgn:GetFrameLevel() + 2,
-                        FilterItems,
-                        function(k, neg)
-                            if k == ALL_KEY then return ps.buffShowAll ~= false end
-                            if k == DUR_KEY then return ps.buffHasDuration == true end
-                            if neg then
-                                local nf = ps.buffNegFilters
-                                return nf and nf[k] == true
-                            end
-                            return ps.buffFilters and ps.buffFilters[k] == true
-                        end,
-                        function(k, v, neg)
-                            if k == ALL_KEY then
-                                -- Written unconditionally (Player Aura Bars parity): the
-                                -- Show lane is locked while a broad mode is on, so a
-                                -- no-empty guard here would make the toggle impossible to
-                                -- turn off. AttachEmptyFilterWarn below owns the feedback
-                                -- for the resulting empty selection instead.
-                                ps.buffShowAll = v
-                                -- Mutually exclusive with Has Duration (both are broad-content
-                                -- modes). Lanes persist across mode flips (the hide lane
-                                -- subtracts in both modes).
-                                ps.buffHasDuration = nil
-                                ReloadAndUpdate()
-                                EllesmereUI:RefreshPage()
-                                return
-                            end
-                            if k == DUR_KEY then
-                                ps.buffHasDuration = v or nil
-                                -- Mutually exclusive with All Buffs (its own broad-content
-                                -- mode); lanes persist.
-                                if v then ps.buffShowAll = false end
-                                ReloadAndUpdate()
-                                EllesmereUI:RefreshPage()
-                                return
-                            end
-                            -- Two-lane filter write: checking one lane clears the other;
-                            -- emptied lane tables drop to nil (saved-variable hygiene).
-                            if neg then
-                                ps.buffNegFilters = ps.buffNegFilters or {}
-                                ps.buffNegFilters[k] = v or nil
-                                if not next(ps.buffNegFilters) then ps.buffNegFilters = nil end
-                                if v and ps.buffFilters then ps.buffFilters[k] = nil end
-                            else
-                                ps.buffFilters = ps.buffFilters or {}
-                                ps.buffFilters[k] = v or nil
-                                if v and ps.buffNegFilters then
-                                    ps.buffNegFilters[k] = nil
-                                    if not next(ps.buffNegFilters) then ps.buffNegFilters = nil end
-                                end
-                            end
-                            if ps.buffFilters and not next(ps.buffFilters) then ps.buffFilters = nil end
-                            ReloadAndUpdate()
-                            -- Non-force: runs only the registered lightweight refresh
-                            -- callbacks (the empty-selection warning below) in place,
-                            -- without closing this open dropdown.
-                            EllesmereUI:RefreshPage()
-                        end,
+                        FilterItems, PlayerBuffGet, PlayerBuffSet,
                         nil, 12, nil, nil, function() if warnClosed then warnClosed() end end, { undoDeep = true, undoAfter = function() ReloadAndUpdate() end })
                     -- Empty-selection warning (Player Aura Bars parity): replaces the
                     -- old silent block. A Buff Display of None already dims the whole
@@ -2127,17 +2182,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                     -- the Debuff Filter (AttachEmptyFilterWarn below).
                     local warnClosed
                     cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                        rgn, 210, rgn:GetFrameLevel() + 2, buffFilterItems,
-                        function(k, neg)
-                            if k == "__hasDuration" then return SDB().buffDurOnly == true end
-                            if k == "__trackedOnly" then return SDB().buffTrackedOnly == true end
-                            if neg then
-                                local m = SDB().buffNegClasses
-                                local sk = BUFF_NEG_SKEYS[k]
-                                return m ~= nil and sk ~= nil and m[sk] == true
-                            end
-                            return SValSupported(BUFF_FILTER_KEYS[k], false)
-                        end,
+                        rgn, 210, rgn:GetFrameLevel() + 2, buffFilterItems, BuffFilterGet,
                         function(k, v, neg)
                             local db = SDB()
                             if k == "__hasDuration" then
@@ -2220,12 +2265,17 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         -- Checked classes SUBTRACT while All Debuffs is on, ADD with it off; class
         -- rows view the SAME legacy per-class keys (s.debuff<SKey>) the old dropdown
         -- wrote. Target/focus built their mode dropdown in the DualRow above.
-        if optState.selectedUnit == "player" and not EllesmereUI._prebuilding then
+        -- Compare Profiles reads the boxes here (the search pass builds no
+        -- dropdown); ps follows the profile it reads.
+        if optState.selectedUnit == "player" then
             local rgn = filterRow._rightRegion
-            if rgn._control then rgn._control:Hide() end
+            local live = not EllesmereUI._prebuilding
+            if live and rgn._control then rgn._control:Hide() end
             local cbDD, cbRefresh
             do
-                local ps = UNIT_DB_MAP[optState.selectedUnit]()
+                local unit = optState.selectedUnit
+                local ps = UNIT_DB_MAP[unit]()
+                EllesmereUI.CompareRebind(function() ps = UNIT_DB_MAP[unit]() end)
                 local ALL_KEY, DUR_KEY = "__allDebuffs", "__debuffHasDuration"
                 local HIDE_EXH_KEY = "__hideExhaustion"
                 local function AllOn() return ps.debuffShowAll ~= false end
@@ -2296,24 +2346,26 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                         if not next(ps.debuffNegClasses) then ps.debuffNegClasses = nil end
                     end
                 end
+                local function DebuffGet(k, neg)
+                    if k == ALL_KEY then return AllOn() end
+                    if k == DUR_KEY then return ps.debuffHasDuration == true end
+                    if k == HIDE_EXH_KEY then return ps.debuffHideExhaustion ~= false end
+                    if k == "__matchAny" or k == "__matchAll" then
+                        return (k == "__matchAll") == (ps.debuffFilterMatch == "all")
+                    end
+                    if neg then
+                        local m = ps.debuffNegClasses
+                        return m ~= nil and m[k] == true
+                    end
+                    return ps["debuff" .. k] == true
+                end
+                EllesmereUI.CompareCheckItems(rgn, unitLabel .. " Debuff Filter", FilterItems, DebuffGet)
+                if live then
                 if ns.UF_EnsurePlayerAuraLanes then ns.UF_EnsurePlayerAuraLanes(ps) end
                 local warnClosed
                 cbDD, cbRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2,
-                    FilterItems,
-                    function(k, neg)
-                        if k == ALL_KEY then return AllOn() end
-                        if k == DUR_KEY then return ps.debuffHasDuration == true end
-                        if k == HIDE_EXH_KEY then return ps.debuffHideExhaustion ~= false end
-                        if k == "__matchAny" or k == "__matchAll" then
-                            return (k == "__matchAll") == (ps.debuffFilterMatch == "all")
-                        end
-                        if neg then
-                            local m = ps.debuffNegClasses
-                            return m ~= nil and m[k] == true
-                        end
-                        return ps["debuff" .. k] == true
-                    end,
+                    FilterItems, DebuffGet,
                     function(k, v, neg)
                         if k == HIDE_EXH_KEY then
                             if v then ps.debuffHideExhaustion = nil else ps.debuffHideExhaustion = false end
@@ -2392,15 +2444,19 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                             or (ps.debuffHasDuration == true and not AnyShowClass())
                             or (AnyShowClass() and not (ns.UF_DebuffMatchEmpty and ns.UF_DebuffMatchEmpty(ps)))
                     end)
+                end -- live
             end
+            if live then
             PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD; rgn._lastInline = nil
             RegisterWidgetRefresh(cbRefresh)
             ApplyFilterDisabled(cbDD, rgn._label, DebuffDisabled)
+            end
         end
         -- Target/focus: Only Tracked Auras with an empty list renders
         -- nothing, so the mode dropdown carries the standard empty warning.
         if optState.selectedUnit ~= "player" then
+            ns.UFOpt_CompareTracked(filterRow._rightRegion, optState.selectedUnit)
             if not EllesmereUI._prebuilding then
                 AttachDebuffModeWarn(filterRow._rightRegion, SDB, DebuffDisabled)
             end
@@ -2446,14 +2502,16 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
         end
         -- Palette edits: the overlay and border copies (DispelRefresh), and
         -- with Use Dispel Colors on also the player debuff rings and the
-        -- pet's (while it copies the player frame's aura look), whose
+        -- mini frames' (while they copy the player frame's aura look), whose
         -- restyle is fingerprint-gated on the palette.
         local function PaletteRefresh()
             DispelRefresh()
             if db.profile.player.debuffDispelUsePalette == true then
                 if frames.player then ns.UF_ReloadAuraContainers(frames.player, "player") end
-                if frames.pet and ns.UF_MiniAuraSourceKey("pet") == "player" then
-                    ns.UF_ReloadAuraContainers(frames.pet, "pet")
+                for unit in pairs(ns.UF_MINI_OWNER) do
+                    if frames[unit] and ns.UF_MiniAuraSourceKey(unit) == "player" then
+                        ns.UF_ReloadAuraContainers(frames[unit], unit)
+                    end
                 end
             end
         end

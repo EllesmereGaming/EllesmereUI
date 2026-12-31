@@ -44,6 +44,34 @@ local _isTankRole      = false
 -- rebuild lazily off ns._otherTanksDirty (set by RefreshThreatCache's existing
 -- roster/role/zone events -- zero new registrations; own-group role reads are
 -- plain). On ns (file is at the 200-local cap).
+--
+-- 12.2 UNTAGGED [UnitDetailedThreatSituation isTanking]: a secret isTanking that
+-- no fold takes is answered by the call's scaled percent, which a color curve
+-- takes: the tank holding the mob is at 100. One curve per color pair: the base
+-- color with alpha 0 below 100, the off-tank color with alpha 1 at it. A curve
+-- point cannot be secret, so the first other tank alone counts there.
+local OffTankCurve
+if EllesmereUI.IS_122 == true then
+    local curves, n = {}, 0
+    local function Pack(r, g, b)
+        return floor(r * 255 + 0.5) * 65536 + floor(g * 255 + 0.5) * 256 + floor(b * 255 + 0.5)
+    end
+    OffTankCurve = function(br, bg, bb, otr, otg, otb)
+        local base, ot = Pack(br, bg, bb), Pack(otr, otg, otb)
+        local row = curves[base]
+        local c = row and row[ot]
+        if c then return c end
+        -- A dragged color picker makes a pair per step: start over then.
+        if n >= 32 then wipe(curves); n = 0; row = nil end
+        if not row then row = {}; curves[base] = row end
+        c = C_CurveUtil.CreateColorCurve()
+        c:SetType(Enum.LuaCurveType.Step)
+        c:AddPoint(0, CreateColor(br, bg, bb, 0))
+        c:AddPoint(100, CreateColor(otr, otg, otb, 1))
+        row[ot], n = c, n + 1
+        return c
+    end
+end
 function ns.ComputeOffTankFold(unit, br, bg, bb, otr, otg, otb)
     local eval = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
     if not eval then return false end
@@ -73,7 +101,12 @@ function ns.ComputeOffTankFold(unit, br, bg, bb, otr, otg, otb)
     local r, g, b, a = br, bg, bb, 0
     if not (r and otr) then return false end
     for i = 1, #toks do
-        local isTanking = UnitDetailedThreatSituation(toks[i], unit)
+        local isTanking, _, pct = UnitDetailedThreatSituation(toks[i], unit)
+        -- 12.2 UNTAGGED [UnitDetailedThreatSituation isTanking]
+        if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("isTanking", "Toggle", isTanking) then
+            local c = OffTankCurve(br, bg, bb, otr, otg, otb):Evaluate(pct)
+            return true, c.r, c.g, c.b, c.a
+        end
         -- type() is legal on secrets and reports the underlying type, so one
         -- check admits both plain and secret booleans; a refused call (nil)
         -- skips and the accumulator keeps the safe tankNoAggro color.
@@ -657,7 +690,9 @@ end
 -- Enemies), else the neutral color. Shared by every precedence step resolving to "neutral"
 -- (step 5, neutral+mini carve-out 7b, dungeon 10d).
 local function ResolveNeutralColor(unit)
-    if UnitAffectingCombat(unit) then
+    local inCombat = UnitAffectingCombat(unit)
+    ns._reactionCombat = inCombat
+    if inCombat then
         local key = "enemyInCombat"
         if not ns._inDungeon then
             local simple = p and p.owBasicColoring
@@ -1057,6 +1092,9 @@ local function GetReactionColor(unit, castSeen)
     -- Same idiom: the mob-type tier Color Casting Enemies may tint, nil when it may not.
     -- ns._reactionCastLit (plainly in combat, for Modify Out of Combat) is set with it.
     ns._reactionCastTier = nil
+    -- Same idiom: the unit's combat state this color was chosen by, nil when it has no
+    -- part in it (the plate's UNIT_FLAGS repaints once it no longer holds).
+    ns._reactionCombat = nil
     local db = p or defaults
     -- 1. Tapped always highest
     if UnitIsTapDenied(unit) then
@@ -1224,7 +1262,8 @@ local function GetReactionColor(unit, castSeen)
             local simple = db.owBasicColoring
             if simple == nil then simple = defaults.owBasicColoring end
             local c = _C((simple and not ns._inDungeon) and "owBasicColor" or "enemyInCombat")
-            return MaybeDarken(c.r, c.g, c.b, UnitAffectingCombat(unit))
+            ns._reactionCombat = UnitAffectingCombat(unit)
+            return MaybeDarken(c.r, c.g, c.b, ns._reactionCombat)
         end
         local _, class = UnitClass(unit)
         -- A secret class token (identity-restricted, i.e. instanced PvP) cannot key a
@@ -1246,6 +1285,7 @@ local function GetReactionColor(unit, castSeen)
     -- boss vs mini-boss vs caster independently. Booleans only: mob-type colors still return at
     -- their own priority steps (7, 8, 10b).
     local inCombat = UnitAffectingCombat(unit)
+    ns._reactionCombat = inCombat
     local classification = UnitClassification(unit)
     -- Simple Coloring When Not In M+ (inline cog on Enemy Types): outside 5-man dungeons, collapse the
     -- mob-type colors (Mini Enemies, Spell Casters, Mini-Bosses, Bosses) into flat owBasicColor
@@ -1300,12 +1340,23 @@ local function GetReactionColor(unit, castSeen)
     -- Spell Caster color instead of Bosses. Mirrors the mutual exclusivity boss/mini-boss
     -- already have with each other.
     local _isCaster = not owBasic and not _isBossUnit and UnitHasPowerType(unit, Enum.PowerType.Mana)
+    -- Step 7b paints this mob Mini Enemies ahead of Spell Casters: normal, minus and trivial
+    -- mobs in the color's scope, but for a tank with the Tank Has Aggro color.
+    local miniClass = miniColorScope
+        and (classification == "normal" or classification == "minus" or classification == "trivial")
+    local miniFirst = miniClass
+    if miniClass and _isTankRole then
+        local thae = defaults.tankHasAggroEnabled
+        if db.tankHasAggroEnabled ~= nil then thae = db.tankHasAggroEnabled end
+        miniFirst = not thae
+    end
     -- Color Casting Enemies (opt-in): a mob that has cast gets its tier here, where the
     -- mob-type steps start, so its tints cover what Spell Casters would; the threat
     -- overrides and neutral returns below clear it again. Mobs painted Spell Casters keep
-    -- it (a mini-boss with mana is painted Mini-Boss, step 7, so it can be tinted).
+    -- it (a mini-boss with mana is painted Mini-Boss, step 7, and ordinary trash with mana
+    -- Mini Enemies, step 7b, so both can be tinted).
     -- castSeen is never set for players (ns.NP_NoteCastKind).
-    if castSeen and db.castingEnemyColors and not owBasic and (_isMiniBoss or not _isCaster) then
+    if castSeen and db.castingEnemyColors and not owBasic and (_isMiniBoss or miniFirst or not _isCaster) then
         if _isBossUnit then ns._reactionCastTier = "Boss"
         elseif _isMiniBoss then ns._reactionCastTier = "MiniBoss"
         elseif classification == "elite" or classification == "rareelite"
@@ -1359,10 +1410,7 @@ local function GetReactionColor(unit, castSeen)
     -- use the special Tank Has Aggro color. Tanks WITH that option enabled skip this and keep
     -- Mini Enemies at its original low priority (step 10c), so has-aggro/caster/mob-type colors
     -- still win on trash.
-    if miniColorScope
-       and (classification == "normal" or classification == "minus" or classification == "trivial") then
-        local thae = defaults.tankHasAggroEnabled
-        if db.tankHasAggroEnabled ~= nil then thae = db.tankHasAggroEnabled end
+    if miniClass then
         -- Neutral + mini-enemy: neutral coloring wins over the trash color while the unit
         -- carries no health-bar threat data (out of combat, or threat colors off). In combat
         -- with them on it falls through like a hostile unit, so the threat and Mini Enemies
@@ -1371,7 +1419,7 @@ local function GetReactionColor(unit, castSeen)
             ns._reactionCastTier = nil
             return ResolveNeutralColor(unit)
         end
-        if not (_isTankRole and thae) then
+        if miniFirst then
             -- DPS "No Aggro" still wins over the promoted Mini Enemies color, so a DPS/healer
             -- without aggro sees the warning on trash. Scoped to this trash branch so Caster
             -- still outranks DPS No Aggro on non-trash casters (step 10, same condition).
@@ -1450,8 +1498,7 @@ local function GetReactionColor(unit, castSeen)
     -- elites still use the enemy color. Below the threat colors, so aggro still wins.
     -- DPS/healers and non-special-aggro tanks already returned at 7b; this path only serves
     -- tanks with "Has Aggro" on.
-    if miniColorScope
-       and (classification == "normal" or classification == "minus" or classification == "trivial") then
+    if miniClass then
         -- Views "Enemies" (enemyInCombat) until the user sets a Mini Enemies color explicitly.
         local c = (p and p.miniEnemy) or _C("enemyInCombat")
         return MaybeDarken(c.r, c.g, c.b, inCombat)

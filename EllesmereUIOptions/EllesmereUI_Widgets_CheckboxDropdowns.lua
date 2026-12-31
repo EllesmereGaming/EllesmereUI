@@ -23,6 +23,24 @@ local function StandIn(parent)
     return EllesmereUI._widgetInternals.PrebuildStandIn(parent)
 end
 
+-- Opens the list of a checkbox dropdown (BuildVisOptsCBDropdown) from outside,
+-- a list still open closing first, and pulses the row of that key.
+local ROW_PULSE = 2         -- seconds the row pulses before its glow fades
+local rowGlow
+function EllesmereUI._OpenDropdownOnRow(ddBtn, key)
+    local open = EllesmereUI._openDropdownMenu
+    if open then open:Hide() end
+    ddBtn:Click()
+    for _, r in ipairs(ddBtn._ddMenu._rows) do
+        if r.key == key then
+            rowGlow = rowGlow or EllesmereUI.MakeSettingGlow({ color = EllesmereUI.ELLESMERE_GREEN })
+            local stop = GetTime() + ROW_PULSE
+            rowGlow(r.frame, function() return GetTime() < stop end)
+            return
+        end
+    end
+end
+
 -- Empty-selection warning for a filter dropdown whose selection is allowed
 -- to reach "shows nothing" (PAB buff/debuff Filters, RF Debuff Manager base
 -- Filters): while hasContentFn() is false, the dropdown carries a red border
@@ -166,15 +184,396 @@ end
 --  opts.undoDeep (true or fn -> root table) + opts.undoAfter (fn): each click
 --  is an undo step over every key of that root it changed; undo writes them
 --  back, then calls undoAfter. For setters that write several keys.
+--  opts.undoWhole: { [key] = true }, the keys of that root whose table the
+--  setter replaces on every write (the step's wholeKeys).
 --  Action rows and top actions with item.undo are steps the same way.
+--  A top action with item.undo = false only opens a popup that leaves the
+--  barrier itself on an edit (its undoFrame, the button item.onClick is
+--  handed): the click is none.
 --  Without an option each click is an undo barrier.
 --  Returns: ddBtn, refreshFn. refreshFn(true) also reads a dynamic items list
 --  again while the menu is closed, for a change made outside the menu.
+--  A link opens the list on one of its rows: EllesmereUI._OpenDropdownOnRow.
 -------------------------------------------------------------------------------
+-- Compare Profiles: a checklist row's real state, one accessor per box (a dual
+-- row's hide lane its own), as the row region's Compare-only cfg (_cmpCfg; the
+-- placeholder _captureCfg stays Spec Overrides'). The caller runs it on the
+-- index pass's stand-in row too, so the frameless count matches the page.
+-- items may be a function (read now). Compare never writes: no setter.
+-- One toggle accessor per checkable item into accs (prefix: a cog list's row
+-- label, cmpPre; Compare shows "<prefix>: <item>").
+local DUAL_VALUES = { show = "Show", hide = "Hide", off = "None" }
+local DUAL_ORDER = { "show", "hide", "off" }
+-- the menu's box colors: Show in the profile's own color (A the accent,
+-- B the compare color), Hide in the hide lane's red
+local function DualTint(v, isB)
+    if v == "show" then
+        local c = isB and EllesmereUI.COMPARE_RGB
+        if c then return c[1], c[2], c[3] end
+        local g = EllesmereUI.ELLESMERE_GREEN
+        if g then return g.r, g.g, g.b end
+    elseif v == "hide" then
+        return 0.85, 0.3, 0.3
+    end
+end
+-- A two-lane box written as clicks (v: "show", "hide" or "off"): the other
+-- lane is cleared first, as a click on one lane clears the other.
+local function DualWrite(setFn, k, v)
+    if v == "hide" then setFn(k, false); setFn(k, true, true)
+    else setFn(k, false, true); setFn(k, v == "show") end
+end
+-- setFn (optional): setFn(key, on[, hideLane]) ticks or clears one item, so
+-- Compare can import a box (a dual item's lanes as clicks).
+-- group (optional): CompareCheckItems' whole-list import. An item's cmpShared:
+-- one box for every entry of the page's selector.
+local function CheckAccessors(accs, items, getFn, prefix, setFn, group)
+    if type(items) == "function" then
+        local ok, r = pcall(items); items = ok and r or nil
+    end
+    -- cmpGroup: the boxes of one list, one card line and one import in Compare
+    local grp = group or {}
+    for _, it in ipairs(type(items) == "table" and items or {}) do
+        local k = it.key
+        if k ~= nil and not (it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
+            local name = type(it.label) == "string" and it.label or tostring(k)
+            if it.dual then
+                -- both lanes as one line: Show / Hide / None, tinted like the boxes
+                accs[#accs + 1] = { type = "dropdown", text = name, cmpPre = prefix, cmpList = true, cmpGroup = grp,
+                    cmpKey = k, cmpDual = true, values = DUAL_VALUES, order = DUAL_ORDER, cmpTint = DualTint,
+                    getValue = function()
+                        if getFn(k, true) then return "hide" end
+                        return getFn(k) and "show" or "off"
+                    end,
+                    setValue = setFn and function(v) DualWrite(setFn, k, v) end or nil }
+            else
+                accs[#accs + 1] = { type = "toggle", text = name, cmpPre = prefix, cmpList = true, cmpKey = k, cmpGroup = grp, cmpShared = it.cmpShared,
+                    getValue = function() return getFn(k) and true or false end,
+                    setValue = setFn and function(v) setFn(k, v and true or false) end or nil }
+            end
+        end
+    end
+    return accs
+end
+
+-- The list's drag order as one accessor (cmpOrder): orderFn() -> keys in the
+-- saved order (the other movable items follow in their own order), or nil
+-- where the order takes no effect. The value is the checked keys in that
+-- order plus their labels; Compare compares only keys checked in both.
+local function OrderAccessor(accs, items, orderFn, getFn, name)
+    accs[#accs + 1] = { type = "order", cmpOrder = true, text = name,
+        cmpOrderItems = items, cmpOrderFn = orderFn, getValue = function()
+        local list = items
+        if type(list) == "function" then list = list() end
+        local keys = orderFn()
+        if type(keys) ~= "table" or type(list) ~= "table" then return nil end
+        local labels, out, used = {}, {}, {}
+        for _, it in ipairs(list) do
+            if it.key ~= nil and not (it.fixed or it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
+                labels[it.key] = type(it.label) == "string" and it.label or tostring(it.key)
+            end
+        end
+        local function Add(k)
+            if k == nil or not labels[k] or used[k] then return end
+            used[k] = true
+            if not getFn or getFn(k) then out[#out + 1] = k end
+        end
+        for _, k in ipairs(keys) do Add(k) end
+        for _, it in ipairs(list) do Add(it.key) end
+        return out, labels
+    end }
+end
+
+-- An import of the other profile's order (a, the order accessor; bKeys,
+-- its checked keys in that profile's order): A's full movable order, where
+-- the places of the keys both hold take them in bKeys' sequence and every
+-- other item keeps its place. The list's own write takes the result.
+local function MergedOrder(a, bKeys)
+    local list = a.cmpOrderItems
+    if type(list) == "function" then list = list() end
+    list = type(list) == "table" and list or {}
+    local movable, base, used = {}, {}, {}
+    for _, it in ipairs(list) do
+        if it.key ~= nil and not (it.fixed or it.isHeader or it.isTopAction or it.isAction or it.noCheck) then
+            movable[it.key] = true
+        end
+    end
+    local saved = a.cmpOrderFn and a.cmpOrderFn()
+    local function Add(k)
+        if movable[k] and not used[k] then used[k] = true; base[#base + 1] = k end
+    end
+    for _, k in ipairs(type(saved) == "table" and saved or {}) do Add(k) end
+    for _, it in ipairs(list) do Add(it.key) end
+    local want, wanted = {}, {}
+    for _, k in ipairs(type(bKeys) == "table" and bKeys or {}) do
+        if used[k] and not wanted[k] then wanted[k] = true; want[#want + 1] = k end
+    end
+    local out, j = {}, 0
+    for i, k in ipairs(base) do
+        if wanted[k] then j = j + 1; out[i] = want[j] else out[i] = k end
+    end
+    return out
+end
+
+-- orderFn (optional): the list's drag order, as OrderAccessor. setFn
+-- (optional): setFn(key, on), lets Compare import single boxes. While Compare
+-- is off a build only leaves the function that makes the cfg, which its first
+-- read calls (EllesmereUI.CompareSlotCfg); the search index needs neither.
+-- group (optional), for a list whose setter may ask first: set(changes) takes
+-- every box of an import at once ({ [key] = on }), asks(changes) is true where
+-- it opens a popup for them.
+function EllesmereUI.CompareCheckItems(rgn, label, items, getFn, orderFn, setFn, group)
+    if type(rgn) ~= "table" or type(getFn) ~= "function" then return end
+    if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
+    local function Make()
+        local accs = CheckAccessors({}, items, getFn, nil, type(setFn) == "function" and setFn or nil, group)
+        if orderFn then OrderAccessor(accs, items, orderFn, getFn, "Order") end
+        return #accs > 0 and { type = "multi", text = label, accessors = accs } or nil
+    end
+    local On = EllesmereUI.ProfileCompareActive
+    if On and On() then rawset(rgn, "_cmpCfg", Make()) else rawset(rgn, "_cmpCfg", Make) end
+    -- Compare's frameless pass: a list on a bare table counts like the live one
+    if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
+end
+
+-- Compare Profiles: a setting no factory control holds (a button that opens a
+-- popup), as the cfg of its slot. Spec Overrides do not see it.
+function EllesmereUI.CompareSetting(rgn, cfg)
+    if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
+    rawset(rgn, "_cmpCfg", cfg)
+    if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
+end
+
+-- Compare Profiles: one box of a checkbox grid as a slot of its own, on its
+-- cell (a hidden build: a bare table). extra: more accessors of that box.
+-- _labelText names an import's undo step.
+function EllesmereUI.CompareGridCell(cell, label, get, set, extra)
+    if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
+    rawset(cell, "_labelText", label)
+    rawset(cell, "_cmpCell", true)
+    rawset(cell, "_cmpCfg", function()
+        local box = { type = "toggle", text = label, getValue = function() return get() and true or false end, setValue = set }
+        return extra and { type = "multi", text = label, accessors = { box, extra } } or box
+    end)
+    if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(cell) end
+end
+
+-- Compare Profiles: the settings of the inline cogs on rgn. A build only
+-- leaves the cog's opts on the region (_cmpCogs, more in _cmpCogsMore); the
+-- accessors are made by EllesmereUI.CompareCogCfg, which runs while Compare
+-- reads the page, once per cog. Every cog adds its checklists (reordercheck and
+-- checkdropdown: one toggle per item; the order of cmpOrder or openOrder) and
+-- reorder rows (unless row.disabled() is true); a cog without captureRegion
+-- also adds every row Spec Overrides would capture (_CogRowAccessor),
+-- multiswatch and togglecolor rows, and opts.cmpRows (a custom popup's rows).
+do
+    local cogAccs = setmetatable({}, { __mode = "k" })    -- opts -> accessors
+    local regionCfg = setmetatable({}, { __mode = "k" })  -- rgn -> { cog, n, cfg }
+
+    local function Fn(f) return type(f) == "function" and f or nil end
+
+    local function Build(opts)
+        local accs = {}
+        local full = not opts.captureRegion
+        local title = type(opts.title) == "string" and opts.title or nil
+        local cmpOnly = false   -- opts.cmpRows: read only, no setter needed
+        -- host: the popup row a captureRows / cmpRows entry belongs to
+        local function Add(row, sec, host)
+            if type(row) ~= "table" or row.noCapture then return end
+            local first, t = #accs + 1, row.type
+            local pre = type(row.label) == "string" and row.label or nil
+            if row.captureRows then
+                -- with captureRegion these are in the slot's capture already
+                if full then
+                    for _, cr in ipairs(row.captureRows) do Add(cr, nil, host or row) end
+                end
+            elseif t == "reordercheck" and Fn(row.get) then
+                CheckAccessors(accs, row.items, row.get, pre, Fn(row.set))
+                local of = row.cmpOrder or row.openOrder
+                if of then
+                    OrderAccessor(accs, row.items, of, row.get, "Order")
+                    local a = accs[#accs]
+                    a.cmpPre = pre
+                    local so = Fn(row.setOrder)
+                    if so then a.setValue = function(keys) so(MergedOrder(a, keys)) end end
+                end
+            elseif t == "checkdropdown" and Fn(row.get) then
+                CheckAccessors(accs, row.items, row.get, pre, Fn(row.set))
+            elseif t == "reorder" and row.items then
+                OrderAccessor(accs, row.items, function()
+                    if Fn(row.disabled) and row.disabled() then return nil end
+                    return row.cmpOrder and row.cmpOrder() or {}
+                end, nil, "Order")
+                local a = accs[#accs]
+                a.cmpPre = pre
+                -- a reorder row writes its whole order through row.set(keys)
+                local so = Fn(row.set)
+                if so then a.setValue = function(keys) so(MergedOrder(a, keys)) end end
+            elseif not full then
+                return
+            elseif t == "togglecolor" then
+                -- the switch, and its color while it is on in A or B
+                local getT = Fn(row.getToggle) or Fn(row.get)
+                if getT then
+                    accs[#accs + 1] = { type = "toggle", text = row.label, cmpPre = title, getValue = getT,
+                        setValue = Fn(row.setToggle) or Fn(row.set) }
+                end
+                if Fn(row.getColor) then
+                    accs[#accs + 1] = { type = "colorpicker", text = row.label, cmpPre = title,
+                        hasAlpha = row.hasAlpha, getValue = row.getColor, setValue = Fn(row.setColor), cmpGate = getT }
+                end
+            elseif t == "multiswatch" then
+                -- as a page's multiSwatch slot (DualRow BuildHalf)
+                for _, sc in ipairs(type(row.swatches) == "table" and row.swatches or {}) do
+                    if type(sc) == "table" and Fn(sc.getValue) and sc.setValue then
+                        local gp = sc.gradientPicker
+                        accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or row.label, cmpPre = title, cmpSwatch = sc,
+                            hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
+                            cmpGate = type(gp) == "table" and gp.enabled or nil }
+                    end
+                end
+                -- the swatch its clicks chose (read only: the popup's frames are not built)
+                local ch = EllesmereUI.CompareSwatchChoice and EllesmereUI.CompareSwatchChoice(nil, row.swatches, nil, row.label)
+                if ch then ch.cmpPre = title; accs[#accs + 1] = ch end
+            else
+                local acc = EllesmereUI._CogRowAccessor(row, cmpOnly)
+                if acc then
+                    acc.cmpPre = title
+                    accs[#accs + 1] = acc
+                end
+            end
+            -- the popup row a difference marks (CompareCogRows)
+            for i = first, #accs do accs[i].cmpRow = accs[i].cmpRow or host or row end
+            -- the section's title tells same-named rows apart (Compare)
+            if sec and type(sec.title) == "string" then
+                for i = first, #accs do accs[i].cmpSec = accs[i].cmpSec or sec.title end
+            end
+            -- a hidden row or section shows nothing: unset in that profile
+            local sh, rh = sec and Fn(sec.hidden), Fn(row.hidden)
+            if (sh or rh) and #accs >= first then
+                local function Shown() return not ((sh and sh()) or (rh and rh())) end
+                for i = first, #accs do
+                    local inner = accs[i].cmpShown
+                    accs[i].cmpShown = inner and function() return Shown() and inner() end or Shown
+                end
+            end
+        end
+        -- row.cmpRows: lists of a popup the row opens on a click (read only here)
+        local function AddRows(rows, sec)
+            for _, row in ipairs(type(rows) == "table" and rows or {}) do
+                Add(row, sec)
+                for _, sub in ipairs(type(row.cmpRows) == "table" and row.cmpRows or {}) do Add(sub, sec, row) end
+            end
+        end
+        if opts.sections then
+            for _, sec in ipairs(opts.sections) do AddRows(sec.rows, sec) end
+        else
+            AddRows(opts.rows)
+        end
+        -- opts.cmpRows: a custom popup's rows, or a function -> rows, title
+        local cr, crTitle = opts.cmpRows, nil
+        if type(cr) == "function" then
+            local ok, r, t = pcall(cr)
+            cr, crTitle = ok and r or nil, ok and t or nil
+        end
+        if type(crTitle) == "string" then title = crTitle end
+        cmpOnly = true
+        AddRows(cr)
+        return accs
+    end
+
+    local function AccsOf(opts)
+        local accs = cogAccs[opts]
+        if not accs then accs = Build(opts); cogAccs[opts] = accs end
+        return accs
+    end
+
+    function EllesmereUI.CompareCogChecklists(rgn, opts)
+        if type(rgn) ~= "table" or type(opts) ~= "table" then return end
+        -- a second cog on the region joins; the same cog built again does not
+        local cur = rawget(rgn, "_cmpCogs")
+        if cur == nil then
+            rawset(rgn, "_cmpCogs", opts)
+        elseif cur ~= opts then
+            local more = rawget(rgn, "_cmpCogsMore")
+            if not more then more = {}; rawset(rgn, "_cmpCogsMore", more) end
+            for i = 1, #more do if more[i] == opts then return end end
+            more[#more + 1] = opts
+        end
+        -- Compare's frameless pass: a cog's region counts like the live one
+        if EllesmereUI._PrebuildSink then EllesmereUI._PrebuildSink(rgn) end
+    end
+
+    -- The cogs' settings on rgn as one cfg ({ type = "multi" }), or nil.
+    function EllesmereUI.CompareCogCfg(rgn)
+        local cog = rawget(rgn, "_cmpCogs")
+        if type(cog) ~= "table" then return nil end
+        local more = rawget(rgn, "_cmpCogsMore")
+        local n = more and #more or 0
+        local c = regionCfg[rgn]
+        if c and c.cog == cog and c.more == more and c.n == n then return c.cfg end
+        local accs = {}
+        for _, a in ipairs(AccsOf(cog)) do accs[#accs + 1] = a end
+        for i = 1, n do
+            for _, a in ipairs(AccsOf(more[i])) do accs[#accs + 1] = a end
+        end
+        local cfg = #accs > 0 and { type = "multi", text = cog.title, accessors = accs } or nil
+        regionCfg[rgn] = { cog = cog, more = more, n = n, cfg = cfg }
+        return cfg
+    end
+end
+
+-- Compare Profiles: a checklist dropdown lends its setter to the boxes
+-- EllesmereUI.CompareCheckItems (or CompareItems with true) left on its region
+-- without one, so an import writes as a click on the box (then onChanged).
+-- Optional: orderFn, the list's order (a reorder list's third argument);
+-- setOrder, its write; onClosed, what the menu runs as it closes (a page
+-- rebuild, a reload prompt), run after an import's writes.
+local function LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder, onClosed)
+    if type(rgn) ~= "table" or type(setFn) ~= "function" then return end
+    local items = rawget(rgn, "_cmpItems")
+    if type(items) == "table" and items.put == true then
+        items.put = function(k, v)
+            setFn(k, v ~= nil and v ~= false)
+            if onChanged then onChanged() end
+        end
+    end
+    local cfg = rawget(rgn, "_cmpCfg")
+    if type(cfg) == "function" then
+        rawset(rgn, "_cmpCfg", function()
+            rawset(rgn, "_cmpCfg", cfg())
+            LendCompareSetter(rgn, setFn, onChanged, orderFn, setOrder, onClosed)
+            return rawget(rgn, "_cmpCfg")
+        end)
+        return
+    end
+    if type(cfg) ~= "table" then return end
+    local function Set(k, v, neg) setFn(k, v, neg or (orderFn and orderFn()) or nil) end
+    for _, a in ipairs(cfg.accessors or {}) do
+        if a.cmpOrder or a.cmpList then a.cmpClosed = onClosed end
+        if a.cmpOrder and not a.setValue and type(setOrder) == "function" then
+            a.setValue = function(keys) setOrder(MergedOrder(a, keys)) end
+        elseif a.cmpList and a.cmpKey ~= nil and not a.setValue and not a.cmpNoImport then
+            local k = a.cmpKey
+            if a.cmpDual then
+                a.setValue = function(v)
+                    DualWrite(setFn, k, v)
+                    if onChanged then onChanged() end
+                end
+            else
+                a.setValue = function(v)
+                    Set(k, v and true or false)
+                    if onChanged then onChanged() end
+                end
+            end
+        end
+    end
+end
+
 function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, getFn, setFn, onChanged, maxVisibleItems, searchable, closeButton, onMenuClosed, opts)
     -- Search prebuild on an absorber row: the dropdown indexes nothing, so none is built.
     local standIn = StandIn(parentFrame)
     if standIn then return standIn, standIn end
+    LendCompareSetter(parentFrame, setFn, onChanged, nil, nil, onMenuClosed)
     local PP = EllesmereUI.PanelPP
     opts = opts or {}
     -- Opt-in dynamic items: pass a FUNCTION returning the items array and it re-evaluates on every menu OPEN (the menu rebuilds), so lists that depend on other settings never go stale. A table stays static.
@@ -205,7 +604,9 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     local function BeginListUndo()
         local UB = EllesmereUI._UndoBegin
         if opts.undoDeep then
-            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            local u = UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            if u then u.wholeKeys = opts.undoWhole end
+            return u
         end
         if not opts.undo then return nil end
         local list = items
@@ -310,6 +711,9 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
     -- menu out again for the new items: rows come from per-kind pools (AcquireRow),
     -- and the ones a layout leaves unused are hidden.
     local menuStale
+    -- Compare Profiles: elements only the other profile has on this list
+    -- (EllesmereUI.CompareListExtras), read at each open; rows below the items
+    local cmpExtras = {}
     local ITEM_H = 28
     local HDR_H = 22
     -- _allRows: { frame, isHeader, label(string), height } per laid-out row.
@@ -469,6 +873,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             elseif item.isHeader then contentH = contentH + HDR_H
             else contentH = contentH + ITEM_H; checkableCount = checkableCount + 1 end
         end
+        contentH = contentH + #cmpExtras * ITEM_H
+        checkableCount = checkableCount + #cmpExtras
         local SEARCH_H = searchable and 26 or 0
         -- The box plus its 4-unit gap: the menu reserves exactly what the scroll area skips.
         local SEARCH_PAD = searchable and (SEARCH_H + 4) or 0
@@ -567,10 +973,10 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                             u = BeginListUndo()
                         end
                     end
-                    if item.onClick then item.onClick() end
+                    if item.onClick then item.onClick(ddBtn) end
                     -- Without item.undo the click is a barrier (the contract
                     -- above), so undo never reaches past what it wrote.
-                    EndUndo(u)
+                    if item.undo ~= false then EndUndo(u) end
                 end)
                 ay = ay - ITEM_H
             end
@@ -1004,6 +1410,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 -- checklist keeps the behaviour it has always had.
                 if opts.notifyWrites then
                     EllesmereUI._NotifySettingWrite(ddBtn, snap)
+                elseif EllesmereUI.CompareWrite then
+                    EllesmereUI.CompareWrite()   -- Compare Profiles marks again
                 end
                 UpdateLabel()
                 -- Refresh checkbox visuals + dynamic action labels, so items whose checked state depends on others (e.g. "Always" in crosshair) update live. Locked visuals refresh too, so rows whose lockedFn depends on the current selection never show a stale gray/active state.
@@ -1096,10 +1504,26 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end
             -- Marks the contiguous run the override overlay below seals off.
             row._ovBlock = item.ovLockedFn and true or nil
-            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = item.label, height = ITEM_H }
+            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = item.label, height = ITEM_H, key = item.key }
             yOff = yOff - ITEM_H
 
             end -- isHeader else
+        end
+        -- Compare Profiles: one row per element only the other profile has, its
+        -- name in the compare color and "Only in", Import on hover (CompareExtraRow)
+        for _, e in ipairs(cmpExtras) do
+            local row = AcquireRow("cmpx", MakeTextRow, child)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", child, "TOPLEFT", 1, yOff)
+            row:SetPoint("TOPRIGHT", child, "TOPRIGHT", -1, yOff)
+            row:SetFrameLevel(menu:GetFrameLevel() + 2)
+            row._lbl:SetText(e.text)
+            EllesmereUI.CompareExtraRow(row, row._lbl, e.import and function()
+                menu:Hide()
+                e.import()
+            end or nil, e.why)
+            _allRows[#_allRows + 1] = { frame = row, isHeader = false, label = e.text, height = ITEM_H }
+            yOff = yOff - ITEM_H
         end
 
         -- Override session: the excluded rows are sealed off as ONE block rather than
@@ -1353,6 +1777,13 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                 menuStale = true
             end
             UpdateLabel()
+        end
+        if not (menu and menu:IsShown()) then
+            local ex = EllesmereUI.CompareListExtras and EllesmereUI.CompareListExtras(parentFrame) or {}
+            if #ex > 0 or #cmpExtras > 0 then
+                cmpExtras = ex
+                if menu then menuStale = true end
+            end
         end
         EnsureMenu()
         if menu:IsShown() then
@@ -1749,6 +2180,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
         for i = 1, #movable do keys[i] = movable[i].key end
         return keys
     end
+    LendCompareSetter(parentFrame, setFn, nil, MovableKeys, opts.setOrder, opts.onClose)
     local plainPaints = {}
     local function PaintPlainRows()
         for i = 1, #plainPaints do plainPaints[i]() end
@@ -1798,7 +2230,12 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
     local function BeginUndo(item, order)
         local UB = EllesmereUI._UndoBegin
         if opts.undoDeep then
-            return UB(ddBtn, nil, opts.undoAfter, "diff", SummaryLabel, nil, opts.undoDeep)
+            -- Many setters store a new order table per write: this step's undo
+            -- puts the replaced table itself back, as the steps before hold it.
+            local u = EllesmereUI._UndoDoBegin(ddBtn, nil, nil, opts.undoDeep, opts.undoAfter)
+            -- The card names the summary; a write outside the root stays a barrier.
+            if u then u.fmt, u.oldText, u.quiet = SummaryLabel, SummaryLabel(), nil end
+            return u
         end
         if not (item and opts.undo) then return nil end
         local k = item.key
@@ -2016,6 +2453,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
                 end
                 PaintPlainRows()
                 EndUndo(u)
+                if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end   -- Compare Profiles
             end)
             allRows[#allRows + 1] = row
             return row
@@ -2052,6 +2490,7 @@ function EllesmereUI.BuildReorderCBDropdown(parentFrame, ddW, fLevel, items, get
                 if opts.setOrder then opts.setOrder(keys) end
                 UpdateLabel()
                 if opts.setOrder then EndUndo(u) end
+                if EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end   -- Compare Profiles
             end,
         })
 

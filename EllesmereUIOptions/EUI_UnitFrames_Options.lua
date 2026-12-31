@@ -102,12 +102,21 @@ end
 
 -- A border color kept as <prefix>Color ({ r, g, b }) and <prefix>Alpha (the
 -- frame's border*, the cast bar's castBorder*, the power bar's powerBorder*):
--- the Custom swatches' write. Returns the color table written.
+-- the Custom swatches' write, both keys named to the color picker (Cancel unsets
+-- them again). Returns the color table written.
 function ns.UF_WriteBorderColor(s, prefix, r, g, b, a)
+    EllesmereUI._PickerKeys(s, nil, prefix .. "Color", prefix .. "Alpha")
     local color = { r = r, g = g, b = b }
     s[prefix .. "Color"] = color
     s[prefix .. "Alpha"] = a
     return color
+end
+
+-- Two saved colors ({ r, g, b }) draw the same; an unset one is drawn at def
+-- on all three channels (0 = black, 1 = white).
+function ns.UF_SameColor(a, b, def)
+    return (a and a.r or def) == (b and b.r or def) and (a and a.g or def) == (b and b.g or def)
+        and (a and a.b or def) == (b and b.b or def)
 end
 
 -- The Border Color picks of the Appearance look controls, as the border's own
@@ -300,6 +309,12 @@ end
 -- The 3D portrait performance warning (EllesmereUI.Ask3DPortraits, the
 -- parent's one copy). On ns: the page builders sit at their upvalue caps.
 ns.UF_Ask3DPortraits = EllesmereUI.Ask3DPortraits
+-- Compare Profiles (cmpAsks): whether that prompt, or the 2D mirror one below, still opens.
+function ns.UF_AsksStill(mirror2D)
+    local d = EllesmereUIDB
+    if mirror2D then return not (d and d.dismissed2DMirrorWarning) end
+    return not (d and d.dismissed3DWarning)
+end
 
 -- Separate acknowledgement: enabling 3D does not opt into 2D model lookups.
 -- onCancel (optional) replaces the plain page refresh on Cancel; undo as in
@@ -540,6 +555,11 @@ function ns.UF_CastBorderRows(W, parent, y, getS, onChange, matchKey, sync)
             for i = 1, #units do EllesmereUI.ReapplyMatchPads(units[i] .. "Castbar") end
             EllesmereUI:RefreshPage()
         end
+        -- CopyTo carries the color and its opacity with both links.
+        local function ColorSynced(d, src)
+            return ns.UF_SameColor(d.castBorderColor, src.castBorderColor, 0)
+                and (d.castBorderAlpha or 1) == (src.castBorderAlpha or 1)
+        end
         local function StyleSynced()
             local src = getS()
             local bt = src.castBorderStyle or "solid"
@@ -551,6 +571,7 @@ function ns.UF_CastBorderRows(W, parent, y, getS, onChange, matchKey, sync)
                     if d.castBorderOffsetX ~= src.castBorderOffsetX or d.castBorderOffsetY ~= src.castBorderOffsetY then return false end
                     if d.castBorderShiftX ~= src.castBorderShiftX or d.castBorderShiftY ~= src.castBorderShiftY then return false end
                     if (d.castBorderBehind == true) ~= (src.castBorderBehind == true) then return false end
+                    if not ColorSynced(d, src) then return false end
                     -- CopyTo carries the Gradient with the style.
                     if not EllesmereUI.SameGradientKeys(d, src, "castBorder") then return false end
                 end
@@ -569,6 +590,7 @@ function ns.UF_CastBorderRows(W, parent, y, getS, onChange, matchKey, sync)
                     if (d.castBorderSize or 1) ~= bs then return false end
                     if (d.castBorderStyle or "solid") ~= bt then return false end
                     if EllesmereUI.BorderPx(d.castBorderSizePx, bs, bt) ~= bpx then return false end
+                    if not ColorSynced(d, src) then return false end
                     if not EllesmereUI.SameGradientKeys(d, src, "castBorder") then return false end
                 end
             end
@@ -613,6 +635,7 @@ end
 -- border's own color, startKeys the keys of own it changes.
 function ns.UFO_FrameBorderGradientSwatch(rgn, unitKey, own, getBorder, readOnly, onChange, setStart, startKeys)
     local db = ns._UFO_OptEnv.db
+    ns.UFO_RebindUnit(own, function(t) own = t end)
     local dress = PoolGen(rgn)
     local function Gradient()
         return ns.UF_BorderGradientSettings(getBorder(), unitKey)
@@ -760,6 +783,7 @@ end
 -- onChange repaints. Returns the height built. On ns: the page builders sit at
 -- their upvalue caps.
 function ns.UF_BossFrameBorderRows(W, parent, y, B, onChange)
+    ns.UFO_RebindUnit(B, function(t) B = t end)
     local BS = EllesmereUI.BlizzStyle
     local y0 = y
     local function Inheriting() return B.borderCustom ~= true end
@@ -987,7 +1011,7 @@ function ns.UFOpt_TrackedOneIcon(unitKey, field)
         end,
     }
 end
-function ns.UFOpt_ShowTrackedAuras(unitKey)
+function ns.UFOpt_ShowTrackedAuras(unitKey, ddBtn)
     local choices = TrackedChoices(TRACKED_UNITS, unitKey)
     local Changed = TrackedChanged
     EllesmereUI.ShowTrackedAurasPopup({
@@ -1009,6 +1033,7 @@ function ns.UFOpt_ShowTrackedAuras(unitKey)
         excludePrompt = "Enter the spell ID to exclude from this frame.",
         oneIcon = ns.UFOpt_TrackedOneIcon(unitKey, "debuffIncludeOneIcon"),
         onChanged = Changed,
+        undoFrame = ddBtn,
         copyFrom = {
             label = "Copy Included/Excluded Spells From:",
             choices = choices,
@@ -1060,7 +1085,7 @@ local BUFF_TRACKED_TITLES = {
     target = "Target Tracked Buffs",
     focus  = "Focus Tracked Buffs",
 }
-function ns.UFOpt_ShowBuffTrackedAuras(unitKey)
+function ns.UFOpt_ShowBuffTrackedAuras(unitKey, ddBtn)
     local choices = TrackedChoices(BUFF_TRACKED_UNITS, unitKey)
     local Changed = TrackedChanged
     EllesmereUI.ShowTrackedAurasPopup({
@@ -1078,6 +1103,7 @@ function ns.UFOpt_ShowBuffTrackedAuras(unitKey)
         excludePrompt = "Enter the spell ID of the buff to hide on this frame.",
         oneIcon = ns.UFOpt_TrackedOneIcon(unitKey, "buffIncludeOneIcon"),
         onChanged = Changed,
+        undoFrame = ddBtn,
         copyFrom = {
             label = "Copy Included/Excluded Buffs From:",
             choices = choices,
@@ -1094,6 +1120,18 @@ function ns.UFOpt_ShowBuffTrackedAuras(unitKey)
             end,
         },
     })
+end
+
+-- Compare Profiles: both popups' lists as elements of the filter that opens
+-- them. Read as stored: TrackedList would add empty lists to the profile.
+function ns.UFOpt_CompareTracked(rgn, unitKey, buffs)
+    if not EllesmereUI.CompareAuraLists then return end
+    local side = buffs and "buff" or "debuff"
+    EllesmereUI.CompareAuraLists(rgn, "Tracked Auras", function()
+        return ns.db and ns.db.profile and ns.db.profile[unitKey]
+    end, { inc = side .. "Include", exc = side .. "Exclude", one = side .. "IncludeOneIcon",
+        mine = unitKey ~= "boss" and side .. "IncludeMine" or nil,
+        any = unitKey == "boss" and side .. "IncludeAnyCaster" or nil }, TrackedChanged, buffs)
 end
 
 -- Options preview: the first fake buff stands in for a purgeable one while
@@ -1148,7 +1186,7 @@ local DEBUFF_MODE_TIPS = {
 }
 local function DebuffModeDropdownCfg(text, unitKey, getS, onChanged, extra)
     local values = {
-        __editTracked  = { text = "Edit Tracked Auras", action = function() ns.UFOpt_ShowTrackedAuras(unitKey) end },
+        __editTracked  = { text = "Edit Tracked Auras", action = function(ddBtn) ns.UFOpt_ShowTrackedAuras(unitKey, ddBtn) end },
         all            = "Show All",
         tracked        = "Only Tracked Auras",
         own            = "Own Only",
@@ -1288,6 +1326,16 @@ initFrame:SetScript("OnEvent", function(self)
         -- Sync in-game boss preview fake debuffs with live edits (location, simple display, size).
         if ns.RefreshBossPreviewDebuffs then ns.RefreshBossPreviewDebuffs() end
     end
+    -- Compare Profiles' peek repaints the panel previews under the other
+    -- profile (never the in-game boss preview).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIUnitFrames = function()
+        for k, pv in pairs(allPreviews) do
+            if pv and pv._pvUnit == k and pv.Update then pv:Update() end
+        end
+        -- The Player Aura Bars page's preview box (it skips a box that left).
+        if ns.PAB_RepaintPreview then ns.PAB_RepaintPreview() end
+    end
 
     local function ReloadAndUpdate()
         -- Resolve at call time: ns.ReloadFrames is wrapped after this file's setup
@@ -1296,6 +1344,20 @@ initFrame:SetScript("OnEvent", function(self)
         if rf then rf() end
         UpdatePreview()
     end
+
+    -- The player preview's class resource pips are made with its page: true when
+    -- the count changed since (spec or talents, while the page was not showing).
+    function ns._UFPipsChanged(pageName)
+        local pv = pageName == PAGE_DISPLAY and allPreviews.player
+        return pv and pv._pvUnit == "player"
+            and (pv._cpPips and #pv._cpPips or 0) ~= ns.UF_ClassPowerCount()
+    end
+    EllesmereUI:RegisterOnShow(function()
+        if EllesmereUI:GetActiveModule() == "EllesmereUIUnitFrames"
+           and ns._UFPipsChanged(EllesmereUI:GetActivePage()) then
+            EllesmereUI:RefreshPage(true)
+        end
+    end)
 
     EllesmereUI:RegisterOnShow(UpdatePreview)
     ns.UpdatePreview = UpdatePreview
@@ -1313,6 +1375,7 @@ initFrame:SetScript("OnEvent", function(self)
         if ns._bossPreviewActive and ns.SetBossPreview then
             ns.SetBossPreview(false)
         end
+        ns.PABMP_ClosePopups()
         -- Player Aura Bars root lives on the shared live scrollFrame, not a page's
         -- own `parent`; only fires on full window close (cf. _bmRoot/_dmRoot/_ccRoot
         -- cleanup in EUI_RaidFrames_Options.lua). Module switching is handled below via SelectModule.
@@ -1451,7 +1514,9 @@ initFrame:SetScript("OnEvent", function(self)
                 if f == "style" then
                     if a == 0 then s.castbarImportantGlow = false
                     else s.castbarImportantGlow = true; s.castbarImportantGlowStyle = a end
-                elseif f == "mode" then s.castbarImportantGlowColorMode = a
+                elseif f == "mode" then
+                    EllesmereUI._PickerKeys(s, nil, "castbarImportantGlowColorMode")
+                    s.castbarImportantGlowColorMode = a
                 else EllesmereUI.GlowOptions.FlatSet(s, "castbarImportantGlow", f, a, b, c)
                 end
             end,
@@ -1733,9 +1798,6 @@ initFrame:SetScript("OnEvent", function(self)
     local SOLID_BACKDROP = { bgFile = "Interface\\Buttons\\WHITE8X8" }
     local BORDER_BACKDROP = { edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 }
 
-    -- Generic portrait image for NPC previews (player uses SetPortraitTexture)
-    local ENEMY_PORTRAIT_PATH = "Interface\\AddOns\\EllesmereUI\\media\\enemy-portrait.png"
-
     -- Portrait mask/border media paths (for detached portrait shape preview)
     local PORTRAIT_MASKS_P = EllesmereUI.SHAPE_MASKS
     local PORTRAIT_BORDERS_P = EllesmereUI.SHAPE_BORDERS
@@ -1777,11 +1839,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         local bR, bG, bB = borderColor.r, borderColor.g, borderColor.b
         if useClassColor then
-            local _, ct = UnitClass("player")
-            if ct then
-                local c = RAID_CLASS_COLORS[ct]
-                if c then bR, bG, bB = c.r, c.g, c.b end
-            end
+            bR, bG, bB = EllesmereUI.PlayerClassRGB()
         end
 
         if pFrame._previewBg then
@@ -2260,7 +2318,7 @@ initFrame:SetScript("OnEvent", function(self)
         healAbsorbBarGradientEnabled = { player=true, target=true, focus=true },
         healAbsorbBarGradientDir     = { player=true, target=true, focus=true },
         healAbsorbBarGradientColor   = { player=true, target=true, focus=true },
-        showBuffs            = { player=true, target=true, focus=true },
+        showBuffs            = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
         combatIndicatorStyle   = { player=true, target=true },
         combatIndicatorColor   = { player=true, target=true },
         combatIndicatorCustomColor = { player=true, target=true },
@@ -2293,9 +2351,9 @@ initFrame:SetScript("OnEvent", function(self)
         factionIndicatorTimerSize   = { player=true },
         factionIndicatorTimerX      = { player=true },
         factionIndicatorTimerY      = { player=true },
-        buffAnchor          = { player=true, target=true, focus=true },
-        buffGrowth           = { player=true, target=true, focus=true },
-        maxBuffs             = { player=true, target=true, focus=true },
+        buffAnchor          = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
+        buffGrowth           = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
+        maxBuffs             = { player=true, target=true, focus=true, targettarget=true, focustarget=true, pet=true },
         showPlayerCastbar    = { player=true },
         showPlayerCastIcon   = { player=true },
         playerCastbarIconInWidth = { player=true },
@@ -2347,7 +2405,53 @@ initFrame:SetScript("OnEvent", function(self)
         showInRaid           = { player=true, target=true, focus=true },
         showInParty          = { player=true, target=true, focus=true },
         showSolo             = { player=true, target=true, focus=true },
+        -- Aura filters: the player frame and target/focus each run their own model
+        -- (EUI_UnitFrames_AuraContainers.lua), so a copy between them moves none of
+        -- these. Has Duration for debuffs and Hide Exhaustion are shared.
+        buffShowAll          = { player=true },
+        buffHasDuration      = { player=true },
+        buffFilters          = { player=true },
+        buffNegFilters       = { player=true },
+        buffBlacklist        = { player=true },
+        buffSpells           = { player=true },
+        debuffShowAll        = { player=true },
+        debuffNegClasses     = { player=true },
+        debuffFilterMatch    = { player=true },
+        -- The player's two-lane stamp: losing it re-runs the lane split over the picks.
+        auraFilterLanesV1    = { player=true },
+        buffStealable        = { target=true, focus=true },
+        buffBigDefensive     = { target=true, focus=true },
+        buffDispellable      = { target=true, focus=true },
+        buffNegClasses       = { target=true, focus=true },
+        buffDurOnly          = { target=true, focus=true },
+        buffTrackedOnly      = { target=true, focus=true },
+        buffInclude          = { target=true, focus=true },
+        buffExclude          = { target=true, focus=true },
+        buffIncludeMine      = { target=true, focus=true },
+        buffIncludeOneIcon   = { target=true, focus=true },
+        buffPurgeGlow        = { target=true, focus=true },
+        buffPurgeGlowColorMode = { target=true, focus=true },
+        buffPurgeGlowColor   = { target=true, focus=true },
+        buffPurgeGlowLines   = { target=true, focus=true },
+        buffPurgeGlowThickness = { target=true, focus=true },
+        buffPurgeGlowSpeed   = { target=true, focus=true },
+        buffPurgeGlowBackground = { target=true, focus=true },
+        buffPurgeGlowBackgroundColor = { target=true, focus=true },
+        debuffFilterMode     = { target=true, focus=true },
+        -- Important: a legacy Debuff Filter mode here, a Show pick on the player.
+        debuffPriorityAura   = { target=true, focus=true },
+        debuffInclude        = { target=true, focus=true },
+        debuffExclude        = { target=true, focus=true },
+        debuffIncludeMine    = { target=true, focus=true },
+        debuffIncludeOneIcon = { target=true, focus=true },
     }
+    -- The player's Debuff Filter Show picks are one flag per aura class.
+    for _, classes in ipairs({ ns.UF_TokenClasses, ns.UF_CandidateClasses }) do
+        for _, class in ipairs(classes) do
+            local key = "debuff" .. class.skey
+            if not class.buffOnly and not UNIT_SUPPORTS[key] then UNIT_SUPPORTS[key] = { player=true } end
+        end
+    end
     local UNIT_LABELS_SUP = { player="Player", target="Target", focus="Focus" }
 
     -- Shown in place of a unit's settings when it isn't on the EllesmereUI frame
@@ -2487,12 +2591,6 @@ initFrame:SetScript("OnEvent", function(self)
         if key == "barVisibility" or key == "visibilityMatch" or key:sub(1, 1) == "_" then return false end
         -- A Retail pet has no power bar, so power keys skip copies involving it.
         if groupUnits == MINI_GROUP_ORDER and not ns.UF_PetHasPower and key:find("[Pp]ower") then return false end
-        -- The pet's buffs and debuffs stay with the pet: the other small frames
-        -- have none, so a copy either way would only clear or plant aura keys.
-        if groupUnits == MINI_GROUP_ORDER and (key:find("^buff") or key:find("^debuff")
-            or key == "showBuffs" or key == "maxBuffs" or key == "maxDebuffs" or key == "auraSource") then
-            return false
-        end
         local sup = UNIT_SUPPORTS[key]
         if sup then
             for _, u in ipairs(groupUnits) do
@@ -2526,8 +2624,17 @@ initFrame:SetScript("OnEvent", function(self)
         local keys = {}
         for k in pairs(src) do keys[k] = true end
         for k in pairs(dst) do keys[k] = true end
+        -- On the player, Has Duration with All Debuffs off and no Show pick is the
+        -- Debuff Filter itself (every timed debuff), so it stays with the frame.
+        local keepDur = dstUnit == "player" and dst.debuffShowAll == false
+            and dst.debuffHasDuration == true
+        for _, classes in ipairs({ ns.UF_TokenClasses, ns.UF_CandidateClasses }) do
+            for _, class in ipairs(classes) do
+                if not class.buffOnly and dst["debuff" .. class.skey] == true then keepDur = false end
+            end
+        end
         for k in pairs(keys) do
-            if IsGroupSharedKey(k, groupUnits) then
+            if IsGroupSharedKey(k, groupUnits) and not (keepDur and k == "debuffHasDuration") then
                 local v = src[k]
                 if type(v) == "table" then
                     dst[k] = EllesmereUI.Lite.DeepCopy(v)
@@ -2583,6 +2690,9 @@ initFrame:SetScript("OnEvent", function(self)
     -- withLook (the mini frames) puts the frame's Copy Look From pair beside it,
     -- the two pairs centred as one line.
     local function BuildApplyAllRow(parent, y, groupUnits, curUnit, withLook)
+        local ROW_H = 50
+        -- The hidden pre-build only indexes rows: no frames.
+        if EllesmereUI._prebuilding then return nil, ROW_H end
         local ddValues = { [""] = "Choose Frame..." }
         local ddOrder = {}
         for _, key in ipairs(groupUnits) do
@@ -2592,7 +2702,6 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
 
-        local ROW_H = 50
         local contentPad = EllesmereUI.CONTENT_PAD or 45
         local row = CreateFrame("Frame", nil, parent)
         PP.Size(row, parent:GetWidth() - contentPad * 2, ROW_H)
@@ -2661,7 +2770,9 @@ initFrame:SetScript("OnEvent", function(self)
             return UNIT_DB_MAP[optState.selectedUnit]()[key]
         end
         local function SSet(key, val)
-            UNIT_DB_MAP[optState.selectedUnit]()[key] = val
+            local t = UNIT_DB_MAP[optState.selectedUnit]()
+            EllesmereUI._PickerKeys(t, nil, key)
+            t[key] = val
             ReloadAndUpdate()
         end
         local function SDB()
@@ -2830,7 +2941,12 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = _displayHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
@@ -2863,6 +2979,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             )
             ddBtn._undoView = true   -- switches the unit only: no undo step
+            -- Compare Profiles: differing rows per unit in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIUnitFrames", PAGE_DISPLAY) end
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
@@ -2913,6 +3031,7 @@ initFrame:SetScript("OnEvent", function(self)
             return _displayHeaderBaseH + hintH
         end
         EllesmereUI:SetContentHeader(_displayHeaderBuilder)
+        if keepLive then _displayHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3097,7 +3216,12 @@ initFrame:SetScript("OnEvent", function(self)
         local y = yOffset
         local _, h
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = _miniHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (dropdown + preview)
@@ -3123,6 +3247,8 @@ initFrame:SetScript("OnEvent", function(self)
                 end
             )
             ddBtn._undoView = true   -- switches the unit only: no undo step
+            -- Compare Profiles: differing rows per unit in the menu.
+            if EllesmereUI.CompareSelectorMenu then EllesmereUI.CompareSelectorMenu(ddBtn, "EllesmereUIUnitFrames", PAGE_MINI) end
             PP.Point(ddBtn, "TOP", hdr, "TOP", 0, fy)
             ddBtn:SetHeight(DD_H)
             fy = fy - DD_H - 20
@@ -3148,6 +3274,7 @@ initFrame:SetScript("OnEvent", function(self)
             return _miniHeaderBaseH
         end
         EllesmereUI:SetContentHeader(_miniHeaderBuilder)
+        if keepLive then _miniHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3195,19 +3322,16 @@ initFrame:SetScript("OnEvent", function(self)
             if pv._hpFS and pv._hpFS:IsShown() then CreateHitOverlay(pv._hpFS, "healthText", true, textLevel) end
             if pv._extraFS and pv._extraFS:IsShown() then CreateHitOverlay(pv._extraFS, "extraText", true, textLevel) end
             if pv._centerFS and pv._centerFS:IsShown() then CreateHitOverlay(pv._centerFS, "centerText", true, textLevel) end
-            -- The pet's buff/debuff icons -> Buffs / Debuffs Location. Every icon,
-            -- so one shown later stays clickable without a header rebuild (the
-            -- other mini frames show none).
-            if selectedMiniUnit == "pet" then
-                if pv._buffIcons then
-                    for i = 1, #pv._buffIcons do
-                        if pv._buffIcons[i] then CreateHitOverlay(pv._buffIcons[i], "buffIcon", false, baseLevel) end
-                    end
+            -- Buff/debuff icons -> Buffs / Debuffs Location. Every icon, so one
+            -- shown later stays clickable without a header rebuild.
+            if pv._buffIcons then
+                for i = 1, #pv._buffIcons do
+                    if pv._buffIcons[i] then CreateHitOverlay(pv._buffIcons[i], "buffIcon", false, baseLevel) end
                 end
-                if pv._debuffIcons then
-                    for i = 1, #pv._debuffIcons do
-                        if pv._debuffIcons[i] then CreateHitOverlay(pv._debuffIcons[i], "debuffIcon", false, baseLevel) end
-                    end
+            end
+            if pv._debuffIcons then
+                for i = 1, #pv._debuffIcons do
+                    if pv._debuffIcons[i] then CreateHitOverlay(pv._debuffIcons[i], "debuffIcon", false, baseLevel) end
                 end
             end
         end
@@ -3226,7 +3350,12 @@ initFrame:SetScript("OnEvent", function(self)
         local W = EllesmereUI.Widgets
         local y = yOffset
 
-        activePreview = nil
+        -- A Compare Profiles hidden build (EllesmereUI._comparePrebuild) keeps
+        -- the live preview and header builder: the page on screen and a later
+        -- cache restore use them.
+        local keepLive = EllesmereUI._comparePrebuild
+        local liveHeader = ns._bossHeaderBuilder
+        if not keepLive then activePreview = nil end
 
         -------------------------------------------------------------------
         --  CONTENT HEADER  (preview only, no dropdown)
@@ -3251,6 +3380,7 @@ initFrame:SetScript("OnEvent", function(self)
             return math.abs(fy)
         end
         EllesmereUI:SetContentHeader(ns._bossHeaderBuilder)
+        if keepLive then ns._bossHeaderBuilder = liveHeader end
 
         parent._showRowDivider = true
 
@@ -3446,7 +3576,12 @@ initFrame:SetScript("OnEvent", function(self)
         noSearchPages = { [PAGE_AURA_BARS] = true },
         searchTerms = ufSearchTerms,
         buildPage   = function(pageName, parent, yOffset)
+            -- Hidden builds skip Player Aura Bars, except Compare Profiles'
+            -- (one per bar: its fields only, see PABMP_BuildPage).
             if EllesmereUI._prebuilding and pageName == PAGE_AURA_BARS then
+                if EllesmereUI._comparePrebuild and ns.PABMP_BuildPage then
+                    return ns.PABMP_BuildPage(pageName, parent, yOffset)
+                end
                 return
             end
             -- Clean up Player Aura Bars root when switching away. Needed here AND in
@@ -3485,17 +3620,30 @@ initFrame:SetScript("OnEvent", function(self)
         -- always "player"/"targettarget"), so a hidden pre-build that only builds the
         -- default leaves other units' settings unsearchable until picked live. Both
         -- unit lists are small and fixed, so build once per unit rather than collapsing to representative shapes.
-        getPrebuildVariants = function(pageName)
+        getPrebuildVariants = function(pageName, allInstances)
+            -- Compare Profiles only: one variant per Player Aura Bar.
+            if pageName == PAGE_AURA_BARS then
+                return allInstances and ns.PABMP_CompareVariants and ns.PABMP_CompareVariants() or nil
+            end
+            -- label: the unit's menu name (Compare Profiles' selector card).
             if pageName == PAGE_DISPLAY then
-                return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit }
+                return { setter = EllesmereUI._setUnitFrameUnit, keys = unitOrder, currentKey = optState.selectedUnit,
+                    label = function(u) return EllesmereUI.L(unitLabels[u] or u) end }
             elseif pageName == PAGE_MINI then
-                return { setter = EllesmereUI._setMiniUnit, keys = miniUnitOrder, currentKey = selectedMiniUnit }
+                return { setter = EllesmereUI._setMiniUnit, keys = miniUnitOrder, currentKey = selectedMiniUnit,
+                    label = function(u) return EllesmereUI.L(miniUnitLabels[u] or u) end }
             end
             return nil
         end,
+        -- Another unit of the cached page may be built hidden: that build keeps
+        -- the live preview and header builders (keepLive in the page builders).
+        comparePrebuildCached = true,
+        -- Player Aura Bars draws on the scroll frame, not the page: Compare
+        -- builds every bar hidden, the selected one too.
+        compareRootPages = { [PAGE_AURA_BARS] = true },
         onPageCacheRestore = function(pageName)
             local textCheck = ns._ufTextChecks and ns._ufTextChecks[pageName]
-            if textCheck and textCheck() then
+            if (textCheck and textCheck()) or ns._UFPipsChanged(pageName) then
                 C_Timer.After(0, function()
                     if EllesmereUI:GetActiveModule() == "EllesmereUIUnitFrames"
                        and EllesmereUI:GetActivePage() == pageName then
@@ -3575,8 +3723,7 @@ initFrame:SetScript("OnEvent", function(self)
         if msg == "reset" then
             -- The reload first (RequestReload); the reset lands before it.
             EllesmereUI.RequestReload()
-            EllesmereUI.ProfileBackup_Take("reset", "EllesmereUIUnitFrames", "profile")
-            db:ResetProfile()
+            EllesmereUI._RunModuleReset("EllesmereUIUnitFrames")
             return
         end
 

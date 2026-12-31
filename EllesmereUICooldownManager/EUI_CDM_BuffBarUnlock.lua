@@ -21,6 +21,12 @@ I.ecmeSetters[#I.ecmeSetters + 1] = function(v) ECME = v end
 -------------------------------------------------------------------------------
 --  Unlock Mode Registration
 -------------------------------------------------------------------------------
+-- A bar's name on its mover; a group's own while it stands for the group.
+local function MoverLabel(cfg, i, gid, isGroup)
+    return isGroup and (ns.TBBGroupName(gid) or EllesmereUI.Lf("Tracking Bar Group %d", gid))
+        or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", i))
+end
+
 function ns.RegisterTBBUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     if not ECME or not ECME.db then return end
@@ -50,9 +56,7 @@ function ns.RegisterTBBUnlockElements()
         if bar then
             elements[#elements + 1] = MK({
                 key   = "TBB_" .. posKey,
-                label = isGroupMover
-                    and (ns.TBBGroupName(barGid) or EllesmereUI.Lf("Tracking Bar Group %d", barGid))
-                    or EllesmereUI.Lf("Tracking Bar: %s", ns.TBBCustomName(cfg) or cfg.name or EllesmereUI.Lf("Bar %d", idx)),
+                label = MoverLabel(cfg, idx, barGid, isGroupMover),
                 group = "Cooldown Manager",
                 order = 650,
                 noResize = true,
@@ -103,7 +107,7 @@ function ns.RegisterTBBUnlockElements()
                 end,
                 getFrame = function()
                     -- Never expose a stale frame when the current spec has fewer bars: anchors
-                    -- involving this key stay dormant (children hold position) instead of gluing to a hidden frame at another spec's coordinates.
+                    -- involving this key stay dormant (children stand at their own saved spot) instead of gluing to a hidden frame at another spec's coordinates.
                     local t = ns.GetTrackedBuffBars()
                     local b = t and t.bars
                     if not b or idx > #b then return nil end
@@ -118,7 +122,7 @@ function ns.RegisterTBBUnlockElements()
                     if c then
                         return sn(c.width or 270), sn(c.height or 24)
                     end
-                    return 270, 24
+                    -- This spec has no such bar: no size either.
                 end,
                 setWidth = function(_, w)
                     local t = ns.GetTrackedBuffBars()
@@ -135,7 +139,7 @@ function ns.RegisterTBBUnlockElements()
                         -- (covers unlock drag-resize AND a width-MATCH on the group anchor, both routing through here).
                         ns.PropagateTBBGroupSize(idx, "width", w)
                     end
-                    if f then f:SetWidth(w) end
+                    if f then ns.ResizeTBBBar(f, c, "width", w) end
                 end,
                 setHeight = function(_, h)
                     local t = ns.GetTrackedBuffBars()
@@ -149,7 +153,19 @@ function ns.RegisterTBBUnlockElements()
                         c.height = h
                         ns.PropagateTBBGroupSize(idx, "height", h)
                     end
-                    if f then f:SetHeight(h) end
+                    if f then ns.ResizeTBBBar(f, c, "height", h) end
+                end,
+                sizeStore = function()
+                    local t = ns.GetTrackedBuffBars()
+                    local c = t.bars and t.bars[idx]
+                    return c, { "width", "height" }, function(w, h)
+                        local f = tbbFrames[idx]
+                        local now = ns.GetTrackedBuffBars()
+                        -- After a spec change the frame shows that spec's bar.
+                        if not f or not (now.bars and now.bars[idx] == c) then return end
+                        ns.ResizeTBBBar(f, c, "width", w)
+                        ns.ResizeTBBBar(f, c, "height", h)
+                    end
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     local pos = ns.GetTBBPositions()
@@ -288,7 +304,7 @@ function ns.RegisterTBBUnlockElements()
                             c.width = w
                             ns.PropagateTBBGroupSize(ai, "width", w)
                         end
-                        if f then f:SetWidth(w) end
+                        if f then ns.ResizeTBBBar(f, c, "width", w) end
                         return
                     end
                     -- Memberless spec, STRICTLY gated on "Shift Elements If No
@@ -321,7 +337,7 @@ function ns.RegisterTBBUnlockElements()
                             c.height = h
                             ns.PropagateTBBGroupSize(ai, "height", h)
                         end
-                        if f then f:SetHeight(h) end
+                        if f then ns.ResizeTBBBar(f, c, "height", h) end
                         return
                     end
                     -- Memberless stand-in: same strict option gate as setWidth
@@ -335,6 +351,16 @@ function ns.RegisterTBBUnlockElements()
                     end
                     local sf = ns.TBBStandinFrame and ns.TBBStandinFrame(gk)
                     if sf then sf:SetHeight(h) end
+                end,
+                -- The stand-in's size; a group with bars on this spec takes its
+                -- size back from their own elements.
+                sizeStore = function()
+                    return ns.TBBGlobalGroup(gk), { "width", "height" }, function(w, h)
+                        local gid = ns.TBBLocalGidForGlobal(gk)
+                        if gid and ns.TBBGroupAnchorIndex(gid) then return end
+                        local sf = ns.TBBStandinFrame and ns.TBBStandinFrame(gk)
+                        if sf then sf:SetSize(w, h) end
+                    end
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     local e = ns.TBBGlobalGroup(gk)
@@ -370,5 +396,34 @@ function ns.RegisterTBBUnlockElements()
     end
 end
 _G._ECME_RegisterTBBUnlock = ns.RegisterTBBUnlockElements
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the active spec's tracking
+-- bars of the profile in use as plain geometry (UIParent units), read only,
+-- so a bar of the other profile gets a ghost where it has no mover. A bar
+-- at its default spot has no point (no ghost).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.TrackingBars = function()
+    local tbb = ns.GetTrackedBuffBars()
+    local pos = ns.GetTBBPositions()
+    local out = {}
+    for i, cfg in ipairs((tbb and tbb.bars) or {}) do
+        -- as the movers: a group is one element, at its anchor and under its
+        -- own name, a global one with the key and place it has in every spec
+        local gid = ns.TBBBarGroupID(cfg)
+        if gid == 0 or i == ns.TBBGroupAnchorIndex(gid) then
+            local gk = gid ~= 0 and ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid) or nil
+            local global = gk and ns.TBBGlobalGroup(gk)
+            local p = pos[tostring(i)]
+            if global then p = global.pos end
+            local label = global and EllesmereUI.Lf("Tracking Bars: %1$s", global.name or gk)
+                or MoverLabel(cfg, i, gid, gid ~= 0 and ns.TBBGroupedCount(gid) >= 2)
+            out[#out + 1] = { key = global and "TBBG_" .. gk or "TBB_" .. i,
+                label = label,
+                w = cfg.width or 270, h = cfg.height or 24,
+                point = p and p.point, relPoint = p and (p.relPoint or p.point), x = p and p.x or 0, y = p and p.y or 0 }
+        end
+    end
+    return out
+end
 
 I.broken = false

@@ -1173,6 +1173,30 @@ local function BuffCand()
     return { isStealable = true }
 end
 
+-- Frame caps of the buff groups: Magic (every dispellable buff while unsplit),
+-- non-Magic, plain. Unset = 4 per group. A picked Max Buffs is dealt out one
+-- slot at a time: the type the player can dispel, the other type, plain.
+local function BuffCaps()
+    local split = NPB.Split()
+    local plain = BuffFilterPlain() ~= nil
+    local total = PVal("maxBuffs")
+    if not total then return 4, split and 4 or 0, plain and 4 or 0 end
+    local groups = 1 + (split and 1 or 0) + (plain and 1 or 0)
+    local first = math.ceil(total / groups)
+    local plainCap = plain and math.floor(total / groups) or 0
+    if not split then return first, 0, plainCap end
+    local second = total - first - plainCap
+    local magic, enrage = ns.GetOffensiveDispelTypes()
+    if enrage and not magic then return second, first, plainCap end
+    return first, second, plainCap
+end
+
+-- The most enemy buffs a plate shows now (the Max Buffs slider).
+function ns.NPC_MaxBuffs()
+    local magic, other, plain = BuffCaps()
+    return magic + other + plain
+end
+
 local function AddBundleDebuffs(b)
     b.containers.debuffs = BundleContainer(b, "debuffs", {
         key = "np",
@@ -1192,6 +1216,7 @@ end
 -- candidate differs.
 function NPB.GlowSpec(idx)
     local styleKey = (idx == 2) and "np:buffs2" or "np:buffs"
+    local glow1, glow2 = BuffCaps()
     local cand
     if NPB.Split() then
         cand = (idx == 2) and NPB.NONMAGIC or NPB.MAGIC
@@ -1201,7 +1226,7 @@ function NPB.GlowSpec(idx)
     return {
         key = (idx == 2) and "np2" or "np",
         filter = BuffFilterGlow(),
-        maxFrameCount = 4,
+        maxFrameCount = (idx == 2) and glow2 or glow1,
         sortMethod = SORT_IMPORTANT,
         candidateFilters = cand,
         style = styleKey,
@@ -1236,8 +1261,17 @@ function NPB.Apply(container)
         -- the next SetUnit unless this container is asked to re-parse now.
         if container._npcBoundUnit then container:UpdateAllAuras() end
     elseif container._npbSplit then
-        EllesmereUI.AuraKit.SetGroupCap(container, "np2", split and 4 or 0)
+        local _, glow2 = BuffCaps()
+        EllesmereUI.AuraKit.SetGroupCap(container, "np2", glow2)
     end
+end
+
+-- The dispel split ends in restricted content, where group "np" gets more of Max
+-- Buffs and its buttons refuse the glow: dressed here, before the split's lower cap.
+function NPB.WarmGlow(container)
+    local total = PVal("maxBuffs")
+    if not (total and NPB.Split()) then return end
+    EllesmereUI.AuraKit.SetGroupCap(container, "np", math.ceil(total / (BuffFilterPlain() and 2 or 1)))
 end
 
 local function AddBundleBuffs(b)
@@ -1254,17 +1288,20 @@ local function AddBundleBuffs(b)
         plainDecl = { "HELPFUL", "INCLUDE_NAME_PLATE_ONLY" }
         if DISPELLABLE then plainDecl[#plainDecl + 1] = "!" .. DISPELLABLE end
     end
+    local _, _, plainCap = BuffCaps()
     local specs = { NPB.GlowSpec(1) }
     if NPB.Split() then specs[#specs + 1] = NPB.GlowSpec(2) end
     specs[#specs + 1] = {
         key = "npnb",
         filter = plainDecl,
-        maxFrameCount = plainToks and 4 or 0,
+        maxFrameCount = plainCap,
         sortMethod = SORT_IMPORTANT,
         style = "np:buffsplain",
         layout = { elementWidth = 24, elementHeight = 24, elementSpacing = 4, lineSpacing = 4, layoutIndex = 3 },
     }
     b.containers.buffs = BundleContainer(b, "buffs", specs)
+    NPB.WarmGlow(b.containers.buffs)
+    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", specs[1].maxFrameCount)
     if #specs > 2 then b.containers.buffs._npbSplit = true end
 end
 
@@ -2295,11 +2332,12 @@ local waiting = setmetatable({}, { __mode = "k" })
 
 local function ServiceWaiting()
     for plate in pairs(waiting) do
+        -- A plate that just appeared may have taken the bundle first: the rest keep waiting.
+        if #pool == 0 then return end
         waiting[plate] = nil
-        if plate.unit and #pool > 0 then
+        if plate.unit then
             ns.NPC_AttachPlate(plate, plate.unit)
         end
-        if #pool == 0 then return end
     end
 end
 
@@ -2537,7 +2575,7 @@ local function CfgFP()
     -- with the container config rather than with the styles.
     return FP(PVal("maxDebuffs"), PVal("showAllDebuffs"), BuffMode(), NPB.Split(),
         PVal("debuffIncludeCC"), ns.NPF_FP(), PVal("hideBloodPlagueCopies") ~= false,
-        NPF_SunderOn(), BuffDispelByMe())
+        NPF_SunderOn(), BuffDispelByMe(), BuffCaps())
 end
 
 local function ReanchorActive()
@@ -2756,7 +2794,13 @@ function ns.NPC_ReloadAll()
                     end
                 end
                 if b.containers.buffs.SetAuraGroupMaxFrameCount then
-                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "npnb", buffFilterPlain and 4 or 0)
+                    local glow1, glow2, plainCap = BuffCaps()
+                    NPB.WarmGlow(b.containers.buffs)
+                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", glow1)
+                    if b.containers.buffs._npbSplit then
+                        EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np2", glow2)
+                    end
+                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "npnb", plainCap)
                 end
             end
             -- NPF record groups + np counts: declares run on the queued,
@@ -2914,6 +2958,9 @@ function QueueBundleBuild() -- forward-declared local (pool growth + login build
                 return "again"
             end
             ServiceWaiting()
+            -- A plate that appeared between the two stages takes the bundle without queuing
+            -- one: with no build left to come, a plate still waiting needs its own.
+            if next(waiting) and built == queuedBundles then QueueBundleBuild() end
             if built == POOL_SIZE then ns.NPC_ReloadAll() end
         end, "np:cc+pool")
     end

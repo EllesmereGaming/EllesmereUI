@@ -15,9 +15,11 @@ local CATEGORIES = {
     { title = "INDICATORS & EXTRAS", kinds = { "raidMarker", "rareIndicator", "questIndicator", "questText", "factionIndicator", "classPower", "arrows", "kick" } },
 }
 -- The Level Box exists only on WoW Forever's plates, and the Kick Tracker's Mythic+ Tools
--- never loads there: each client lists only the elements it can draw.
+-- never loads there: each client lists only the elements it can draw. A standalone has no
+-- Mythic+ Tools on either client.
 do
     local hidden = EUI.IS_FOREVER == true and { kick = true } or { levelBox = true }
+    if EUI._IS_STANDALONE then hidden.kick = true end
     for _, cat in ipairs(CATEGORIES) do
         for i = #cat.kinds, 1, -1 do
             if hidden[cat.kinds[i]] then table.remove(cat.kinds, i) end
@@ -654,7 +656,11 @@ function ns.NPO_PlaceIndependentPreview(f, health, db, kind, slot, index, count,
     else return end
     if explicitGrowth and slot ~= "topleft" and slot ~= "topright" then
         if growth == "up" then y = y + i * (pitch - w + h)
-        else x = x + (growth == "left" and -1 or 1) * i * pitch end
+        else
+            -- The game centers the whole row and starts at its left end, whichever way it grows.
+            if slot == "top" or slot == "bottom" then x = x - (count - 1) / 2 * pitch end
+            x = x + (growth == "left" and -1 or 1) * i * pitch
+        end
     end
     f:ClearAllPoints()
     f:SetPoint(p, health, rp, x, y)
@@ -2093,7 +2099,16 @@ do
             local cl, cr, cb, ct = RowBounds(e.preview, kind)
             local pl, pr, pb, pt = RowBounds(e.preview, newParent)
             if cl and pl then
+                local rowX, rowY = 0, 0
+                if ROWS[kind] then
+                    -- An aura row anchors by its live container: read that from the first icon.
+                    local icons = e.preview[ROWS[kind]]
+                    local first = icons[1]
+                    cl, cr, cb, ct = first:GetLeft(), first:GetRight(), first:GetBottom(), first:GetTop()
+                    rowX, rowY = A.PreviewRowLayout(e.profile, kind, icons, point)
+                end
                 local cx, cy = AnchorUI.PointCoords(cl, cr, cb, ct, point)
+                cx, cy = cx - rowX, cy - rowY
                 local px, py = AnchorUI.PointCoords(pl, pr, pb, pt, relPoint)
                 dx = Clamp(math.floor(cx - px + 0.5), -UI.LIMIT, UI.LIMIT)
                 dy = Clamp(math.floor(cy - py + 0.5), -UI.LIMIT, UI.LIMIT)
@@ -2117,13 +2132,14 @@ do
             if cl then
                 local curCX, curCY = (cl + cr) * 0.5, (cb + ct) * 0.5
                 -- Probe unanchored bounds without mutating e.profile or live DB.
+                -- The probe keeps its own map even when empty: a nil one reads e.profile's anchors.
                 local savedAnchors = e.profile.elementAnchors
                 local probeAnchors = {}
                 for k, v in pairs(savedAnchors or {}) do
                     if k ~= kind then probeAnchors[k] = v end
                 end
                 local savedPreview = e.colorPreview
-                local probe = setmetatable({ elementAnchors = next(probeAnchors) and probeAnchors or nil }, { __index = e.profile })
+                local probe = setmetatable({ elementAnchors = probeAnchors }, { __index = e.profile })
                 e.colorPreview = probe
                 local ok = pcall(function()
                     if e.preview.Update then e.preview:Update() end
@@ -2134,8 +2150,11 @@ do
                 pcall(function() if e.preview.Update then e.preview:Update() end end)
                 if bl and br and bb and bt then
                     local baseCX, baseCY = (bl + br) * 0.5, (bb + bt) * 0.5
-                    nx = Clamp(math.floor(fx + (curCX - baseCX) + 0.5), -UI.LIMIT, UI.LIMIT)
-                    ny = Clamp(math.floor(fy + (curCY - baseCY) + 0.5), -UI.LIMIT, UI.LIMIT)
+                    -- Attach rounds to whole units, so the last half unit measured here is its rounding,
+                    -- not a move: halves round toward the kept offset, with room for float noise.
+                    local movedX, movedY = curCX - baseCX, curCY - baseCY
+                    nx = Clamp(math.floor(fx + movedX + (movedX > 0 and 0.499 or 0.501)), -UI.LIMIT, UI.LIMIT)
+                    ny = Clamp(math.floor(fy + movedY + (movedY > 0 and 0.499 or 0.501)), -UI.LIMIT, UI.LIMIT)
                 end
             end
         end
@@ -2254,6 +2273,14 @@ local function OpenEditorMenu(e, button, menu)
     e.menuCatcher:Show()
 end
 
+-- The list writes the picked row's text on its button after the setter returns,
+-- also for a pick the editor refused: sync paints the draft's value over it.
+local function SyncAfterPick(e, sync)
+    C_Timer.After(0, function()
+        if e.profile then sync() end
+    end)
+end
+
 local function FitHeaderDropdown(button, label, values, order)
     -- Native label starts at 12; 26px chevron centered 17px from right, plus 5px gap.
     local widest, saved = 0, label:GetText()
@@ -2295,6 +2322,7 @@ local function BuildVisibility(e, kind, header)
         control, label = EUI.BuildDropdownControl(header, UI.HEADER_DD_W, header:GetFrameLevel() + 2, choices, order,
             function() return e.profile and Visibility.Read(e.profile, kind) or "none" end,
             function(value)
+                SyncAfterPick(e, e.visibilitySync[kind])
                 if e.pickProfile ~= e.profile then return end
                 e.pickProfile = nil
                 Set(value)
@@ -3267,13 +3295,13 @@ local function BuildSectionControls(e, kind, section, resetColours)
         local function Set(value)
             local resolved = ResolveField(field)
             if not (resolved and FieldEnabled(resolved)) then return end
-            if pixel then
-                if value == Display(Read(resolved)) then return end
-                value = pixel.FromPixels(value)
+            -- The release repeats the shown pixel value: nothing to write, but it
+            -- still closes the drag's Undo step.
+            if not pixel or value ~= Display(Read(resolved)) then
+                sliding = true
+                Write(resolved, pixel and pixel.FromPixels(value) or value)
+                sliding = false
             end
-            sliding = true
-            Write(resolved, value)
-            sliding = false
             if not EllesmereUI._sliderDragging then FinishResize(e) end
         end
         local track, valBox, refresh, thumb = EUI.BuildSliderCore(section, UI.SLIDER_W, 4, 14,
@@ -3324,12 +3352,14 @@ local function BuildSectionControls(e, kind, section, resetColours)
         local label = Row(text, UI.SECTION_DD_W)
         local choices = { _menuOpts = { parent = e.side } }
         for _, value in ipairs(values) do choices[value] = labels[value] end
+        local Sync
         local button, valueLabel = EUI.BuildDropdownControl(section, UI.SECTION_DD_W,
             section:GetFrameLevel() + 2, choices, values,
             function()
                 local resolved = ResolveField(field)
                 return resolved and Read(resolved) or values[1]
             end, function(v)
+                SyncAfterPick(e, Sync)
                 local resolved = ResolveField(field)
                 if e.pickProfile == e.profile and e.selected == kind
                     and CanEdit(e) and not e.gesture and FieldEnabled(resolved) then
@@ -3353,7 +3383,7 @@ local function BuildSectionControls(e, kind, section, resetColours)
             if not menu then return end
             OpenEditorMenu(e, button, menu)
         end)
-        e.inputs[kind][#e.inputs[kind] + 1] = function()
+        Sync = function()
             if labelFn then label:SetText(labelFn()) end
             local resolved = ResolveField(field)
             local on = FieldEnabled(resolved)
@@ -3365,6 +3395,7 @@ local function BuildSectionControls(e, kind, section, resetColours)
             local display = cur ~= nil and (labels[cur] or (type(cur) == "number" and EllesmereUI.Lf("%1$d Characters", cur) or tostring(cur))) or "None"
             valueLabel:SetText(EllesmereUI.L(display))
         end
+        e.inputs[kind][#e.inputs[kind] + 1] = Sync
         y = y + UI.ROW_STEP
         return button
     end
@@ -5055,6 +5086,11 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
           getValue = function()
               local db = DB()
               return db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and "independent" or "slot"
+          end,
+          -- Compare Profiles: the first switch asks, or commits a step of its own
+          cmpAsks = function(v)
+              local db = DB()
+              return v == "independent" and not (db and db.auraPositionSchema == 2)
           end,
           setValue = function(v)
               local db = DB()

@@ -251,8 +251,7 @@ local function BuildTotemSection(parent, y, S)
                           local t = T(); if not t then return 0 end
                           local v = t.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", t.borderTexture or "solid", t.borderSize or 0)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(t, 3)
                       end,
                       set = function(v)
                           local t = T(); if not t then return end
@@ -263,8 +262,7 @@ local function BuildTotemSection(parent, y, S)
                           local t = T(); if not t then return 0 end
                           local v = t.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", t.borderTexture or "solid", t.borderSize or 0)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(t, 4)
                       end,
                       set = function(v)
                           local t = T(); if not t then return end
@@ -426,6 +424,17 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
             end
 
             local row1, rh = W:DualRow(parent, ry, { type = "label", text = "Enabled Classes" }, sizeCfg)
+            local function ClassOn(key)
+                local p = DB()
+                if not p then return false end
+                if key == "NONE" then return not p.totemBar.enabledClasses end
+                return p.totemBar.enabledClasses and p.totemBar.enabledClasses[key] or false
+            end
+            -- Compare Profiles reads the class boxes (None follows from them);
+            -- the dropdown lends its setter.
+            local cmpItems = {}
+            for i = 2, #classItems do cmpItems[#cmpItems + 1] = classItems[i] end
+            EllesmereUI.CompareCheckItems(row1._leftRegion, "Enabled Classes", cmpItems, ClassOn)
 
             -- Class dropdown on left region
             if not EllesmereUI._prebuilding then
@@ -434,12 +443,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
             cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                 classItems,
-                function(key)
-                    local p = DB()
-                    if not p then return false end
-                    if key == "NONE" then return not p.totemBar.enabledClasses end
-                    return p.totemBar.enabledClasses and p.totemBar.enabledClasses[key] or false
-                end,
+                ClassOn,
                 function(key, v)
                     local p = DB()
                     if not p then return end

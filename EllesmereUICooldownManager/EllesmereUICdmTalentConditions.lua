@@ -8,6 +8,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Phase 3): Phase 4 parks it and the icons after it close the gap.
 --  Empty Slots store conditions under their unique marker in the same CD-family
 --  store and check them during injection, after the Blizzard-frame filter.
+--  Dual Spec (WoW Forever, below) goes through the same filter on these bars and
+--  has its own pass for buff bars.
 --
 --  Stored on the spell's own per-spell entry (spellSettingsCD[sid]):
 --      talentConditions = { { nodeID = n, entryID = e, spellID = s, taken = bool }, ... }
@@ -55,6 +57,53 @@ function ns.EmptySlotTalentConditionsHold(barKey, marker)
 end
 
 -------------------------------------------------------------------------------
+--  Dual Spec (WoW Forever): a spell's own entry may name the one spec
+--  group it shows in (showSpecGroup = 1 primary, 2 secondary; nil = both).
+--  Per spell only, like Talent Conditions, so reads are rawgets. Nothing runs
+--  until a saved spell has it (ns._cdmAnyShowSpec).
+-------------------------------------------------------------------------------
+function ns.SpecShowHidden(ss)
+    local want = type(ss) == "table" and rawget(ss, "showSpecGroup")
+    if not want or not EllesmereUI.IS_FOREVER then return false end
+    local group = C_SpecializationInfo.GetActiveSpecGroup()
+    if not group then return false end
+    return (group == 1 and 1 or 2) ~= want
+end
+
+function ns.SpecShowHiddenID(sid, sd, barKey)
+    if not ns._cdmAnyShowSpec then return false end
+    return ns.SpecShowHidden(ns.ResolveSpellSettings(nil, sid, sd, barKey))
+end
+
+-- Buff bars: drops the entries hidden in this spec group before they are laid
+-- out, so the bar closes the gap. Our own frames are hidden here; a Blizzard
+-- item is noted in ns._specParked for the unclaimed sweep to park.
+local _released = {}
+function ns.BuffSpecFilterPass(barLists, release)
+    local parked = ns._specParked
+    if not parked then parked = {}; ns._specParked = parked end
+    wipe(parked)
+    for bk, list in pairs(barLists) do
+        local sd = #list > 0 and ns.GetBarSpellData(bk)
+        for i = #list, 1, -1 do
+            local entry = list[i]
+            local frame = entry.frame
+            if ns.SpecShowHidden(ns.ResolveSpellSettings(frame, entry.spellID, sd, bk)) then
+                tremove(list, i)
+                _released[#_released + 1] = entry
+                if frame.viewerFrame then
+                    parked[frame] = true
+                else
+                    frame:Hide()
+                end
+            end
+        end
+    end
+    release(_released)
+    wipe(_released)
+end
+
+-------------------------------------------------------------------------------
 --  Reanchor filter. Drops every CD/utility frame whose conditions fail this pass
 --  and records it per bar, so the reseeds still count the spell as present: it
 --  keeps its preview slot and its conditions stay reachable. The records are
@@ -78,8 +127,9 @@ function ns.TalentCondHiddenFrames(barKey)
 end
 
 -- cdFrames: CollectAndReanchor's per-bar frame lists (edited in place). Called only
--- while ns._cdmAnyTalentCond is set, which never clears in a session, so every
--- claimed frame passes through here and a stale tcHidden tag always gets cleared.
+-- while ns._cdmAnyTalentCond or ns._cdmAnyShowSpec is set, which never clear in a
+-- session, so every claimed frame passes through here and a stale tcHidden tag
+-- always gets cleared.
 function ns.TalentCondFilterPass(cdFrames)
     if _anyHidden then
         for _, s in pairs(_hiddenSets) do wipe(s) end
@@ -92,7 +142,7 @@ function ns.TalentCondFilterPass(cdFrames)
             local frame = frames[i]
             local fc = _ecmeFC[frame]
             if fc then
-                local conds
+                local conds, otherSpec
                 local cdSid = fc.replacesCd
                 if cdSid then
                     -- Replace-with-Buff frame: follows its cooldown's own CD-family
@@ -100,16 +150,18 @@ function ns.TalentCondFilterPass(cdFrames)
                     local store = ns.GetSpellSettingsStore(bk)
                     local e = store and store[cdSid]
                     conds = type(e) == "table" and rawget(e, "talentConditions") or nil
+                    otherSpec = ns.SpecShowHidden(e)
                 elseif not fc.isHostedBuff then
                     -- Hosted buffs are buff-family and never carry the setting.
                     local sid = fc.spellID
                     if sid and sid > 0 then
                         local ss = ns.ResolveSpellSettings(frame, sid, false, bk)
                         conds = ss and rawget(ss, "talentConditions")
+                        otherSpec = ns.SpecShowHidden(ss)
                     end
                 end
-                local hide = false
-                if conds then
+                local hide = otherSpec or false
+                if conds and not hide then
                     if configID == nil then configID = C_ClassTalents.GetActiveConfigID() or false end
                     hide = not Hold(conds, configID)
                 end
@@ -170,6 +222,21 @@ function ns.RescanTalentCondFlag()
         local conds = rawget(ss, "talentConditions")
         if type(conds) == "table" and #conds > 0 then
             ns._cdmAnyTalentCond = true
+            return true
+        end
+    end)
+end
+
+-- Dual Spec gate, the same scanned-once contract as RescanTalentCondFlag. Off WoW
+-- Forever it stays unset: a profile that carries the choice shows every spell.
+function ns.RescanShowSpecFlag()
+    if EllesmereUI.IS_FOREVER ~= true then return end
+    if ns._cdmAnyShowSpec or ns._showSpecFlagScanned then return end
+    if not EllesmereUIDB then return end
+    ns._showSpecFlagScanned = true
+    ns.ForEachSavedSettingsBlock(function(ss)
+        if rawget(ss, "showSpecGroup") then
+            ns._cdmAnyShowSpec = true
             return true
         end
     end)

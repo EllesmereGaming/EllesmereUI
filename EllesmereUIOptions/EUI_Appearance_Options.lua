@@ -573,20 +573,49 @@ end
 -------------------------------------------------------------------------------
 --  The section's pages (one dispatch for the search prebuild and the live
 --  build: none of them owns state outside its page)
+--  In a standalone build the pages its module has nothing on are not listed and
+--  their files are not in the build (.tools/standalone/manifest.py), so those
+--  builders are asked for behind a test.
 -------------------------------------------------------------------------------
 local BUILDERS = {
     [PAGE_STYLE]   = function(p, parent, y) return _G._EUI_BuildStylePage(p, parent, y) end,
     [PAGE_MOTION]  = BuildMotionPage,
-    [PAGE_THEME]   = function(p, parent, y) return _G._EUI_BuildAppearanceThemePage(p, parent, y) end,
+    [PAGE_THEME]   = function(p, parent, y) return _G._EUI_BuildAppearanceThemePage and _G._EUI_BuildAppearanceThemePage(p, parent, y) end,
     [PAGE_ICONS]   = function(p, parent, y) return _G._EUI_BuildAppearanceIconsPage(p, parent, y) end,
-    [PAGE_GLOWS]   = function(p, parent, y) return _G._EUI_BuildGlowsPage(p, parent, y) end,
-    [PAGE_BARS]    = function(p, parent, y) return _G._EUI_BuildAppearanceBarsPage(p, parent, y) end,
-    [PAGE_WINDOWS] = function(p, parent, y) return _G._EUI_BuildAppearanceWindowsPage(p, parent, y) end,
+    [PAGE_GLOWS]   = function(p, parent, y) return _G._EUI_BuildGlowsPage and _G._EUI_BuildGlowsPage(p, parent, y) end,
+    [PAGE_BARS]    = function(p, parent, y) return _G._EUI_BuildAppearanceBarsPage and _G._EUI_BuildAppearanceBarsPage(p, parent, y) end,
+    [PAGE_WINDOWS] = function(p, parent, y) return _G._EUI_BuildAppearanceWindowsPage and _G._EUI_BuildAppearanceWindowsPage(p, parent, y) end,
     [PAGE_TEXT]    = function(p, parent, y)
         return _G._EUI_BuildFontsPage(p, parent, y, _G._EUI_BuildNumberFormatSection)
     end,
     [PAGE_COLORS]  = function(p, parent, y) return _G._EUI_BuildColorsPage(p, parent, y) end,
 }
+
+-- The tabs, left to right. A standalone build lists the ones its module has
+-- something on (EllesmereUI._Offers, EllesmereUI_Panel.lua), and its texts speak
+-- of the one module (OWN_TEXTS, over the suite's below).
+local PAGES = { PAGE_STYLE, PAGE_MOTION, PAGE_THEME, PAGE_ICONS, PAGE_GLOWS, PAGE_BARS, PAGE_WINDOWS, PAGE_TEXT, PAGE_COLORS }
+local IS_STANDALONE = EllesmereUI._IS_STANDALONE
+local OWN_TEXTS
+if IS_STANDALONE then
+    local OFFER = { [PAGE_STYLE] = "style", [PAGE_THEME] = "theme", [PAGE_ICONS] = "icons", [PAGE_GLOWS] = "glows",
+        [PAGE_BARS] = "bars", [PAGE_WINDOWS] = "windows" }
+    for i = #PAGES, 1, -1 do
+        local what = OFFER[PAGES[i]]
+        if what and not EllesmereUI._Offers(what) then table.remove(PAGES, i) end
+    end
+    OWN_TEXTS = {
+        [PAGE_STYLE]   = "Pick the frame art first. The tabs after it shape the EllesmereUI Style look.",
+        [PAGE_THEME]   = "Pick a theme for the EllesmereUI Style look. Fine-tune it on the tabs after this one.",
+        [PAGE_ICONS]   = EllesmereUI._Offers("glows") and "The look of this addon's icons. Their glows have a tab of their own."
+            or "The look of this addon's icons.",
+        [PAGE_GLOWS]   = "This addon's glows: one template for the style, and each glow's own settings.",
+        [PAGE_BARS]    = "The look of this addon's bars.",
+        [PAGE_WINDOWS] = "The look of this addon's windows.",
+        [PAGE_COLORS]  = "The accent, the settings window's theme and the colors this addon draws from.",
+    }
+    if not EllesmereUI._Offers("numbers") then OWN_TEXTS[PAGE_TEXT] = "Fonts and outlines." end
+end
 
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
@@ -594,10 +623,12 @@ initFrame:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
     if not EllesmereUI or not EllesmereUI.RegisterModule then return end
 
-    EllesmereUI:RegisterModule(APPEARANCE_KEY, {
+    local config = {
         title       = "Appearance",
-        description = "How every EllesmereUI module looks and moves: styles, motion, icons, glows, bars, windows, fonts and colors.",
-        pages       = { PAGE_STYLE, PAGE_MOTION, PAGE_THEME, PAGE_ICONS, PAGE_GLOWS, PAGE_BARS, PAGE_WINDOWS, PAGE_TEXT, PAGE_COLORS },
+        description = IS_STANDALONE and "How this addon looks and moves."
+            or "How every EllesmereUI module looks and moves: styles, motion, icons, glows, bars, windows, fonts and colors.",
+        pages       = PAGES,
+        _ownPages   = IS_STANDALONE,
         -- Nine tabs: closer together than other modules' (the tab bar's
         -- default room around a label is 30).
         tabPad      = 18,
@@ -669,12 +700,18 @@ initFrame:SetScript("OnEvent", function(self)
         -- pages before they moved (2026-11-28), nothing more. These settings sit on
         -- the account.
         resetScope  = "account",
+        -- Combat Text Size
+        resetGame   = function() EllesmereUI.ResetCVar("WorldTextScale_v2") end,
         onReset     = function()
             -- Reset style/theme settings (accent color, custom theme, class-colored)
             EllesmereUI.ResetTheme()
-            -- Reset all custom class, power, and resource colors to defaults
+            -- Reset all custom class, power, and resource colors to defaults: each
+            -- profile holds its own
             if EllesmereUIDB then
                 EllesmereUIDB.customColors = nil
+                for _, profile in pairs(EllesmereUIDB.profiles or {}) do
+                    profile.customColors = nil
+                end
             end
             -- Reset fonts to defaults
             if EllesmereUIDB then
@@ -689,14 +726,20 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.Motion.SetEnabled(false)
             EllesmereUI.Motion.SetSpeed(nil)
         end,
-    })
+    }
+    if OWN_TEXTS then
+        for page, text in pairs(OWN_TEXTS) do config.pageDescriptions[page] = text end
+    end
+    EllesmereUI:RegisterModule(APPEARANCE_KEY, config)
 
     -- A profile switch while the panel was closed: the pages read their values
     -- again on the next open (the Global Settings twin does the same).
     EllesmereUI:RegisterOnShow(function()
         if EllesmereUI:GetActiveModule() == APPEARANCE_KEY then
             EllesmereUI._Themes.Invalidate()
-            EllesmereUI:RefreshPage()
+            -- Glows is built again, as on a return to its tab (onPageCacheRestore):
+            -- its rows hold the bar tables of the spec they were built for.
+            EllesmereUI:RefreshPage(EllesmereUI:GetActivePage() == PAGE_GLOWS)
         end
     end)
     -- Settings change while the panel is closed (a slash command, Unlock Mode,

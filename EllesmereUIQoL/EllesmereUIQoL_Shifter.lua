@@ -384,6 +384,60 @@ local function ApplyPosition(frame, name)
 end
 
 -------------------------------------------------------------------------------
+--  The way back from a temporary move
+--
+--  Blizzard's panel manager places its windows at every opening; others are
+--  anchored once (an opened letter) or shown without it, and would open again
+--  where the move left them. _shHome holds the anchors from before the move.
+--  They go back as the window closes, and only from the spot of the move
+--  (_shMoved): a window other code has placed since stays there. The restricted
+--  path anchors to UIParent alone, so a secured window goes back only to one
+--  point on it.
+-------------------------------------------------------------------------------
+local function AtSpot(frame, pos)
+    local p, _, rp, x, y = frame:GetPoint(1)
+    if not pos or type(x) ~= "number" or issecretvalue(x) or issecretvalue(y) then return false end
+    return p == pos.point and rp == pos.relPoint
+        and math.abs(x - pos.x) < 0.01 and math.abs(y - pos.y) < 0.01
+end
+
+-- Called before a temporary move. A gated window needs none: Blizzard places its bags at every opening.
+local function NoteHome(frame, name)
+    local ffd = GetFFD(frame)
+    if GATES[name] or tempPos[frame] or AtSpot(frame, ffd._shMoved) then return end
+    ffd._shHome = nil
+    local home = {}
+    for i = 1, frame:GetNumPoints() do
+        local p, rel, rp, x, y = frame:GetPoint(i)
+        if issecretvalue(x) or issecretvalue(y) then return end
+        home[i] = { p, rel, rp, x, y }
+    end
+    if Secured(frame) and not (#home == 1 and home[1][2] == UIParent) then return end
+    ffd._shHome = home
+end
+
+local function GoHome(frame, name)
+    local ffd = GetFFD(frame)
+    if tempPos[frame] or not ffd._shHome then return end
+    if InCombatLockdown() and Secured(frame) then
+        ns.CombatQueue.Defer("ShifterHome" .. name, function() GoHome(frame, name) end)
+        return
+    end
+    local home, moved = ffd._shHome, ffd._shMoved
+    ffd._shHome, ffd._shMoved = nil, nil
+    if not AtSpot(frame, moved) then return end
+    ffd._shIgnoreSP = true
+    if Secured(frame) then
+        local h = home[1]
+        SecureSetPoint(frame, h[1], h[3], h[4], h[5])
+    else
+        frame:ClearAllPoints()
+        for _, h in ipairs(home) do frame:SetPoint(h[1], h[2], h[3], h[4], h[5]) end
+    end
+    ffd._shIgnoreSP = false
+end
+
+-------------------------------------------------------------------------------
 --  Scaling (Shift+Scroll = permanent, Ctrl+Scroll = temporary)
 --
 --  Same protection split as positioning: non-protected frames take a plain
@@ -450,6 +504,7 @@ local function ApplyScaleStep(frame, name, delta, mode)
     if new == cur and math.abs(oldS - new) < 0.005 then return end
     if not SetShifterScale(frame, new) then return end
     ffd._shScaled = true
+    if mode ~= "save" then NoteHome(frame, name) end
 
     -- Keep the frame visually in place: rescale whichever position table is
     -- (or becomes) active, then re-apply it.
@@ -797,6 +852,7 @@ local function HookFrame(frame, name)
             else
                 return
             end
+            if mode == "temp" then NoteHome(frame, name) end
             if Secured(frame) then
                 StartSecureDrag(frame, name, mode)
             else
@@ -860,8 +916,11 @@ local function HookFrame(frame, name)
     frame:HookScript("OnHide", function()
         if not IsEnabled() then return end
         if secureDrag.frame == frame then StopSecureDrag() end
+        ffd._shMoved = tempPos[frame] or ffd._shMoved
         tempPos[frame] = nil
         tempScale[frame] = nil
+        -- The whole UI going out of sight (Alt+Z, a cinematic) closes no window.
+        if UIParent:IsVisible() then GoHome(frame, name) end
     end)
 
     -- Item Upgrade / Transmog / Item Socketing / Merchant (covers vendors like the

@@ -1,4 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
+local _, EUI_NS = ...
+EUI_NS = EUI_NS.__euiCoreNS or EUI_NS  -- standalone builds: the core's own table (EllesmereUI.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUI_Profiles.lua
 --
@@ -57,9 +59,10 @@ local ADDON_DB_MAP = {
     -- tells the loaded check (export strip + import/export checkboxes) to resolve
     -- "installed?" through the BlizzardSkin folder instead of the (nonexistent)
     -- EllesmereUIDragonRiding addon. Without this it would always be stripped.
-    { folder = "EllesmereUIDragonRiding",      display = "Dragon Riding",       svName = "EllesmereUIDragonRidingDB",      suffix = "DragonRiding",     hostAddon = "EllesmereUIBlizzardSkin" },
+    -- Its import/export row is Blizzard Skins+', on both clients: it also decides
+    -- about the module's keys on the profile root (SKINS_ROOT_KEYS below).
+    { folder = "EllesmereUIDragonRiding",      display = "Blizzard Skins+",     svName = "EllesmereUIDragonRidingDB",      suffix = "DragonRiding",     hostAddon = "EllesmereUIBlizzardSkin" },
     { folder = "EllesmereUIBags",              display = "Bags",                svName = "EllesmereUIBagsDB",              suffix = "Bags"              },
-    { folder = "EllesmereUIFriends",           display = "Friends List",        svName = "EllesmereUIFriendsDB",           suffix = "Friends"           },
     { folder = "EllesmereUIMythicTimer",       display = "Mythic+ Tools",       svName = "EllesmereUIMythicTimerDB",       suffix = "MythicTimer"       },
     { folder = "EllesmereUIQuestTracker",      display = "Quest Tracker",       svName = "EllesmereUIQuestTrackerDB",      suffix = "QuestTracker"      },
     { folder = "EllesmereUIMinimap",           display = "Minimap",             svName = "EllesmereUIMinimapDB",           suffix = "Minimap"           },
@@ -69,6 +72,54 @@ local ADDON_DB_MAP = {
     { folder = "EllesmereUIQuickdraw",        display = "Quickdraw",           svName = "EllesmereUIQuickdrawDB",         suffix = "Quickdraw"         },
 }
 EllesmereUI._ADDON_DB_MAP = ADDON_DB_MAP
+
+-- Blizzard Skins+' settings on the profile root. In a profile string they belong to
+-- the module, whose own data is Dragon Riding's (hostAddon above).
+local SKINS_FOLDER = "EllesmereUIDragonRiding"
+local SKINS_ROOT_KEYS = { "disableWindowSkins", "chatBubbles", "tooltipFixedPos", "shardTransferPos" }
+
+-- Does an import payload (addon keys already this build's) bring Blizzard Skins+?
+-- WoW Forever has no Dragon Riding data: a string made there with the module carries
+-- the mark skinsIncluded. Without it, it is an older string: a whole one brings the
+-- module when it holds any of the keys, a subset one does not, since those held the
+-- keys whatever was picked.
+local function BringsSkins(payload)
+    local data = payload.data
+    if data.addons and data.addons[SKINS_FOLDER] then return true end
+    if payload.client ~= "forever" then return false end
+    if data.skinsIncluded then return true end
+    if data.partialImport then return false end
+    for _, k in ipairs(SKINS_ROOT_KEYS) do
+        if data[k] ~= nil then return true end
+    end
+    return false
+end
+
+-- Strings from before Chat Bubbles sat on the profile root carry them in the Chat
+-- data, under this build's key or the string's own.
+local function LiftOldBubbles(data)
+    local addons = data.addons
+    local chat = addons and (addons.EllesmereUIChat or addons["Ellesmere" .. "UIChat"])
+    if type(chat) == "table" and chat.chatBubbles then
+        if data.chatBubbles == nil then data.chatBubbles = chat.chatBubbles end
+        chat.chatBubbles = nil
+    end
+end
+
+--- The import page's Blizzard Skins+ row: is the module in this decoded string?
+function EllesmereUI.PayloadHasSkins(payload)
+    LiftOldBubbles(payload.data)
+    return BringsSkins(payload)
+end
+
+--- ... and what the row decided, written into the payload's data for ImportProfile:
+--- ticked names the module (BringsSkins), unticked leaves its root keys out.
+function EllesmereUI.PayloadPickSkins(data, picked)
+    data.skinsIncluded = picked or nil
+    if not picked then
+        for _, k in ipairs(SKINS_ROOT_KEYS) do data[k] = nil end
+    end
+end
 
 -------------------------------------------------------------------------------
 --  Canonical addon keys (suite <-> standalone profile-string interop)
@@ -100,6 +151,10 @@ for _, entry in ipairs(ADDON_DB_MAP) do
     CANON_TO_FOLDER[canon] = entry.folder
     FOLDER_HOST[entry.folder] = entry.hostAddon or entry.folder
 end
+-- Group Finder has no row in the lists above; its data travels under its suite
+-- name all the same.
+FOLDER_TO_CANON["EllesmereUIGroupFinder"] = EUI_CANON_PREFIX .. "GroupFinder"
+CANON_TO_FOLDER[EUI_CANON_PREFIX .. "GroupFinder"] = "EllesmereUIGroupFinder"
 
 -- Re-key an addons table from this build's local db.folder keys to canonical
 -- keys (used on export). Unknown keys pass through unchanged.
@@ -123,6 +178,61 @@ local function CanonToLocal(addons)
     return out
 end
 
+-- Spec and Conditional Overrides name their module too: in every setting key
+-- (folder, "\31", path; EllesmereUI_SpecOverrides.lua) and in an entry's module.
+-- A standalone build re-keys them in place, on a copy, wherever the addons table
+-- is re-keyed: (root, true) to the suite's folder names, (root) to its own. Keys
+-- already in the wanted form stay. Nil in the suite, whose names are the suite's.
+local RekeyOverrides
+if EllesmereUI._IS_STANDALONE then
+    local CORE, OWN = "EllesmereUI", "EUIStandalone"
+    local ownSuffix = (...):sub(#OWN + 1)
+    local function ToCanon(folder)
+        if folder:sub(1, #OWN) == OWN then return EUI_CANON_PREFIX .. folder:sub(#OWN + 1) end
+        if folder:sub(1, #CORE) == CORE then return EUI_CANON_PREFIX .. folder:sub(#CORE + 1) end
+        return folder
+    end
+    local function ToLocal(folder)
+        if folder:sub(1, #EUI_CANON_PREFIX) ~= EUI_CANON_PREFIX then return folder end
+        local suffix = folder:sub(#EUI_CANON_PREFIX + 1)
+        return (suffix == ownSuffix and OWN or CORE) .. suffix
+    end
+    local function RekeyMap(t, conv)
+        if type(t) ~= "table" then return end
+        local moved
+        for k, v in pairs(t) do
+            local folder, rest = nil, ""
+            if type(k) == "string" then
+                folder, rest = k:match("^([^\31]+)(\31.*)$")
+                if not folder then folder, rest = k, "" end
+            end
+            local new = folder and conv(folder)
+            if new and new ~= folder then
+                moved = moved or {}
+                moved[k] = { new .. rest, v }
+            end
+        end
+        for k in pairs(moved or {}) do t[k] = nil end
+        for _, m in pairs(moved or {}) do t[m[1]] = m[2] end
+    end
+    function RekeyOverrides(root, toCanon)
+        if type(root) ~= "table" then return end
+        local conv = toCanon and ToCanon or ToLocal
+        for _, field in ipairs({ "specOverrides", "condOverrides" }) do
+            for _, entry in pairs(type(root[field]) == "table" and root[field] or {}) do
+                if type(entry) == "table" then
+                    if type(entry.module) == "string" then entry.module = conv(entry.module) end
+                    RekeyMap(entry.tables, conv)
+                    for _, map in pairs(type(entry.values) == "table" and entry.values or {}) do
+                        RekeyMap(map, conv)
+                    end
+                end
+            end
+        end
+        RekeyMap(root._ovRebank, conv)
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Account data that must never travel in a profile string
 --
@@ -143,10 +253,13 @@ local PRIVATE_ADDON_KEYS = {
     ["EllesmereUIDataBars"] = { "characters" },  -- gold record -> EllesmereUIDB.goldLedger
     ["EllesmereUIQoL"]      = { "chars" },       -- upgrade calc -> EllesmereUIDB.chars[guid].upgradeCalc
 }
+-- Read-only; Compare Profiles leaves these keys out of its counts.
+EllesmereUI._PrivateAddonKeys = PRIVATE_ADDON_KEYS
 
 -- Settings a shared string never carries, though the player's own backups
 -- keep them (BackupExport): switches that act on the importer's items. A
--- profile made with them must not delete anyone else's items on import.
+-- profile made with them must not delete anyone else's items on import, so an
+-- import takes none either, but for a restore of the player's own backup.
 local SHARE_STRIPPED_ADDON_KEYS = {
     -- WoW Forever: Delete Extra Shards (and its Keep, Delete When Bags Open), Old Conjured Items
     ["EllesmereUIBags"] = { "bagShardTrim", "bagShardKeep", "bagShardOnOpen", "bagConjuredCleanup" },
@@ -165,6 +278,75 @@ local function StripAddonKeys(addons, list)
     end
 end
 local function StripPrivateAddonData(addons) StripAddonKeys(addons, PRIVATE_ADDON_KEYS) end
+
+-- On-screen Quality of Life elements: the account-wide values a profile without
+-- its own reads (EllesmereUI.QoLExtrasGet).
+local QOL_FALLBACK_KEYS = {
+    "repairWarning",
+    "announceGroupDeaths", "groupDeathTextSize", "groupDeathRoleIcon", "groupDeathAlertPos",
+    "groupDeathSound", "groupDeathSoundKey",
+    "combatAlertEnabled", "combatAlertMode", "combatAlertTextSize", "combatAlertPos",
+    "combatAlertEnterText", "combatAlertLeaveText", "combatAlertEnterColor", "combatAlertLeaveColor",
+    "combatAlertEnterUseClassColor", "combatAlertLeaveUseClassColor", "alertsPos",
+    "potionAlertEnabled", "potionAlertText", "potionAlertTextSize", "potionAlertColor",
+    "potionAlertUseClassColor",
+    "talentAlertEnabled", "talentAlertText", "talentAlertTextSize", "talentAlertColor",
+    "talentAlertUseClassColor",
+    "legacyAlertEnabled", "legacyAlertText", "legacyAlertTextSize", "legacyAlertColor",
+    "legacyAlertUseClassColor",
+    "durWarnThreshold", "durWarnTextSize", "durWarnColor", "durWarnYOffset", "durWarnPos",
+    "durWarnIgnoreThrown", "waypointArrow",
+    "targetDistanceEnabled", "targetDistanceFormat", "targetDistanceAlign", "targetDistanceAttach",
+    "targetDistanceOffsetX", "targetDistanceOffsetY", "targetDistanceTextSize", "targetDistanceStrata",
+    "targetDistancePos",
+    "showFPS", "fpsTextSize", "fpsColorMode", "fpsColor", "fpsShowWorldMS", "fpsShowLocalMS",
+    "fpsHideLabel", "fpsAttachToStats", "fpsUpdateInterval", "fpsPos",
+    "showSecondaryStats", "coloredPercentages", "secondaryStatsAbbreviateLabels",
+    "showSecondaryStatsRaw", "showSecondaryStatsBoth", "secondaryStatsColorMode",
+    "secondaryStatsColor", "tertiaryStatsColorMode", "tertiaryStatsColor",
+    "secondaryStatsOrder", "secondaryStatsHidden", "secondaryStatsPos",
+}
+local RESTED_FALLBACK_KEYS = {
+    "showRestedIndicator", "restedIndicatorAnchor", "restedIndicatorAnimated",
+    "restedIndicatorAnimatedSize", "restedIndicatorXOffset", "restedIndicatorYOffset",
+}
+
+-- Writes the account-wide values (root) a profile without its own reads into an
+-- export copy's addons (local folder keys): the string has no other place for them.
+local function FillAccountFallbacks(addons, root)
+    if type(addons) ~= "table" or type(root) ~= "table" then return end
+    local function Fill(t, k)
+        if t[k] == nil and root[k] ~= nil then t[k] = EllesmereUI.Lite.DeepCopy(root[k]) end
+    end
+    local qol = addons["EllesmereUIQoL"]
+    if type(qol) == "table" then
+        for _, k in ipairs(QOL_FALLBACK_KEYS) do Fill(qol, k) end
+        -- The crosshair's own values sit in the cursor's table.
+        local cursor = type(qol.cursor) == "table" and qol.cursor or {}
+        for k in pairs(root) do
+            if type(k) == "string" and k:find("^crosshair") then Fill(cursor, k) end
+        end
+        if next(cursor) ~= nil then qol.cursor = cursor end
+    end
+    local uf = addons["EllesmereUIUnitFrames"]
+    if type(uf) == "table" then
+        local rested = type(uf.restedIndicator) == "table" and uf.restedIndicator or {}
+        for _, k in ipairs(RESTED_FALLBACK_KEYS) do Fill(rested, k) end
+        if next(rested) ~= nil then uf.restedIndicator = rested end
+    end
+    -- The old "show in combat" switch, as ns._ResolveTooltipMode reads it. Party
+    -- frames with their own Extras settings get theirs, or they would take raid's.
+    local rf = addons["EllesmereUIRaidFrames"]
+    if type(rf) == "table" and root.showUnitTooltipsInCombat and rf.tooltipMode == nil then
+        local sync = rf.partySyncSections
+        if type(sync) == "table" and sync.rangeTooltip == false and rf.party_tooltipMode == nil then
+            local shown = rf.party_showTooltip
+            if shown == nil then shown = rf.showTooltip end
+            rf.party_tooltipMode = shown == false and "never" or "always"
+        end
+        if rf.showTooltip ~= false then rf.tooltipMode = "always" end
+    end
+end
 
 -------------------------------------------------------------------------------
 --  Unlock-element key -> owning module (LOCAL folder) resolver
@@ -424,16 +606,18 @@ EllesmereUI._DeepCopy = DeepCopy
 
 -- Build { [key] = localFolder } for every key referenced in an unlockLayout
 -- (anchor children + targets, width/height-match children + values), using the
--- live registry's elem.folder first, then the static resolver. Also returns a
--- `stale` set of keys NOT in the live registry (deleted/other-spec bars) so the
+-- live registry's elem.folder first, then the owner list (an element that is not
+-- registered: its module is off, or only another profile has it), then the static
+-- resolver. Also returns a `stale` set of keys NOT in the live registry (deleted/other-spec bars) so the
 -- caller can prune dead edges. Use at EXPORT time (needs the exporter registry).
 function EllesmereUI.BuildLayoutKeyToFolder(ul)
     local reg = EllesmereUI._unlockRegisteredElements or {}
+    local owner = EUI_NS.unlockKeyOwner  -- EUI_UnlockMode_Anchors.lua
     local k2f, stale = {}, {}
     local function add(key)
         if type(key) ~= "string" or k2f[key] ~= nil then return end
         local elem = reg[key]
-        local folder = ResolveKeyToFolder(key, elem and elem.folder)
+        local folder = ResolveKeyToFolder(key, elem and elem.folder or owner[key] or owner[key:match("^%u+_")])
         if folder then k2f[key] = folder end
         if not elem then stale[key] = true end
     end
@@ -649,12 +833,23 @@ function EllesmereUI.MergeImportedLayout(base, imported, importedFolders)
     return out
 end
 
+-- The modules whose links a string to share carries: a module that is off has no
+-- data in it, so its links stay out too.
+local function LoadedLayoutFolders()
+    local set = {}
+    for _, entry in ipairs(ADDON_DB_MAP) do
+        if EllesmereUI.IsModuleAddonLoaded(entry.folder) then set[entry.folder] = true end
+    end
+    return set
+end
+
 -- Build the (filtered) unlockLayout + canonical keyToFolder meta to embed in an
 -- export string, honoring the "Include layout" toggle and the selected modules.
 --   unlockLayout : the profile's live layout (active profile == EllesmereUIDB.*)
 --   includeLayout: false -> returns (nil, nil); no relationships embedded
 --   folderSet    : set of LOCAL folders to keep (subset export); nil -> all
---                  checkbox modules (full export, still drops no-checkbox edges)
+--                  checkbox modules (a backup, still drops no-checkbox edges);
+--                  a full string to share passes LoadedLayoutFolders()
 -- Returns (filteredUnlockLayout, meta) where meta.keyToFolder is CANONICAL.
 function EllesmereUI.BuildExportUnlockLayout(unlockLayout, includeLayout, folderSet)
     if not includeLayout or type(unlockLayout) ~= "table" then return nil, nil end
@@ -749,6 +944,8 @@ local function SnapshotUnlockLayout()
         heightMatchExtra = DeepCopy(bhx or EllesmereUIDB.unlockHeightMatchExtra or {}),
         phantomBounds = DeepCopy(EllesmereUIDB.phantomBounds or {}),
     }
+    -- Links to Tracking Bars: the ones every spec shares, not the current spec's.
+    if EllesmereUI._TBBShareLinks then EllesmereUI._TBBShareLinks(snap.anchors) end
     if ba then
         for k, v in pairs(EllesmereUIDB.unlockAnchors or {}) do
             if type(k) == "string" and k:find("^TBB_%d+$") then snap.anchors[k] = DeepCopy(v) end
@@ -768,6 +965,18 @@ local function SnapshotUnlockLayout()
     end
     return snap
 end
+-- Read-only; Compare Profiles counts the active profile's live links with it.
+EllesmereUI._SnapshotUnlockLayout = SnapshotUnlockLayout
+
+--- The default links of a new install, where none is set: each unit frame cast bar
+--- under its frame, at the frame's width. Given the anchor and the width match table.
+function EllesmereUI._SeedCastbarLinks(anchors, widthMatch)
+    for _, unit in ipairs({ "player", "target", "focus", "pet" }) do
+        local cb = unit .. "Castbar"
+        if not anchors[cb] then anchors[cb] = { target = unit, side = "BOTTOM" } end
+        if not widthMatch[cb] then widthMatch[cb] = unit end
+    end
+end
 
 --- Stamp-on-first-touch: a profile with NO unlockLayout snapshot gets one
 --- recorded the moment it is activated, sourced from the current (baseline-
@@ -783,21 +992,26 @@ local function StampUnlockLayoutIfMissing(prof)
     if not prof or prof.unlockLayout ~= nil then return end
     local snap = SnapshotUnlockLayout()
     if not snap then return end
-    local CB_DEFAULTS = {
-        { cb = "playerCastbar", parent = "player" },
-        { cb = "targetCastbar", parent = "target" },
-        { cb = "focusCastbar",  parent = "focus" },
-        { cb = "petCastbar",    parent = "pet" },
-    }
-    for _, def in ipairs(CB_DEFAULTS) do
-        if not snap.anchors[def.cb] then
-            snap.anchors[def.cb] = { target = def.parent, side = "BOTTOM" }
-        end
-        if not snap.widthMatch[def.cb] then
-            snap.widthMatch[def.cb] = def.parent
+    EllesmereUI._SeedCastbarLinks(snap.anchors, snap.widthMatch)
+    prof.unlockLayout = snap
+end
+
+--- Hands the active profile's synced modules to the other members of their groups. Runs
+--- before another profile takes over: the handoff in RepointAllDBs reaches only the incoming
+--- one, and only when that is a member too. A module that is off here cannot have changed
+--- since its last push. True when the active profile is in any group.
+local function PushSyncGroups()
+    local active = EllesmereUIDB.activeProfile or "Default"
+    local isMember = false
+    for folder, targets in pairs(EllesmereUIDB.syncedModules or {}) do
+        if type(targets) == "table" and targets[active] then
+            isMember = true
+            if EllesmereUI.IsModuleAddonLoaded(folder) then
+                EllesmereUI.SyncModuleToProfiles(folder, targets)
+            end
         end
     end
-    prof.unlockLayout = snap
+    return isMember
 end
 
 --- Re-point all db.profile references to the given profile name.
@@ -808,7 +1022,11 @@ local function RepointAllDBs(profileName)
         EllesmereUIDB.profiles[profileName] = {}
     end
     local profileData = EllesmereUIDB.profiles[profileName]
-    if not profileData.addons then profileData.addons = {} end
+    if not profileData.addons then
+        -- No module ever stored anything in it: a new profile (DeleteProfile's Default)
+        profileData.addons = {}
+        EllesmereUI.StampNewProfile(profileData)
+    end
 
     -- Sync handoff: pull synced module data from the outgoing profile into the incoming
     -- one, so a group member is current the moment it loads. activeProfile is already
@@ -1008,6 +1226,48 @@ local function ResolveSpecProfile()
 end
 
 -------------------------------------------------------------------------------
+--  Specs with no assigned profile
+--
+--  EllesmereUIDB.unassignedSpecRule: "back" = such a spec goes back to the last
+--  profile used that no spec has (lastNonSpecProfile), after a spec change and
+--  at a login; "stay" = it keeps the active profile; nil = the player has not
+--  been asked yet (CheckUnassigned, in the spec handler below).
+--  EllesmereUIDB.profileSession = { char, picked }: the GUID of the character
+--  playing (PreSeedSpecProfile sets it at every load), and whether it chose the
+--  active profile itself.
+-------------------------------------------------------------------------------
+local function IsSpecAssigned(db, name)
+    for _, pName in pairs(db.specProfiles) do
+        if pName == name then return true end
+    end
+    return false
+end
+
+-- Called before the active profile changes to name.
+local function NoteProfileChange(db, name)
+    local outgoing = db.activeProfile or "Default"
+    if db.profiles[outgoing] and not IsSpecAssigned(db, outgoing) then
+        db.lastNonSpecProfile = outgoing
+    end
+    local session = db.profileSession
+    if session then session.picked = ResolveSpecProfile() ~= name or nil end
+end
+
+-- The profile a spec with none assigned goes back to; nil while the active one
+-- is not a spec's, is this character's own choice, or every profile has a spec.
+local function UnassignedFallback()
+    local db = GetProfilesDB()
+    if not IsSpecAssigned(db, db.activeProfile or "Default") then return nil end
+    local session = db.profileSession
+    if session and session.picked then return nil end
+    local last = db.lastNonSpecProfile
+    if last and db.profiles[last] and not IsSpecAssigned(db, last) then return last end
+    for _, name in ipairs(db.profileOrder) do
+        if db.profiles[name] and not IsSpecAssigned(db, name) then return name end
+    end
+end
+
+-------------------------------------------------------------------------------
 --  Spec profile pre-seed
 --
 --  Runs once just before child addon OnEnable calls, after all OnInitialize
@@ -1025,12 +1285,28 @@ end
 --- re-points all db.profile references via RepointAllDBs.
 function EllesmereUI.PreSeedSpecProfile()
     local targetProfile, resolvedSpecID = ResolveSpecProfile()
+    -- Another character than last time is a login, never a /reload.
+    local otherChar
+    if EllesmereUIDB then
+        local guid, session = EllesmereUI.CharGUID(), EllesmereUIDB.profileSession
+        otherChar = guid and session and session.char and session.char ~= guid
+        if not session or session.char ~= guid then EllesmereUIDB.profileSession = { char = guid } end
+    end
     if not targetProfile then
         -- No spec assignment resolved; lock auto-save if spec profiles exist
         if EllesmereUIDB and EllesmereUIDB.specProfiles and next(EllesmereUIDB.specProfiles) then
             EllesmereUI._profileSaveLocked = true
         end
-        return
+        -- Go back before the modules build, so nothing needs a reload. Any other
+        -- login is left to the spec handler, which knows it from a /reload.
+        if otherChar and EllesmereUIDB.unassignedSpecRule == "back" and not InCombatLockdown() then
+            local mine = EllesmereUI.CharEntry()
+            if mine and mine.lastSpec then targetProfile = UnassignedFallback() end
+        end
+        if not targetProfile then return end
+    elseif EllesmereUIDB.profileSession then
+        -- The spec's own profile loads: an earlier choice by hand is over.
+        EllesmereUIDB.profileSession.picked = nil
     end
 
     -- Stamp BEFORE the flip: the baseline source must resolve against the
@@ -1119,6 +1395,10 @@ function EllesmereUI.SnapshotAllAddons()
         if prof and type(prof.unlockOverrideAnchors) == "table" then
             data.unlockOverrideAnchors = DeepCopy(prof.unlockOverrideAnchors)
         end
+        if prof and EllesmereUI.IsModuleAddonLoaded(SKINS_FOLDER) then
+            for _, k in ipairs(SKINS_ROOT_KEYS) do data[k] = DeepCopy(prof[k]) end
+            data.skinsIncluded = true
+        end
     end
     -- Include unlock mode layout data (anchors, size matches). Baseline-
     -- sourced while a group layer is live (see SnapshotUnlockLayout).
@@ -1165,6 +1445,13 @@ function EllesmereUI.ApplyProfileData(profileData)
             if db.folder then dbByFolder[db.folder] = db end
         end
     end
+
+    -- Settings at their default are left out of saved data, so a missing new key
+    -- alone does not make the data old: the data's own stamps say which of the
+    -- conversions below it already went through. Imported data with stamps has been
+    -- through the registered migrations (ImportProfile); the ones below that speak of
+    -- skipped migrations are for data without any.
+    local converted = type(profileData._migrations) == "table" and profileData._migrations or {}
 
     for _, entry in ipairs(ADDON_DB_MAP) do
         local snap = profileData.addons[entry.folder]
@@ -1216,7 +1503,8 @@ function EllesmereUI.ApplyProfileData(profileData)
                 -- migration (uf_boss_simple_text_seed_v1) is SKIPPED for
                 -- imported profiles (inherited migration flags), so
                 -- forward-copy here BEFORE the merge masks the nil keys.
-                if entry.folder == "EllesmereUIUnitFrames" and type(profile.boss) == "table" then
+                if entry.folder == "EllesmereUIUnitFrames" and type(profile.boss) == "table"
+                    and not converted.uf_boss_simple_text_seed_v1 then
                     local b = profile.boss
                     if b.simpleDebuffCooldownTextSize == nil
                         and type(b.debuffCooldownTextSize) == "number" and b.debuffCooldownTextSize ~= 10 then
@@ -1248,6 +1536,7 @@ function EllesmereUI.ApplyProfileData(profileData)
                 -- here BEFORE DeepMergeDefaults fills the DEFAULT boss color and
                 -- changes the user's boss nameplates.
                 if entry.folder == "EllesmereUINameplates"
+                    and not converted.nameplates_miniboss_boss_color_split_v1
                     and profile.boss == nil and type(profile.miniboss) == "table" then
                     profile.boss = DeepCopy(profile.miniboss)
                 end
@@ -1259,7 +1548,7 @@ function EllesmereUI.ApplyProfileData(profileData)
                 if entry.folder == "EllesmereUIMinimap"
                     and type(profile.minimap) == "table" then
                     local mm = profile.minimap
-                    if mm.coordsMode == nil then
+                    if mm.coordsMode == nil and not converted.minimap_coords_mode_position_v1 then
                         if mm.coordsBelow then
                             mm.coordsMode = "always"
                             mm.coordsPosition = "belowMap"
@@ -1276,21 +1565,22 @@ function EllesmereUI.ApplyProfileData(profileData)
                     -- export can carry a stale showClock/ hideZoneText alongside a
                     -- deliberately-set mode, which must win. Hidden via the removed
                     -- Show Blizzard Elements Zone/Clock checkboxes maps to "none".
-                    if mm.clockMode == nil then
+                    local modesSet = converted.minimap_clock_location_mode_v2
+                    if mm.clockMode == nil and not modesSet then
                         if mm.showClock == false then
                             mm.clockMode = "none"
                         else
                             mm.clockMode = (mm.clockInside == false) and "edge" or "inside"
                         end
                     end
-                    if mm.locationMode == nil then
+                    if mm.locationMode == nil and not modesSet then
                         if mm.hideZoneText == true then
                             mm.locationMode = "none"
                         else
                             mm.locationMode = mm.zoneInside and "inside" or "edge"
                         end
                     end
-                    if mm.omniumFolioMode == nil then
+                    if mm.omniumFolioMode == nil and not converted.minimap_omnium_folio_mode_v1 then
                         mm.omniumFolioMode = (mm.showOmniumFolio == false) and "never" or "always"
                     end
                 end
@@ -1406,9 +1696,11 @@ local REFRESH_ADDON_STEPS = {
         if _G._ECL_ApplyTrail then _G._ECL_ApplyTrail() end
         if _G._ECL_ApplyGCDCircle then _G._ECL_ApplyGCDCircle() end
         if _G._ECL_ApplyCastCircle then _G._ECL_ApplyCastCircle() end
+        if _G._ECL_ApplyOnlyWhenHidden then _G._ECL_ApplyOnlyWhenHidden() end
         if EllesmereUI._applyCrosshair then EllesmereUI._applyCrosshair() end
         if EllesmereUI._applySelfCombatText then EllesmereUI._applySelfCombatText() end
         if EllesmereUI._applyUpgradeTooltips then EllesmereUI._applyUpgradeTooltips() end
+        if EllesmereUI.ApplyCharSheetCalcTab then EllesmereUI.ApplyCharSheetCalcTab() end
         if EllesmereUI._applyFPSDisplay then
             EllesmereUI._applyFPSDisplay()
         elseif EllesmereUI._applySecondaryStats then
@@ -1423,6 +1715,7 @@ local REFRESH_ADDON_STEPS = {
         if EllesmereUI._applyGroupDeathAlert then EllesmereUI._applyGroupDeathAlert() end
         if EllesmereUI._syncDurWarnEvents then EllesmereUI._syncDurWarnEvents() end
         if EllesmereUI._applyWaypointArrow then EllesmereUI._applyWaypointArrow() end
+        if EllesmereUI._refreshMovementAlert then EllesmereUI._refreshMovementAlert() end
     end,
     -- QoL Battle Res and Bloodlust (enable state, visibility, position;
     -- neither exists on WoW Forever)
@@ -1432,11 +1725,15 @@ local REFRESH_ADDON_STEPS = {
     end,
     -- QoL Loot Roll Frame (enable state, style, position; both clients)
     function() if _G._EUI_LootRolls_Apply then _G._EUI_LootRolls_Apply() end end,
+    -- QoL Raid Tools (show mode, layout, position, keys; waits out combat itself)
+    function() if _G._EUI_RaidTools_Apply then _G._EUI_RaidTools_Apply() end end,
     -- AuraBuffReminders (style + refresh + position)
     function()
         if _G._EABR_UpdateGroupAuraRegistration then _G._EABR_UpdateGroupAuraRegistration() end
-        if _G._EABR_ApplyAllIconBorders then _G._EABR_ApplyAllIconBorders() end
+        -- Frame Strata, then every icon's border.
+        if _G._EABR_ApplyStrata then _G._EABR_ApplyStrata() end
         if _G._EABR_RequestRefresh then _G._EABR_RequestRefresh() end
+        if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
         if _G._EABR_ApplyUnlockPos then _G._EABR_ApplyUnlockPos() end
     end,
     -- ActionBars (style + layout + position)
@@ -1466,15 +1763,8 @@ local REFRESH_ADDON_STEPS = {
         end
         if _G.EUI_Bags and _G.EUI_Bags.OnProfileApplied then _G.EUI_Bags:OnProfileApplied() end
     end,
-    -- Friends List + Mythic Timer
-    function()
-        if _G._EFR_ApplyFriends then _G._EFR_ApplyFriends() end
-        -- An open friends list repaints its decoration with the new profile:
-        -- the legacy list's row pass, then the 12.1 cards and stock rows.
-        if _G._EFR_ProcessFriendButtons then _G._EFR_ProcessFriendButtons() end
-        if _G._EFR_RedecorateTiles then _G._EFR_RedecorateTiles() end
-        if _G._EMT_Apply then _G._EMT_Apply() end
-    end,
+    -- Mythic Timer
+    function() if _G._EMT_Apply then _G._EMT_Apply() end end,
     -- Damage Meters
     function() if _G._EDM_Apply then _G._EDM_Apply() end end,
     -- DataBars (bar set + blocks + layout + positions are all per-profile)
@@ -1543,8 +1833,10 @@ local function RefreshAllAddonsTail()
     -- Conditional overrides: a profile apply swaps every store wholesale, so
     -- the engine's applied pointer refers to the OLD profile's groups. Reset
     -- it and re-establish the overlay against the incoming profile.
+    -- Their keybinds are per-profile data too (the rebuild waits out combat itself).
     if EllesmereUI.Conditions_MarkStale then
         EllesmereUI.Conditions_MarkStale()
+        EllesmereUI.Conditions_RebuildKeyBindings()
         EllesmereUI.Conditions_Recheck()
     end
     -- If CDM is loaded, it calls OnSpecSwitchComplete from ProcessSpecChange
@@ -1668,6 +1960,12 @@ local function OnProfileBindClick(self)
     if not profileName then return end
     local active = EllesmereUI.GetActiveProfileName()
     if active == profileName then return end
+    -- The Profiles page's dropdown offers a spec with an assigned profile no other one.
+    local assigned = ResolveSpecProfile()
+    if assigned and assigned ~= profileName then
+        EllesmereUI.PrintError(EllesmereUI.Lf("Your current spec has the profile %1$s assigned. Unassign it to switch to another.", assigned))
+        return
+    end
     local _, profiles = EllesmereUI.GetProfileList()
     local fontWillChange = EllesmereUI.ProfileChangesFont(profiles and profiles[profileName])
     local skinsWillChange = EllesmereUI.ProfileChangesWindowSkins(profiles and profiles[profileName])
@@ -1778,19 +2076,48 @@ function EllesmereUI.OnProfileDeleted(profileName)
     ReleaseProfileBindBtn(profileName)
 end
 
---- Returns true if applying profileData would change the global font or outline mode.
+--- Returns true if applying profileData would change the global font or outline mode,
+--- the ones a loaded module draws with (its own override, else the global pair), or
+--- what Apply to All Game Text and Game Text Scale make of the game's own texts.
 --- Used to decide whether to show a reload popup after a profile switch.
+-- The font name and outline mode a fonts table gives one module folder: its
+-- moduleFonts entry over the global pair (no folder = the global pair alone).
+local function FontAndOutlineOf(fonts, folder)
+    local font    = fonts.global      or "Expressway"
+    local outline = fonts.outlineMode or "shadow"
+    local list = folder and fonts.moduleFonts
+    if list then
+        for i = 1, #list do
+            local entry = list[i]
+            if entry.folder == folder then
+                if entry.font    and entry.font    ~= "__global" then font    = entry.font    end
+                if entry.outline and entry.outline ~= "__global" then outline = entry.outline end
+                break
+            end
+        end
+    end
+    -- "none" and "shadow" are both drop-shadow (no outline) -- treat as identical
+    if outline == "none" then outline = "shadow" end
+    return font, outline
+end
 function EllesmereUI.ProfileChangesFont(profileData)
     if not profileData or not profileData.fonts then return false end
-    local cur = EllesmereUI.GetFontsDB()
-    local curFont    = cur.global      or "Expressway"
-    local curOutline = cur.outlineMode or "shadow"
-    local newFont    = profileData.fonts.global      or "Expressway"
-    local newOutline = profileData.fonts.outlineMode or "shadow"
-    -- "none" and "shadow" are both drop-shadow (no outline) -- treat as identical
-    if curOutline == "none" then curOutline = "shadow" end
-    if newOutline == "none" then newOutline = "shadow" end
-    return curFont ~= newFont or curOutline ~= newOutline
+    local cur, new = EllesmereUI.GetFontsDB(), profileData.fonts
+    local curFont, curOutline = FontAndOutlineOf(cur)
+    local newFont, newOutline = FontAndOutlineOf(new)
+    if curFont ~= newFont or curOutline ~= newOutline then return true end
+    for _, folder in pairs(EllesmereUI._addonKeyToFolder) do
+        if C_AddOns.IsAddOnLoaded(folder) then
+            curFont, curOutline = FontAndOutlineOf(cur, folder)
+            newFont, newOutline = FontAndOutlineOf(new, folder)
+            if curFont ~= newFont or curOutline ~= newOutline then return true end
+        end
+    end
+    -- Apply to All Game Text and Game Text Scale reach the game's own texts once per
+    -- login, so the incoming ones are compared with what that login gave them.
+    local gameFont, gameScale = EllesmereUI._GameTextLookOf(new)
+    return EllesmereUI._gameTextScale ~= nil
+        and (gameFont ~= EllesmereUI._gameTextFont or gameScale ~= EllesmereUI._gameTextScale)
 end
 
 --- Returns true if switching to profileData would cross the per-profile
@@ -1845,9 +2172,9 @@ end
 -- sides.
 local STYLE_FLAGS = {
     { folder = "EllesmereUIActionBars",      key = "useBlizzardStyle",     classic = "useClassicStyle",
-      forever = "useForeverStyle" },
+      forever = "useForeverStyle", extra = "DataBarsNeedReload" },
     { folder = "EllesmereUIUnitFrames",      key = "useBlizzardStyle",     classic = "useClassicStyle",     active = "UF_Style",
-      forever = "useForeverStyle", foreverActive = "UF_Forever" },
+      forever = "useForeverStyle", foreverActive = "UF_Forever", extra = "UF_FrameSourceChanged" },
     { folder = "EllesmereUIUnitFrames",      key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "playerAuraBars", active = "PAB_Style" },
     { folder = "EllesmereUINameplates",      key = "useBlizzardStyle",     classic = "useClassicStyle",     active = "NP_Style",
       forever = "useForeverStyle", foreverActive = "NP_Forever" },
@@ -1864,7 +2191,6 @@ local STYLE_FLAGS = {
       forever = "useForeverStyle", foreverActive = "DMForever", extra = "DMFvBorderChanged" },
     { folder = "EllesmereUIQuestTracker",    key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "questTracker", active = "QT_Style",
       extra = "QT_CustomChanged" },
-    { folder = "EllesmereUIFriends",         key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "friends", active = "FR_Style" },
     { folder = "EllesmereUIChat",            key = "useBlizzardStyle",     classic = "useClassicStyle",     sub = "chat",    active = "ChatStyle",
       forever = "useForeverStyle", foreverActive = "ChatForeverFlag", extra = "ChatFvBorderChanged" },
     { folder = "EllesmereUIRaidFrames",      key = "useBlizzardStyle",     classic = "useClassicStyle",     active = "RF_Style", extra = "RF_PartyKitChanged" },
@@ -2252,7 +2578,14 @@ do
         "showQueueTimer", "queueTimerTextColor", "queueTimerTextSize",
         "queueTimerBarHeight", "queueTimerTextOffsetY",
         "resurrectAcceptGlow", "reskinVehicleLeaveButton",
-        "reskinWidgetBars", "widgetBarMinSize", "reskinExtraActionButton",
+        "reskinQueueButton", "queueButtonSize", "queueButtonIconSize",
+        "queueButtonBorderSize", "queueButtonCornerRadius", "queueButtonPulse",
+        "queueButtonBgColor", "queueButtonBorderColor",
+        "reskinLossOfControl", "locHideBg", "locHideGlow", "locHideSeconds",
+        "locCroppedIcon", "locLayout", "locSpacing", "locTimerOnIcon",
+        "reskinGhostFrame", "reskinCaptureBars",
+        "reskinWidgetBars", "widgetBarMinSize", "widgetBarRounded",
+        "reskinExtraActionButton",
         "reskinTimerBars", "timerBarsTexture", "timerBarsFillMode",
         "timerBarsFillColor", "timerBarsFillOpacity", "timerBarsBgColor",
         "timerBarsBgOpacity", "timerBarsTypeColors", "timerBarsBreathColor",
@@ -2260,7 +2593,7 @@ do
         "timerBarsTextSize", "timerBarsTextColor", "timerBarsTextX",
         "timerBarsTextY", "timerBarsWidth", "timerBarsHeight",
         "timerBarsCornerRadius", "timerBarsCornerMask",
-        "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
+        "popupMenuBackgroundColor", "popupMenuButtonBackgroundColor", "popupMenuButtonTextColorMode",
         "popupMenuButtonTextColor",
         -- Rounded Buttons (unset = on): the window skins' and Blizzard popups' buttons
         "roundedButtons",
@@ -2309,7 +2642,7 @@ do
         "gossipQuestTextScale", "questBlizzardStyling", "mapQuestLogBlizzardStyling",
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
-        "reskinTrade", "reskinFlagCarriers", "reskinItemText", "reskinFlightMap",
+        "reskinTrade", "reskinFlagCarriers", "reskinPVPScoreboard", "reskinItemText", "reskinFlightMap",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
         "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",
@@ -2349,7 +2682,7 @@ do
         -- Profession Crafting card
         "professionTabs", "professionUnlearnedSort", "professionTitleTabs",
         "professionRowIcons", "professionRowChance",
-        -- Friends List card (WoW Forever: the friend tiles and auto-accept)
+        -- Friends List card
         "friendsListCard",
     })
 end
@@ -2365,6 +2698,9 @@ local function SnapshotBlizzSkinGlobals()
         local v = EllesmereUIDB[k]
         if v ~= nil then out[k] = DeepCopy(v) end
     end
+    -- Unset reads as off in a standalone build and as on in the suite: the
+    -- importer gets what the exporter had.
+    if EllesmereUI._IS_STANDALONE then out.showSpellID = EllesmereUI.SpellIDOn() end
     return out
 end
 
@@ -2396,8 +2732,9 @@ end
 
 --- The strips every profile string gets, on a deep copy (exportData) of the
 --- stored profile (profileData): ExportProfile, and "Profile only" from an
---- account backup.
-local function StripProfileExportCopy(exportData, profileData, includedFolders)
+--- account backup. keepUnloaded: a backup's data, which keeps the modules that
+--- are off on this character (a profile delete or an import replaces those too).
+local function StripProfileExportCopy(exportData, profileData, includedFolders, keepUnloaded)
     -- Import-window guard flag (see ImportProfile) is recipient-local state;
     -- never let it ride an export string. The import-flow stamps below it are
     -- payload metadata, never profile data -- strip any stale copies too (the
@@ -2407,6 +2744,7 @@ local function StripProfileExportCopy(exportData, profileData, includedFolders)
     exportData.overridesIncluded = nil
     exportData.overridesExcluded = nil
     exportData.partialImport     = nil
+    exportData.skinsIncluded     = nil
     exportData.layoutExcluded    = nil
     exportData.blizzSkinGlobals      = nil
     exportData.applyBlizzSkinGlobals = nil
@@ -2419,21 +2757,29 @@ local function StripProfileExportCopy(exportData, profileData, includedFolders)
         -- Serialize useClass explicitly (see SnapshotAllAddons).
         exportData.euiAccent = { useClass = u, custom = (not u) and { r = r, g = g, b = b } or nil }
     end
-    -- Only export addons that are actually loaded (supports standalone installs)
+    -- A shared string: only addons that are actually loaded (supports standalone installs)
     -- When includedFolders is provided, further filter to user's selection
     if exportData.addons then
         for folder in pairs(exportData.addons) do
-            if not EllesmereUI.IsModuleAddonLoaded(folder) then
+            if not keepUnloaded and not EllesmereUI.IsModuleAddonLoaded(folder) then
                 exportData.addons[folder] = nil
             elseif includedFolders and not includedFolders[folder] then
                 exportData.addons[folder] = nil
             end
         end
     end
-    -- Action bar spells ride only with the Action Bars data: a subset export
-    -- without it, or the module not loaded, carries none.
+    -- Action bar spells ride only with the Action Bars data: a string without
+    -- it (a subset export, a shared one with the module off) carries none.
     if not (exportData.addons and exportData.addons[AB_SPELLS_FOLDER]) then
         exportData.abSpells = nil
+    end
+    -- Blizzard Skins+' settings on the profile root ride with that module, and a mark
+    -- that names it (BringsSkins).
+    if (keepUnloaded or EllesmereUI.IsModuleAddonLoaded(SKINS_FOLDER))
+       and (not includedFolders or includedFolders[SKINS_FOLDER]) then
+        exportData.skinsIncluded = true
+    else
+        for _, k in ipairs(SKINS_ROOT_KEYS) do exportData[k] = nil end
     end
     -- Exclude spec-specific data from export
     exportData.trackedBuffBars = nil
@@ -2450,9 +2796,17 @@ local function StripProfileExportCopy(exportData, profileData, includedFolders)
 end
 
 -- True while an automatic backup exports: the active profile's live fonts,
--- colors and unlock layout then go into the string only, not into the stored
--- profile as the Export button writes them (AUTOMATIC BACKUPS below).
+-- dark mode and unlock layout then go into the string only, not into the stored
+-- profile as the Export button writes them (AUTOMATIC BACKUPS below). The
+-- string keeps the modules that are off on this character.
 local exportFreshCopyOnly = false
+
+-- What an account (its root table) has filed in bag categories. A backup carries it on the
+-- payload root, also with nothing filed: for its restore (BagKeyRenamed), and as the mark
+-- of a backup (ImportProfile).
+local function BagFiled(root)
+    return { items = root.bagItemAssignments, perCharacter = root.bagCategoriesPerCharacter }
+end
 
 function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, includeCDM, cdmSpecs, includeGlobals, includeOverrides, includeBlizzSkin)
     if includeLayout == nil then includeLayout = true end  -- default ON
@@ -2480,22 +2834,30 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
     local db = GetProfilesDB()
     local profileData = db.profiles[profileName]
     if not profileData then return nil end
-    -- If exporting the active profile, ensure fonts/colors/layout are current
+    -- If exporting the active profile, ensure fonts/dark mode/layout are current
     local freshen = profileName == (db.activeProfile or "Default")
     if freshen and not exportFreshCopyOnly then
+        -- The override stores record an edit only as the options' Default view
+        -- is left, and the export page sits in that view.
+        if EllesmereUI.SpecOverrides_HarvestOpenPanel then
+            EllesmereUI.SpecOverrides_HarvestOpenPanel()
+        end
         profileData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
-        profileData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
         profileData.darkMode = DeepCopy(EllesmereUI.GetDarkModeDB())
         profileData.unlockLayout = SnapshotUnlockLayout()
     end
-    local exportData = StripProfileExportCopy(DeepCopy(profileData), profileData, includedFolders)
+    local exportData = StripProfileExportCopy(DeepCopy(profileData), profileData, includedFolders, exportFreshCopyOnly)
     -- only the player's own backups keep the share-stripped settings
     if not exportFreshCopyOnly then StripAddonKeys(exportData.addons, SHARE_STRIPPED_ADDON_KEYS) end
     if freshen and exportFreshCopyOnly then
         exportData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
-        exportData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
         exportData.darkMode = DeepCopy(EllesmereUI.GetDarkModeDB())
         exportData.unlockLayout = SnapshotUnlockLayout()
+    end
+    -- The string carries the colors on screen. Never the stored profile: they
+    -- can be another profile's (Pull Colors From), and edits are saved already.
+    if freshen then
+        exportData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
     end
     -- UI scale (account-wide) rides with a FULL profile so an importer can opt
     -- to match the scale the profile was designed at. Concrete number; absent
@@ -2546,9 +2908,11 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
     -- in the selected modules survive (subset export), and no-checkbox-module
     -- (Dragon Riding) + stale (deleted-bar) edges are always dropped. A canonical
     -- keyToFolder meta rides along so the importer can attribute each edge. Full
-    -- export (no includedFolders) keeps all checkbox-module relationships.
+    -- export (no includedFolders) keeps the relationships of the modules that are on,
+    -- a backup those of every module.
     local fLayout, layoutMeta = EllesmereUI.BuildExportUnlockLayout(
-        exportData.unlockLayout, includeLayout, includedFolders)
+        exportData.unlockLayout, includeLayout,
+        includedFolders or (not exportFreshCopyOnly and LoadedLayoutFolders()) or nil)
     exportData.unlockLayout     = fLayout      -- nil when includeLayout is off
     exportData.unlockLayoutMeta = layoutMeta   -- nil when includeLayout is off
     -- Override system (2026-07-20 redesign): ALL-OR-NOTHING under the single
@@ -2565,6 +2929,10 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
             exportData.overridesIncluded = true
         end
     else
+        -- Without its store an applied override's value would read as the shared one.
+        if EllesmereUI.SpecOverrides_PutShared then
+            EllesmereUI.SpecOverrides_PutShared(exportData)
+        end
         exportData.specOverrides       = nil
         exportData.specOverrideGroups  = nil
         exportData.specOverrideNextId  = nil
@@ -2580,6 +2948,9 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
         exportData.unlockOverrideAnchors = nil
         exportData.overridesExcluded   = true
     end
+    -- Bookkeeping of the stored profile, read by PutShared just now: only the player's own
+    -- backup keeps it, for its restore (SpecOverrides_ImportTaken).
+    if not (exportFreshCopyOnly and includeOverrides) then exportData._ovRebank = nil end
     -- Layout deliberately excluded: stamped for the importer's baseline
     -- layout handling (kept for compatibility; fork keep/take is governed by
     -- the overrides stamps above since the 2026-07-20 redesign).
@@ -2596,13 +2967,18 @@ function EllesmereUI.ExportProfile(profileName, includedFolders, includeLayout, 
     -- a shared string -- see PRIVATE_ADDON_KEYS. exportData is already a deep
     -- copy, so this strips the payload without touching the stored profile.
     StripPrivateAddonData(exportData.addons)
+    FillAccountFallbacks(exportData.addons, EllesmereUIDB)
     -- Normalize local db.folder keys -> canonical (suite) keys so the string
     -- imports correctly into any build. No-op in the suite (canon == folder).
     exportData.addons = AddonsToCanon(exportData.addons)
+    if RekeyOverrides then RekeyOverrides(exportData, true) end
     local payload = { version = EllesmereUI.LayoutExportVersion(exportData), type = "full", data = exportData }
     EllesmereUI.StampPayloadClient(payload)
     -- The screen it was made on (payload root, never stored: ScreenStamp).
     payload.meta = EllesmereUI.ScreenStamp(profileName == (db.activeProfile or "Default"))
+    if exportFreshCopyOnly and (not includedFolders or includedFolders.EllesmereUIBags) then
+        payload.bagFiled = BagFiled(EllesmereUIDB)
+    end
     local serialized = Serializer.Serialize(payload)
     if not LibDeflate then return nil end
     local compressed = DeflateForExport(serialized)
@@ -2647,6 +3023,159 @@ function EllesmereUI.DecodeShareString(tag, str)
 end
 
 -------------------------------------------------------------------------------
+--  Bag category keys
+--
+--  A category the player made is saved in its profile as "Custom_<number>",
+--  while what is filed in it (its items, Keep Gear per Character, a Junk
+--  mark's memory) is account-wide by that key. So one key means one category
+--  in every profile, told by its name: categories of the same name share
+--  their items, any other category has a number of its own.
+-------------------------------------------------------------------------------
+-- The name a bagUserCategories entry shows: its rename, else the saved name.
+local function BagCategoryName(bags, uc)
+    local state = bags.bagCategoryState and bags.bagCategoryState[uc.key]
+    return state and state.rename or uc.name
+end
+
+-- known[key] = the names that key has in the stored profiles (true), or the one
+-- it had when it was deleted ("gone"); an empty set for a key that only has
+-- something filed under it.
+local function KnownBagCategories()
+    local known = {}
+    local function Add(key, name, gone)
+        if type(key) ~= "string" or not key:find("^Custom_%d+$") then return end
+        local names = known[key]
+        if not names then names = {}; known[key] = names end
+        if name ~= nil then names[name] = gone or true end
+    end
+    for _, pdata in pairs(EllesmereUIDB.profiles or {}) do
+        local bags = type(pdata.addons) == "table" and pdata.addons.EllesmereUIBags
+        for _, uc in ipairs(bags and bags.bagUserCategories or {}) do
+            Add(uc.key, BagCategoryName(bags, uc))
+        end
+    end
+    -- A deleted one keeps its key, unless a profile has it again
+    for key, name in pairs(EllesmereUIDB.bagDeletedCategories or {}) do
+        if not known[key] then Add(key, name, "gone") end
+    end
+    for _, key in pairs(EllesmereUIDB.bagItemAssignments or {}) do Add(key) end
+    for _, key in pairs(EllesmereUIDB.bagJunkPrev or {}) do Add(key) end
+    for key in pairs(EllesmereUIDB.bagCategoriesPerCharacter or {}) do Add(key) end
+    for _, own in pairs(EllesmereUI.CharFieldMap("bagItemAssign")) do
+        for _, key in pairs(own) do Add(key) end
+    end
+    return known
+end
+
+-- A deleted category's key is a category's again. Its record stays for when that one
+-- goes with its profile, under the name it has now.
+local function KeyInUse(key, name)
+    local gone = EllesmereUIDB.bagDeletedCategories
+    if gone and gone[key] then gone[key] = name end
+    return key
+end
+
+--- The key for a category called name that would be numbered key: the one a
+--- category of that name already has in another profile, else the one a deleted
+--- category of that name had, else the next number nothing uses. taken = the keys
+--- its own profile uses.
+function EllesmereUI.BagCategoryKey(name, key, taken, known)
+    known = known or KnownBagCategories()
+    for _, how in ipairs({ true, "gone" }) do
+        if known[key] and known[key][name] == how and not taken[key] then return KeyInUse(key, name) end
+        local same
+        for k, names in pairs(known) do
+            local kn = names[name] == how and not taken[k] and tonumber(k:match("%d+$"))
+            if kn and (not same or kn < same) then same = kn end
+        end
+        if same then return KeyInUse("Custom_" .. same, name) end
+    end
+    local n = tonumber(key:match("%d+$"))
+    while known[key] or taken[key] do
+        n = n + 1
+        key = "Custom_" .. n
+    end
+    return key
+end
+
+--- Categories of a profile's Bags data (key: only that one) are deleted or reset:
+--- their keys go to no other category, as a backup can bring them back.
+function EllesmereUI.BagCategoriesGone(bags, key)
+    local gone = EllesmereUIDB.bagDeletedCategories
+    for _, uc in ipairs(bags and bags.bagUserCategories or {}) do
+        if not key or uc.key == key then
+            if not gone then gone = {}; EllesmereUIDB.bagDeletedCategories = gone end
+            gone[uc.key] = BagCategoryName(bags, uc)
+        end
+    end
+end
+
+-- The player's own backup has a category called name under a key that goes by another
+-- name now: the same one, renamed since (true), or another one, made after it was deleted?
+-- Deleting a category drops its Keep Gear per Character switch and all that is filed in it,
+-- so one of these still there says it is the same. filed: what the account had filed at the
+-- backup (BagFiled). Without it (an older backup) it counts as the same one, unless that
+-- name has a key here.
+local function BagKeyRenamed(key, name, filed, known)
+    if not filed then
+        for _, names in pairs(known) do
+            if names[name] == true then return false end
+        end
+        return true
+    end
+    local now = BagFiled(EllesmereUIDB)
+    if (filed.perCharacter or {})[key] and (now.perCharacter or {})[key] then return true end
+    local lists = EllesmereUI.CharFieldMap("bagItemAssign")
+    lists.shared, lists.junk = now.items, EllesmereUIDB.bagJunkPrev
+    for itemID, k in pairs(filed.items or {}) do
+        if k == key then
+            for _, list in pairs(lists) do
+                if list[itemID] == key then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- An imported profile's Bags data: a category whose key means another category
+-- here moves to a key of its own, with everything in that data saved by it. A
+-- key no profile names stays: what is filed under it is usually this very
+-- category's, from before the profile was deleted or replaced (a backup).
+-- backup: the payload, while it is the player's own backup that is restored.
+local function OwnBagCategoryKeys(addons, backup)
+    local bags = type(addons) == "table" and addons.EllesmereUIBags
+    local cats = type(bags) == "table" and bags.bagUserCategories
+    if type(cats) ~= "table" or #cats == 0 then return end
+    local known, taken, move, strangers = KnownBagCategories(), {}, {}, {}
+    for _, uc in ipairs(cats) do
+        local names, name = known[uc.key], BagCategoryName(bags, uc)
+        if not names or not next(names) or names[name]
+           or backup and BagKeyRenamed(uc.key, name, backup.bagFiled, known) then
+            taken[KeyInUse(uc.key, name)] = true
+        else
+            strangers[#strangers + 1] = uc
+        end
+    end
+    for _, uc in ipairs(strangers) do
+        local key = EllesmereUI.BagCategoryKey(BagCategoryName(bags, uc), uc.key, taken, known)
+        move[uc.key], taken[key] = key, true
+    end
+    if not next(move) then return end
+    local function Moved(v)
+        if type(v) ~= "table" then return move[v] or v end
+        local out = {}
+        for k, e in pairs(v) do
+            -- "<key>/<part>": a part of a category's List section
+            local key, part = tostring(k):match("^(Custom_%d+)(.*)$")
+            if move[key] and (part == "" or part:sub(1, 1) == "/") then k = move[key] .. part end
+            out[k] = Moved(e)
+        end
+        return out
+    end
+    addons.EllesmereUIBags = Moved(bags)
+end
+
+-------------------------------------------------------------------------------
 --  FULL ACCOUNT EXPORT  (separate format, purely additive)
 --
 --  A string that carries the WHOLE central store: every account-global key
@@ -2658,7 +3187,8 @@ end
 --  profiles keep the recipient's entries and take only the carried
 --  profile's from the string (FULL_IMPORT_MERGE: profile keybinds, sync
 --  groups, color pull-from pointers, the other profiles' CDM spell
---  layouts).
+--  layouts). Color palettes all profiles share are pulled from the carried
+--  profile, so its colors show.
 --
 --  It shares NOTHING with ExportProfile / ImportProfile: no include toggles,
 --  no per-module filtering, no canonical re-keying, no store merging, no
@@ -2704,6 +3234,7 @@ local FULL_EXPORT_EXCLUDED = {
     searchPicks           = true, -- options search: the player's own picks
     bagCurrencyByChar     = true, -- Bags tracked currencies
     bagPinnedByChar       = true, -- Bags pinned items
+    bagDeletedCategories  = true, -- Bags: the keys of this account's deleted categories
     mageArmorByChar       = true, -- AuraBuff Reminders (Forever): last mage armor
     classBuffByChar       = true, -- and last class buff lines
     spellUprankChars      = true, -- Auto Uprank: highest ranks per character and pet
@@ -2739,19 +3270,32 @@ local FULL_EXPORT_EXCLUDED = {
     lootSparklesSoftWas   = true, -- the game's soft interact CVars before Sparkles' hold
     lootSparklesSoftOff   = true, -- the soft interact CVars the player changed since a Sparkles kind was turned on
     lootSparklesPlateWas  = true, -- the game's object nameplate distance before Sparkles raised it while moving
+    -- Compare & Import: its two tours stay for the importer, the map window stays where it was dragged
+    compareTourSeen       = true,
+    compareMapTourSeen    = true,
+    compareMapPos         = true,
     -- Opened inline cogs: their notification dots stay for the importer
     cogSeen               = true,
     -- A retired Quest Tracker development switch an account may still hold
     questTrackerDev       = true,
     -- Appearance opened once: the sidebar's NEW badge stays for the importer
     appearanceNewSeen     = true,
+    -- The Friends List's move into Blizzard Skins+ (EllesmereUI_FriendsMove.lua)
+    friendsListMoved      = true,
+    friendsListOnly       = true,
+    -- The Gamepad style's bag notice: the importer gets their own
+    bagPadNoticeShown     = true,
     -- Where the player dragged Click to Edit Anything's banner (this screen's)
     clickToEditBanner     = true,
+    -- Specs with no assigned profile: the player's own answer, and who played last
+    unassignedSpecRule    = true,
+    profileSession        = true,
 }
 
--- Root stores keyed by profile name describe the recipient's
--- own profiles. A full import keeps them and takes from the string only the
--- carried profile's entry: fn(own, fromString, carriedName) -> new value.
+-- Root stores keyed by profile name, and the list of finished migrations,
+-- describe the recipient's own profiles. A full import keeps them and takes
+-- from the string only the carried profile's entry:
+-- fn(own, fromString, carriedName) -> new value.
 local function KeepOwn(own) return own end
 -- A pointer to one profile: the recipient's stands; the string's is taken only
 -- when the recipient has none and it names the carried profile.
@@ -2760,6 +3304,16 @@ local function OwnOrCarried(own, str, name)
     return own
 end
 local FULL_IMPORT_MERGE = {
+    -- A finished migration stays finished, or it would run again over the
+    -- recipient's own profiles. What the string still needed ran on it alone
+    -- (EllesmereUI.MigrateImportedAccount).
+    _migrations = function(own, str)
+        if type(own) ~= "table" then return str end
+        for id, done in pairs(type(str) == "table" and str or {}) do
+            if own[id] == nil then own[id] = done end
+        end
+        return own
+    end,
     syncedModules  = KeepOwn,
     lastNonSpecProfile = OwnOrCarried,
     colorsPullFrom     = OwnOrCarried,
@@ -2796,6 +3350,128 @@ local FULL_IMPORT_MERGE = {
     end,
 }
 
+-------------------------------------------------------------------------------
+--  RESTORE_SETTINGS: the account-wide settings a restore of the player's own
+--  backup (Backups page > Full account) puts back to unset when the backup
+--  holds none, as unset reads as the setting's default. Exports leave absent
+--  keys absent, and a pasted Full Export never clears one.
+--
+--  CO-MAINTAIN: a new account-wide setting (an EllesmereUIDB root key an options
+--  page writes) goes here, beside its line in the module's onReset. Window Skins
+--  and Tooltips & Menus settings come from BLIZZ_SKIN_GLOBAL_KEYS. Never listed:
+--  what a player collected or arranged (bag filings and pins, click casting,
+--  macros, anchors, positions), records, history, tips seen, stamps, the palette
+--  and fonts of a profile, and every key of FULL_EXPORT_EXCLUDED or
+--  FULL_IMPORT_MERGE.
+-------------------------------------------------------------------------------
+local RESTORE_SETTINGS = {}
+-- Settings tables that also hold records: these fields stay as they are now.
+local RESTORE_KEEP_FIELDS = {
+    flightTimer  = { "times", "speed" },  -- learned flight times
+    fishing      = { "held" },            -- the game settings a fishing session holds
+    worldMapFade = { "mapFadeWas" },      -- the game's own setting from before
+}
+do
+    local keys = RESTORE_SETTINGS
+    local function add(list)
+        for _, k in ipairs(list) do keys[#keys + 1] = k end
+    end
+    add(BLIZZ_SKIN_GLOBAL_KEYS)
+    -- The border fields the Window Skins reset clears beside those keys
+    for _, prefix in ipairs({ "tooltip", "popupMenu", "popupMenuButton", "lootWindow", "lootIcon", "timerBars", "blizzWin" }) do
+        for _, suffix in ipairs({
+            "BorderGradientEnabled", "BorderGradientDir", "BorderGradientColor",
+            "BorderGradientEndMode", "BorderCornerRadius",
+        }) do
+            keys[#keys + 1] = prefix .. suffix
+        end
+    end
+    -- Character Sheet card: shown stat categories and crests
+    add({
+        "showStatCategory_Attributes", "showStatCategory_SecondaryStats", "showStatCategory_Tertiary",
+        "showStatCategory_Attack", "showStatCategory_Defense", "showStatCategory_Crests", "showStatCategory_PvP",
+        "showCrest_Myth", "showCrest_Hero", "showCrest_Champion", "showCrest_Veteran", "showCrest_Adventurer",
+    })
+    -- Global Settings and Appearance
+    add({
+        "activeTheme", "accentColor", "panelScale", "ppUIScale", "ppUIScaleAuto", "displayLocale",
+        "fctFont", "fctFontPath", "fctFontPathFor", "glowTemplate", "colorsSectionApplyAll",
+        "relaxedAnimations", "relaxedAnimationsExcept", "relaxedAnimationsSpeed",
+        "optionsShortcuts", "optionsShortcutSearch", "optionsShortcutUndo", "searchPicksOn",
+        "hideSyncIcons", "hideSyncIconsOnlyFull", "hideGameMenuButton", "hideReloadMenuButton",
+        "hideUnlockMenuButton", "showMinimapButton", "patchDotDisabled",
+        "unlockOverlapMethod", "unlockPointHandles", "unlockPointColors",
+        "brightenSwiftmend", "timerSecondsDown", "suppressErrors", "crosshairSize",
+    })
+    -- Quality of Life
+    add({
+        "hideBlizzardPartyFrame", "quickLoot", "autoGossip", "autoGossipShiftSkip",
+        "autoGossipDisableInstance", "autoGossipIgnoreTrivial",
+        "dialogKeys", "dialogKeysKey", "dialogKeysNumbers", "dialogKeysPopups", "dialogKeysPopupTypes",
+        "dialogKeysDeathPopups", "dialogKeysCraft",
+        "skipCinematics", "skipCinematicsAuto", "autoFillDelete", "autoInsertKeystone",
+        "keystoneGroupButtons", "instanceResetAnnounce", "instanceResetAnnounceMsg",
+        "quickSignup", "persistSignupNote", "ahCurrentExpansion",
+        "hideTalkingHead", "muteTalkingHead", "hideScreenshotStatus", "trainAllButton",
+        "autoUnwrapCollections", "autoOpenContainers", "autoOpenContainersExcludeWarbound",
+        "autoOpenContainersHoldCappedArtisanPayouts", "bonusRollConfirmation", "bonusRollOnly",
+        "tintKnownItems", "tintKnownItemsColor",
+        "autoRepair", "autoRepairGuild", "repairCoinIcons", "autoSellJunk", "blizzCDMSlash",
+        "fpsToggleKey", "envPingKey", "disableRightClickTarget", "disableRightClickTargetAllyCombat",
+        "guildChatPrivacy", "mapCoords", "mapCoordsTextSize",
+        "mapSidebarsClear", "mapSidebarsOpacity", "mapSidebarsClickThrough",
+        "autoAcceptRes", "autoAcceptResCombat", "hideTransforms", "hideTransformItems",
+        "keystonePopup", "teleportPrompt", "waypointCmd", "pasteCommands", "autoLogging",
+        "hideErrorMessages", "hideTutorials", "hideLootHistory", "lootHistoryMode", "lootHistoryDelay",
+        "hideBanners", "hideAlertToasts", "hideAlertToastsLoot", "hideAlertToastsAchievements",
+        "hideAlertToastsHousing", "levelUpToast",
+        "shifterEnabled", "shifterNoShift", "shifterLootUnlock", "shifterLootHideOverlays",
+        "shifterTopBarUnlock", "shifterTopBarHideOverlay", "shifterBattlegroundUnlock",
+        "shifterBattlegroundHideOverlays",
+    })
+    add(QOL_FALLBACK_KEYS)
+    add(RESTED_FALLBACK_KEYS)
+    -- Party Mode (not partyMode itself: whether it runs right now)
+    add({
+        "partyModeKey", "partyModeMPlusDuration", "partyModeBrightness", "partyModeDimLights",
+        "partyModeSpinSpeed", "partyModeSoundKey", "partyModeRandomCooldown",
+        "partyModeTriggerKeystone", "partyModeTriggerMythicBoss", "partyModeTriggerHeroicBoss",
+        "partyModeTriggerNormalBoss", "partyModeTriggerLFRBoss", "partyModeTriggerMythic0",
+        "partyModeTriggerBloodlust", "partyModeTriggerLevelUp", "partyModeTriggerWaypoint",
+        "partyModeTriggerRatedBG", "partyModeTriggerRatedArena", "partyModeTriggerRandom",
+        "partyModeAfk", "partyModeAfkSpeed", "partyModeAfkSpin", "partyModeAfkSpinSpeed",
+        "partyModeAfkCorner", "partyModeAfkCornerSize", "partyModeAfkCornerSecs",
+        "partyModeAfkScale", "partyModeAfkFlip", "partyModeAfkFlipSpeed",
+    })
+    -- Bags, Nameplates, Raid & Party Frames, Group Finder, Minimap and Data Bars
+    add({
+        "bagOfflineBank", "bagPinsPerCharacter", "bagAutoGold", "bagAutoGoldAmount", "bagAutoGoldChat",
+        "nameplateKeptCVars", "extraFramesKey", "groupFinder", "prioritizeFavoriteHearthstones",
+    })
+    -- Forever Essentials (with the tables of RESTORE_KEEP_FIELDS)
+    add({
+        "threatMeter", "lootFeed", "spellUprank", "syncActionBars", "lfgLanguages", "lfgZones",
+        "lootSparkles", "biomeLine", "biomeButton", "junkList", "restock", "simplifiedStats",
+        "activeForm", "classicSpellbook", "classicTalents", "macroManager", "questRewards",
+        "zoneLevels", "inGameNavigation", "petSummon", "mapTravel", "worldMapReveal", "gatherSkill",
+    })
+end
+
+--- Unsets every account-wide setting the backup's data holds nothing for.
+local function ClearSettingsBackupLacks(data)
+    for _, k in ipairs(RESTORE_SETTINGS) do
+        if data[k] == nil then EllesmereUIDB[k] = nil end
+    end
+    for k, fields in pairs(RESTORE_KEEP_FIELDS) do
+        local own = EllesmereUIDB[k]
+        if data[k] == nil and type(own) == "table" then
+            local kept = {}
+            for _, f in ipairs(fields) do kept[f] = own[f] end
+            EllesmereUIDB[k] = next(kept) ~= nil and kept or nil
+        end
+    end
+end
+
 --- Builds a full-account payload. opts (Automatic Backups only, nil for the
 --- export button): allProfiles = every profile travels, not only the active
 --- one; raw = the store exactly as saved (taken while the saved variables
@@ -2823,8 +3499,10 @@ end
 local function BuildFullAccountPayload(opts)
     local raw = opts and opts.raw
     -- Same freshness boundary the profile export uses: bank live override
-    -- edits into their stores before snapshotting.
+    -- edits into their stores before snapshotting. The open panel's view is
+    -- closed first: while it is up, the live unlock layout is not banked.
     if not raw and EllesmereUI.SpecOverrides_HarvestCurrent then
+        if EllesmereUI.SpecOverrides_CloseEditSessions then EllesmereUI.SpecOverrides_CloseEditSessions() end
         EllesmereUI.SpecOverrides_HarvestCurrent()
     end
     local db = GetProfilesDB()
@@ -2853,13 +3531,32 @@ local function BuildFullAccountPayload(opts)
             -- the COPY. A full export never mutates stored data.
             if name == activeName and not raw then
                 copy.fonts        = DeepCopy(EllesmereUI.GetFontsDB())
-                copy.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
                 copy.darkMode     = DeepCopy(EllesmereUI.GetDarkModeDB())
                 copy.unlockLayout = SnapshotUnlockLayout()
+                -- The colors on screen, for a string without their source
+                -- profile. With every profile along, each keeps its own.
+                if not (opts and opts.allProfiles) then
+                    copy.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
+                end
+            elseif raw and not opts.allProfiles then
+                -- The same from the store as saved: GetCustomColorsDB would
+                -- create tables in it.
+                local colors = {}
+                for key, section in pairs(EllesmereUI._COLOR_SECTION_OF) do
+                    local src = EllesmereUI._ColorSectionProfile(section)
+                    colors[key] = src and src.customColors and DeepCopy(src.customColors[key])
+                end
+                copy.customColors = colors
             end
             -- Recipient-local import bookkeeping never rides a string.
             copy._importEstablishPending = nil
             copy._abSpellsImported = nil
+            -- A backup (opts) keeps these: its restore settles the note
+            -- (SpecOverrides_RebankNoted), and the item switches are the player's own.
+            if not opts then
+                copy._ovRebank = nil
+                StripAddonKeys(copy.addons, SHARE_STRIPPED_ADDON_KEYS)
+            end
             -- The gold ledger and Upgrade Calculator cache also have LEGACY homes
             -- inside the module profile blobs (see PRIVATE_ADDON_KEYS); an older
             -- profile can still carry them there, and they are excluded from a
@@ -2891,7 +3588,16 @@ end
 function EllesmereUI.ExportFullAccountData()
     if not EllesmereUIDB then return nil end
     if not LibDeflate then return nil end
-    return EncodeFullAccountPayload(BuildFullAccountPayload())
+    local payload = BuildFullAccountPayload()
+    -- A standalone's string names the modules as the suite does, as its profile
+    -- strings do (its own backups keep its names).
+    if RekeyOverrides then
+        for _, prof in pairs(payload.data.profiles) do
+            prof.addons = AddonsToCanon(prof.addons)
+            RekeyOverrides(prof, true)
+        end
+    end
+    return EncodeFullAccountPayload(payload)
 end
 
 --- True for a decoded payload produced by ExportFullAccountData. The import
@@ -2904,7 +3610,9 @@ end
 --- Applies a full-account payload and reloads. Replaces every account-global
 --- key the string carries and installs its profile, then reloads so every
 --- module rebuilds from the new store. Caller owns the confirmation.
-function EllesmereUI.ImportFullAccountData(payload)
+--- ownBackup (the Backups page's restore): the account-wide settings the backup
+--- has none of go back to unset, their default when it was made.
+function EllesmereUI.ImportFullAccountData(payload, ownBackup)
     if not EllesmereUI.IsFullAccountPayload(payload) then return false end
     local data = payload.data
     if type(data) ~= "table" or not EllesmereUIDB then return false end
@@ -2915,6 +3623,7 @@ function EllesmereUI.ImportFullAccountData(payload)
     -- are still the recipient's: a later exit would bank live into the import.
     if EllesmereUI.SpecOverrides_CloseEditSessions then EllesmereUI.SpecOverrides_CloseEditSessions() end
     if EllesmereUI.SpecOverrides_HarvestCurrent then EllesmereUI.SpecOverrides_HarvestCurrent() end
+    PushSyncGroups()
     local activeName = data.activeProfile or payload.profileName or "Default"
     -- Automatic backup: the account settings with the active profile, and
     -- the same-named profile this replaces when it is another one.
@@ -2928,32 +3637,39 @@ function EllesmereUI.ImportFullAccountData(payload)
     --    handled below; the excluded per-character blobs are refused on the
     --    way IN as well, so a hand-edited string cannot plant a gold ledger.
     --    The other client's Cooldown Manager spell store never imports: the
-    --    recipient's stands, as for a string that carries none. Its Tracking
-    --    Bars link owner is dropped too (the recipient's own one no longer
-    --    describes the live links), so the next bar build swaps the
-    --    recipient's own links in instead of banking the string's into a
-    --    spell store.
+    --    recipient's stands, as for a string that carries none.
     local otherClient = EllesmereUI.PayloadFromOtherClient(payload)
-    -- WoW Forever: the recipient's one-time buff sweep stamp survives the
-    -- wholesale _migrations copy below, so that sweep never runs twice
-    -- (EllesmereUI_Migration.lua). FvBW is nil on retail.
-    local fvSweep = EllesmereUI.FvBW and type(EllesmereUIDB._migrations) == "table"
-        and EllesmereUIDB._migrations.forever_buff_wipe_sweep_v1
-    -- Likewise the snapshot switch's one-time legacy check: its mark stays, so
-    -- the recipient's own profiles are never re-read as the old layout's. Only
-    -- WoW Forever ever writes it.
-    local fvSnapKey = EllesmereUI._FvSnapFlag
-    local fvSnap = fvSnapKey and type(EllesmereUIDB._migrations) == "table"
-        and EllesmereUIDB._migrations[fvSnapKey]
+    local hidTutorials = EllesmereUIDB.hideTutorials
+    -- A backup made on the other client (a copied WTF folder) says nothing
+    -- about this client's own settings.
+    if ownBackup and not otherClient then ClearSettingsBackupLacks(data) end
+    -- A standalone build: its own module names first, which the migrations look for.
+    if RekeyOverrides then
+        for _, prof in pairs(type(data.profiles) == "table" and data.profiles or {}) do
+            if type(prof) == "table" then
+                prof.addons = CanonToLocal(prof.addons)
+                RekeyOverrides(prof)
+            end
+        end
+    end
+    -- From another client or an older version: its data in the current format first.
+    EllesmereUI.MigrateImportedAccount(data, ownBackup)
     local own = {}
     for k in pairs(FULL_IMPORT_MERGE) do own[k] = EllesmereUIDB[k] end
     for k, v in pairs(data) do
         if k ~= "profiles" and k ~= "profileOrder" and k ~= "activeProfile"
            and not FULL_EXPORT_EXCLUDED[k]
-           and not (otherClient and (k == "spellAssignments" or k == "_tbbLinkOwner")) then
+           and k ~= "_tbbLinkOwner" and not (otherClient and k == "spellAssignments") then
             EllesmereUIDB[k] = DeepCopy(v)
         end
     end
+    -- Tutorial Popups went from hidden to shown: Quality of Life hands the game's
+    -- two settings back only in the session that wrote them, so it happens here.
+    if hidTutorials and not EllesmereUIDB.hideTutorials then
+        EllesmereUI.PutBackCVar("showTutorials", "EllesmereUIQoL")
+        EllesmereUI.PutBackCVar("hideHelptips", "EllesmereUIQoL")
+    end
+    EllesmereUI.SyncScriptErrors()
     -- Every carried profile, the active one first: an export string carries
     -- one, an all-profiles backup (Automatic Backups) several.
     local carried = OrderedProfileNames(data.profiles, data.profileOrder, activeName)
@@ -2965,15 +3681,18 @@ function EllesmereUI.ImportFullAccountData(payload)
         for _, n in ipairs(carried) do v = merge(v, str, n) end
         EllesmereUIDB[k] = v
     end
-    if fvSweep then
-        if type(EllesmereUIDB._migrations) ~= "table" then EllesmereUIDB._migrations = {} end
-        EllesmereUIDB._migrations.forever_buff_wipe_sweep_v1 = fvSweep
+    -- The Tracking Bars' link owner names the profile and spec whose links are
+    -- live. The live ones are the string's now, so the recipient's own mark goes;
+    -- the string's is taken only for a profile it carries. With none, the next
+    -- bar build swaps the active spec's own links in and banks the live ones into
+    -- no profile's spell store.
+    local linkOwner = not otherClient and data._tbbLinkOwner
+    if type(linkOwner) == "table" and type(data.profiles) == "table"
+       and data.profiles[linkOwner.profile] then
+        EllesmereUIDB._tbbLinkOwner = DeepCopy(linkOwner)
+    else
+        EllesmereUIDB._tbbLinkOwner = nil
     end
-    if fvSnap then
-        if type(EllesmereUIDB._migrations) ~= "table" then EllesmereUIDB._migrations = {} end
-        EllesmereUIDB._migrations[fvSnapKey] = fvSnap
-    end
-    if otherClient then EllesmereUIDB._tbbLinkOwner = nil end
     -- An imported account is set up: the first run is done, as after a profile
     -- import (a pending setup wizard never opens over it).
     EllesmereUIDB.firstInstallPopupShown = true
@@ -3014,14 +3733,23 @@ function EllesmereUI.ImportFullAccountData(payload)
             -- Legacy per-profile homes of the excluded blobs (see the export
             -- side): refused on the way in too.
             StripPrivateAddonData(copy.addons)
+            if not ownBackup then StripAddonKeys(copy.addons, SHARE_STRIPPED_ADDON_KEYS) end
+            -- Without bag filings of its own the string leaves the recipient's.
+            if data.bagItemAssignments == nil then OwnBagCategoryKeys(copy.addons) end
             -- Action bar spells: the profile's own by the profile import's
             -- rules, and the mark the Action Bars popup reads at the next login.
             copy.abSpells = ImportedABSpells(copy, payload)
             copy._abSpellsImported = copy.abSpells and time() or nil
+            if type(copy._ovRebank) ~= "table" then copy._ovRebank = nil end
             -- WoW Forever: the one-time buff clear, before the profile is
             -- installed (EllesmereUI_Migration.lua).
             if EllesmereUI.FvBW then EllesmereUI.FvBW.ProcessProfile(copy, "import") end
             EllesmereUIDB.profiles[name] = copy
+            -- Out of every sync group, as after a profile import: the logout
+            -- sync would push it onto the recipient's other profiles.
+            for _, targets in pairs(EllesmereUIDB.syncedModules or {}) do
+                if type(targets) == "table" then targets[name] = nil end
+            end
         end
     end
     if type(EllesmereUIDB.profiles[activeName]) ~= "table" then
@@ -3037,7 +3765,25 @@ function EllesmereUI.ImportFullAccountData(payload)
     for _, n in ipairs(carried) do
         if not listed[n] then listed[n] = true; order[#order + 1] = n end
     end
+    NoteProfileChange(GetProfilesDB(), activeName)
     EllesmereUIDB.activeProfile = activeName
+    -- The carried colors show, as after a profile import. Every palette all
+    -- profiles share comes from the carried profile it came from in the string,
+    -- else from the active one, whose copy then holds the colors on screen.
+    do
+        local from = type(data.profiles) == "table" and data.profiles or {}
+        local own = type(data.colorsSectionPullFrom) == "table" and data.colorsSectionPullFrom or {}
+        local first = type(data.profileOrder) == "table" and data.profileOrder[1]
+        local function Carried(n)
+            return n and from[n] and from[n].customColors and n or nil
+        end
+        for _, s in ipairs(EllesmereUI.COLOR_SECTIONS) do
+            local src = Carried(own[s]) or Carried(data.colorsPullFrom) or Carried(first) or Carried(activeName)
+            if src and EllesmereUI.ColorSectionApplyAll(s) then
+                EllesmereUI.SetColorSectionPullFrom(s, src)
+            end
+        end
+    end
 
     -- 4) Re-point the live db objects at the imported profile's tables before
     --    reloading. Lite's PLAYER_LOGOUT write-back copies every db.profile
@@ -3060,6 +3806,9 @@ function EllesmereUI.ImportFullAccountData(payload)
             end
         end
     end
+    -- Spec and Conditional Overrides: the live tables just installed hold the
+    -- values of the spec the string was made on.
+    if EllesmereUI.SpecOverrides_ApplyImported then EllesmereUI.SpecOverrides_ApplyImported() end
     return true
 end
 
@@ -3290,8 +4039,15 @@ do
         local str, n
         if kind == "account" then
             local payload = AccountPayload(false, reason == "manual" or reason == "resetAll")
-            n = #payload.data.profileOrder
             str = EncodeFullAccountPayload(payload)
+            -- Reset Appearance clears the custom colors of every profile: all of
+            -- them, or the active one alone where all are too large.
+            if reason == "reset" and arg == EllesmereUI.APPEARANCE_KEY then
+                local every = BuildFullAccountPayload({ allProfiles = true })
+                local s = EncodeFullAccountPayload(every)
+                if type(s) == "string" and (AllProfilesOn() or #s <= MAX_LEN) then payload, str = every, s end
+            end
+            n = #payload.data.profileOrder
         elseif reason == "reset" then
             local addons = db.profiles[name].addons
             if not (arg and type(addons) == "table" and addons[arg] ~= nil) then return end
@@ -3513,6 +4269,9 @@ do
         end
         data.colorsPullFrom = Rename(data.colorsPullFrom)
         data.lastNonSpecProfile = Rename(data.lastNonSpecProfile)
+        if type(data._tbbLinkOwner) == "table" then
+            data._tbbLinkOwner.profile = Rename(data._tbbLinkOwner.profile)
+        end
         data.activeProfile = Rename(active)
         payload.profileName = data.activeProfile
         if type(data.profileOrder) == "table" then
@@ -3558,7 +4317,7 @@ do
             end
             out.unlockLayout = ul
         end
-        StripProfileExportCopy(out, src, nil)
+        StripProfileExportCopy(out, src, nil, true)
         out.uiScale = nil
         out.assignedSpecs = nil
         local sa = data.spellAssignments
@@ -3568,8 +4327,10 @@ do
         end
         out.unlockLayout, out.unlockLayoutMeta = EllesmereUI.BuildExportUnlockLayout(out.unlockLayout, true, nil)
         StripPrivateAddonData(out.addons)
+        FillAccountFallbacks(out.addons, data)
         out.addons = AddonsToCanon(out.addons)
-        local p = { version = EllesmereUI.LayoutExportVersion(out), type = "full", data = out }
+        if RekeyOverrides then RekeyOverrides(out, true) end
+        local p = { version = EllesmereUI.LayoutExportVersion(out), type = "full", data = out, bagFiled = BagFiled(data) }
         EllesmereUI.StampPayloadClient(p)
         return p
     end
@@ -3614,6 +4375,8 @@ end
 --      specs    = { { key, name, icon, hasData, checked }, ... },
 --      onConfirm = function(selectedSpecs)  -- { ["250"]=true, ... }
 --      onCancel  = function() (optional)
+--      profileBound = true: the answer writes into the live profile, so the
+--                     picker closes when another one comes in
 --  }
 --  specs[i].hasData = false grays out the row and shows disabled tooltip.
 --  specs[i].checked = initial checked state (only for hasData=true rows).
@@ -3745,6 +4508,7 @@ do
                 opts.onConfirm(selected)
             end,
             onCancel        = opts.onCancel,
+            profileBound    = opts.profileBound,
         })
     end
 end
@@ -3782,19 +4546,21 @@ function EllesmereUI.ExportCurrentProfile(includeLayout, includeCDM, cdmSpecs)
     -- otherwise ship its character list through this path. A shared string,
     -- so the share-stripped settings stay out too (SHARE_STRIPPED_ADDON_KEYS).
     StripPrivateAddonData(profileData.addons)
+    FillAccountFallbacks(profileData.addons, EllesmereUIDB)
     StripAddonKeys(profileData.addons, SHARE_STRIPPED_ADDON_KEYS)
     -- UI scale (account-wide) rides with the full profile (see ExportProfile).
     profileData.uiScale = (EllesmereUIDB and type(EllesmereUIDB.ppUIScale) == "number")
         and EllesmereUIDB.ppUIScale or nil
     -- Layout: honor the "Include layout" toggle, and even on a full export drop the
-    -- no-checkbox-module (Dragon Riding) + stale (deleted-bar) edges. folderSet=nil
-    -- keeps all checkbox modules. Attach the canonical keyToFolder meta.
+    -- no-checkbox-module (Dragon Riding) + stale (deleted-bar) edges and those of a
+    -- module that is off (see ExportProfile). Attach the canonical keyToFolder meta.
     local fLayout, layoutMeta = EllesmereUI.BuildExportUnlockLayout(
-        profileData.unlockLayout, includeLayout, nil)
+        profileData.unlockLayout, includeLayout, LoadedLayoutFolders())
     profileData.unlockLayout     = fLayout
     profileData.unlockLayoutMeta = layoutMeta
     -- Normalize local db.folder keys -> canonical (suite) keys (no-op in suite).
     profileData.addons = AddonsToCanon(profileData.addons)
+    if RekeyOverrides then RekeyOverrides(profileData, true) end
     local payload = { version = EllesmereUI.LayoutExportVersion(profileData), type = "full", data = profileData,
         meta = EllesmereUI.ScreenStamp(true) }
     EllesmereUI.StampPayloadClient(payload)
@@ -4079,10 +4845,9 @@ local function ReconcileImportedMedia(data)
     Walk(data, 1)
 end
 
---- Reset class-dependent fill colors in Resource Bars after a profile import.
---- The exporter's class color may be baked into fillR/fillG/fillB; this
---- resets them to the importer's own class/power colors and clears
---- customColored so the bars use runtime class color lookup.
+--- Reset the class-dependent fill color of an imported Resource Bars health bar.
+--- A class colored bar can carry the exporter's class color in fillR/fillG/fillB;
+--- it takes the importer's own. A picked color (customColored) arrives as it is.
 local function FixupImportedClassColors()
     local rbEntry
     for _, e in ipairs(ADDON_DB_MAP) do
@@ -4099,12 +4864,27 @@ local function FixupImportedClassColors()
     local cc = classColors and classColors[classFile]
 
     -- Health bar: reset to importer's class color
-    if profile.health then
+    if profile.health and not profile.health.customColored then
         profile.health.customColored = false
         if cc then
             profile.health.fillR = cc.r
             profile.health.fillG = cc.g
             profile.health.fillB = cc.b
+        end
+    end
+end
+
+-- A spec's own end of a shared Tracking Bar link (tbbLinkEnds,
+-- EUI_CDM_BuffBarStore.lua) counts for that link alone. An imported profile can take
+-- its spell layouts and its links from different sides (the string or the profile it
+-- is built on), and an end beside the other side's link would cut or move that one:
+-- it goes. anchors = the links the string brought, nil without a layout.
+local function DropForeignLinkEnds(profileName, incomingSpecs, anchors)
+    for specKey, sp in pairs(EllesmereUIDB.spellAssignments.profiles[profileName].specProfiles or {}) do
+        local fromString = type(incomingSpecs) == "table" and incomingSpecs[specKey] ~= nil
+        local ends = type(sp) == "table" and sp.tbbLinkEnds or {}
+        for child in pairs(ends) do
+            if (anchors ~= nil and anchors[child] ~= nil) ~= fromString then ends[child] = nil end
         end
     end
 end
@@ -4117,8 +4897,10 @@ end
 -- import-authoritative ghosting on THOSE ONLY, so the importer's tracked-but-unplaced
 -- spells get hidden (not spilled onto a default bar) once the profile is active. Runs
 -- even with no incoming specs (inherit-only): an imported profile must never pair
--- inherited CDM bar definitions with an empty spell store. Existing bucket keys other
--- than specProfiles are preserved on overwrite, and the active bucket may BE the target
+-- inherited CDM bar definitions with an empty spell store, and it takes the active
+-- bucket whole, with what sits beside specProfiles (Smooth Bars, the synced specs, the
+-- all-specs bars). With incoming specs, existing bucket keys other than
+-- specProfiles are preserved on overwrite, and the active bucket may BE the target
 -- bucket (overwriting the active profile): inheritance copies into a fresh table before
 -- specProfiles is replaced, so that case is a clean self-copy plus incoming overlay.
 local function BuildImportedCDMSpellBucket(profileName, activeName, incomingSpecs, importedBarsCfg)
@@ -4126,10 +4908,14 @@ local function BuildImportedCDMSpellBucket(profileName, activeName, incomingSpec
     EllesmereUIDB.spellAssignments = EllesmereUIDB.spellAssignments or { profiles = {} }
     local sa = EllesmereUIDB.spellAssignments
     sa.profiles = sa.profiles or {}
+    local activeBucket = sa.profiles[activeName]
+    if type(incomingSpecs) ~= "table" and activeBucket and profileName ~= activeName then
+        sa.profiles[profileName] = DeepCopy(activeBucket)
+        return
+    end
     local bucket = sa.profiles[profileName] or {}
     sa.profiles[profileName] = bucket
     local inherited = {}
-    local activeBucket = sa.profiles[activeName]
     if activeBucket and type(activeBucket.specProfiles) == "table" then
         for specKey, sp in pairs(activeBucket.specProfiles) do
             if type(sp) == "table" then inherited[specKey] = DeepCopy(sp) end
@@ -4205,13 +4991,15 @@ local function BuildImportedCDMSpellBucket(profileName, activeName, incomingSpec
     end
 end
 
---- Drop applied Visibility override MARKERS (store.visibilityOverride) from imported
---- addon data. Every other applied override value is an ordinary setting and stays, as it
---- always has; this one key is different because it REPLACES an element's whole Visibility
---- setting and has no control of its own outside an editing session. Arriving without the
---- override store that owns it, it would pin that element on Never/Always/Mouseover with
---- nothing able to write it back. A marker the recipient's OWN override still owns is
---- restored by that override's next apply, so stripping is safe in both directions.
+--- Drop applied Visibility override MARKERS (store.visibilityOverride) from addon data
+--- whose string's override stores are not taken. The settings those stores record have
+--- their shared values back by now (SpecOverrides_PutShared). Where a string brought no
+--- store, nothing tells an applied value from a shared one: it stays, as an ordinary
+--- setting. A marker must not stay: it REPLACES an element's whole Visibility setting and
+--- has no control of its own outside an editing session, so without the override store
+--- that owns it, it would pin that element on Never/Always/Mouseover with nothing able to
+--- write it back. A marker the recipient's OWN override still owns is restored by that
+--- override's next apply, so stripping is safe in both directions.
 local function StripStrandedVisOverrides(addons)
     if type(addons) ~= "table" then return end
     local seen = {}
@@ -4228,9 +5016,18 @@ local function StripStrandedVisOverrides(addons)
     end
 end
 
+-- Why a decoded payload that is no profile (type "full") cannot be imported.
+local function NoProfileReason(payload)
+    if payload.type == "cdm_spells" then
+        return "This is a CDM Bar Layout string, not a profile string."
+    end
+    return "Unknown profile type"
+end
+
 --- Import a profile string. Returns: success, errorMsg
---- The caller must provide a name for the new profile.
-function EllesmereUI.ImportProfile(importStr, profileName)
+--- The caller must provide a name for the new profile. ownBackup: the Backups page
+--- restores a backup of the player's own (never read from the string).
+function EllesmereUI.ImportProfile(importStr, profileName, ownBackup)
     -- A concurrent silent import (e.g. the Wago path) invalidates any pending
     -- INTERACTIVE import session: its selection UI is stale against the
     -- profile data this call is about to change. The interactive flow's own
@@ -4259,16 +5056,13 @@ function EllesmereUI.ImportProfile(importStr, profileName)
     if payload.data and payload.data.addons then
         payload.data.addons = CanonToLocal(payload.data.addons)
     end
+    if RekeyOverrides then RekeyOverrides(payload.data) end
 
     -- Reconcile media references against locally installed SharedMedia before
     -- the payload is merged or stored (see Imported media reconciliation above).
     ReconcileImportedMedia(payload.data)
 
     local db = GetProfilesDB()
-
-    if payload.type == "cdm_spells" then
-        return false, "This is a CDM Bar Layout string, not a profile string."
-    end
 
     -- Resolve the current spec so we can (a) honor "Auto Assign to Specs" if the
     -- payload carries spec assignments and (b) decide whether the freshly imported
@@ -4308,9 +5102,43 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         if db.profiles[profileName] then
             EllesmereUI.ProfileBackup_Take("import", nil, "profile", profileName)
         end
+        -- Take the exporter's override stores, or keep the recipient's (see
+        -- "Override stores" below). Kept: the string's own stores end here, so its
+        -- settings get the shared values back, before a migration changes either.
+        local d = payload.data
+        local takeOverrides = d.overridesIncluded == true
+            or (d.partialImport ~= true and d.overridesExcluded ~= true)
+        if not takeOverrides and EllesmereUI.SpecOverrides_PutShared then
+            -- Only the string of an active profile carries a look (ScreenStamp): any
+            -- other profile's data was saved on a spec the string does not name. A
+            -- backup (bagFiled) also holds modules that were off, saved on another spec.
+            local meta = type(payload.meta) == "table" and not payload.bagFiled and payload.meta or {}
+            EllesmereUI.SpecOverrides_PutShared(d, type(meta.look) == "string" and tonumber(meta.spec) or nil)
+        end
         -- WoW Forever: the one-time buff clear runs on the payload itself, before
         -- the merge copy and the raw re-apply below (EllesmereUI_Migration.lua).
         if EllesmereUI.FvBW then EllesmereUI.FvBW.ProcessProfile(payload.data, "import") end
+        LiftOldBubbles(payload.data)
+        -- The profile migrations the string has not seen run on its data alone, before
+        -- the merge (EllesmereUI_Migration.lua). A string without stamps is taken as it
+        -- is, except on top of a profile made this session: there it counts as old.
+        do
+            local cur = db.profiles[db.activeProfile or "Default"]
+            local stamps = cur and cur._migrations
+            if type(payload.data._migrations) ~= "table" then
+                payload.data._migrations = stamps and stamps._new and { _new = true } or nil
+                -- A standalone's own backup without stamps is from before it kept any:
+                -- marked as its live data was, and what came later still runs on it.
+                if ownBackup and EllesmereUI._IS_STANDALONE then payload.data._migrations = {} end
+            end
+            if payload.data._migrations then
+                EllesmereUI.MigrateImportedProfile(payload.data, profileName, ownBackup)
+            end
+        end
+        local bringsSkins = BringsSkins(payload)
+        -- On the payload for the same reason: bag categories get their keys here.
+        OwnBagCategoryKeys(payload.data.addons, ownBackup and payload)
+        if not ownBackup then StripAddonKeys(payload.data.addons, SHARE_STRIPPED_ADDON_KEYS) end
         -- Merge import: start from the current profile and overlay imported
         -- addon data on top. This preserves settings for addons not present
         -- in the import (e.g. importing from a standalone install).
@@ -4365,20 +5193,27 @@ function EllesmereUI.ImportProfile(importStr, profileName)
 
         -- Base: deep-copy current active profile, then overlay imported addons
         local current = db.profiles[db.activeProfile or "Default"]
+        -- The fonts picked since its last save go into it first, as SwitchProfile does:
+        -- the live ones become the new profile's below.
+        if current then current.fonts = DeepCopy(EllesmereUI.GetFontsDB()) end
         local merged = current and DeepCopy(current) or {}
         if not merged.addons then merged.addons = {} end
+        -- imported.addons keys = imported modules (LOCAL).
+        local importedFolders = {}
+        if imported.addons then
+            for folder in pairs(imported.addons) do importedFolders[folder] = true end
+        end
+        if takeOverrides and EllesmereUI.SpecOverrides_ImportLeaveOwn then
+            EllesmereUI.SpecOverrides_ImportLeaveOwn(merged)
+        end
         if imported.addons then
             for folder, snap in pairs(imported.addons) do
                 merged.addons[folder] = DeepCopy(snap)
             end
         end
-        -- Per-profile migration stamps must reflect the PAYLOAD's data vintage, not the
-        -- base profile's. On a fresh install the base (active) profile carries no
-        -- stamps yet, so without this the next load would run every profile-scope
-        -- migration over the just-imported data as if it were legacy. A current-version
-        -- export carries its own stamps; a genuinely old string carries none and still
-        -- gets migrated, which is the intended behavior for old data.
-        if type(imported._migrations) == "table" then
+        -- The string's own migration stamps, complete by now (above): the merged
+        -- profile's modules, imported and kept, are all in the current format.
+        if imported._migrations then
             merged._migrations = DeepCopy(imported._migrations)
         end
         -- Take fonts/colors from import if present. A string exported without
@@ -4400,15 +5235,16 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         -- re-wired). Taking -> the exporter's complete override system (values + groups
         -- + unlock-layer forks + BM forks) replaces the recipient's wholesale, ids
         -- verbatim: an incoming store is internally consistent, and with nothing
-        -- merging there is nothing to remap or dedupe. Not taking -> the base copy's
-        -- (recipient's) stores stand untouched. Gate: the explicit overridesIncluded
-        -- stamp (new subset exports / the import dialog's Include Overrides checkbox),
-        -- or a FULL string without an exclusion stamp (classic full-import semantics).
+        -- merging there is nothing to remap or dedupe. What it holds for a module
+        -- that is not imported is then left out (SpecOverrides_ImportTaken). Not
+        -- taking -> the base copy's (recipient's) overrides stand; only their shared
+        -- side follows the imported modules (SpecOverrides_ImportKept). Gate: the
+        -- explicit overridesIncluded stamp (new subset exports / the import dialog's
+        -- Include Overrides checkbox), or a FULL string without an exclusion stamp
+        -- (classic full-import semantics).
         -- Legacy subset strings (partialImport, no positive stamp) keep the recipient's
         -- stores, preserving their old keep-mine behavior.
         do
-            local takeOverrides = imported.overridesIncluded == true
-                or (imported.partialImport ~= true and imported.overridesExcluded ~= true)
             if takeOverrides then
                 local OV_KEYS = {
                     "specOverrides", "specOverrideGroups", "specOverrideNextId",
@@ -4470,15 +5306,17 @@ function EllesmereUI.ImportProfile(importStr, profileName)
 
             -- Per-module merge of the imported relationships: keep base for modules
             -- NOT imported (e.g. ActionBars self-anchors); take imported for those
-            -- that ARE. imported.addons keys = imported modules (LOCAL).
+            -- that ARE.
             if imported.unlockLayout then
-                local importedFolders = {}
-                if imported.addons then
-                    for folder in pairs(imported.addons) do importedFolders[folder] = true end
-                end
                 merged.unlockLayout = EllesmereUI.MergeImportedLayout(
                     baseUL, imported.unlockLayout, importedFolders)
             end
+        end
+        -- For the override stores only: the places on the profile root count as
+        -- Blizzard Skins+' own (ElemFolder in EUI_SpecOverrides_Conditional.lua).
+        if bringsSkins then importedFolders["EllesmereUIBlizzardSkin"] = true end
+        if takeOverrides and EllesmereUI.SpecOverrides_ImportTaken then
+            EllesmereUI.SpecOverrides_ImportTaken(merged, importedFolders, ownBackup, imported._ovRebank)
         end
         -- BASELINE-LINKS == PROFILE-LINKS contract (imported-profile DM
         -- window snap, 2026-07-20): whichever override store this profile ends up
@@ -4488,9 +5326,8 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         -- taken store's mirrors the exporter's layout rather than the per-module
         -- mix. The import-establish forced converge applies baseline LINKS over the
         -- live tables at the first post-import login, so stale ones silently wiped
-        -- the recipient's just-merged anchors there. Links only: elems stay
-        -- untouched (elems of anchored children are additionally inert via the
-        -- FlushUnlock anchor-owned guard).
+        -- the recipient's just-merged anchors there. Links only: the places follow
+        -- per module in SpecOverrides_ImportTaken / SpecOverrides_ImportKept.
         do
             local s2 = merged.specUnlockOverrides
             local ul2 = merged.unlockLayout
@@ -4510,6 +5347,11 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         -- value, never the recipient's (an absent key reads as the
         -- EllesmereUI look).
         merged.windowSkinLook = imported.windowSkinLook
+        -- Blizzard Skins+' own settings there come with that module, a key the
+        -- string lacks as its default; without it the recipient's stay.
+        if bringsSkins then
+            for _, k in ipairs(SKINS_ROOT_KEYS) do merged[k] = imported[k] or nil end
+        end
         -- Action bar spells follow the Action Bars data. An import that brings
         -- that data takes the string's own or none, with the mark the Action
         -- Bars popup reads once at the next login when it brought some. An
@@ -4530,6 +5372,8 @@ function EllesmereUI.ImportProfile(importStr, profileName)
             if n == profileName then found = true; break end
         end
         if not found then
+            -- Keep the color source, as AdoptNewProfile does.
+            db.colorsPullFrom = db.colorsPullFrom or db.profileOrder[1]
             table.insert(db.profileOrder, 1, profileName)
         end
         -- CDM spell allocation: inherit-then-overlay via the shared builder
@@ -4554,6 +5398,7 @@ function EllesmereUI.ImportProfile(importStr, profileName)
             if EllesmereUI.PayloadFromOtherClient(payload) then incomingSpells = nil end
             BuildImportedCDMSpellBucket(profileName, db.activeProfile or "Default",
                 incomingSpells, importedBarsCfg)
+            DropForeignLinkEnds(profileName, incomingSpells, imported.unlockLayout and imported.unlockLayout.anchors)
         end
         -- Old-format strings can carry the per-bar Custom Active State Decimals
         -- keys (bd.faDecimals*); convert them to the per-spell Threshold Text
@@ -4603,6 +5448,9 @@ function EllesmereUI.ImportProfile(importStr, profileName)
             -- data now (the runner's flag was inherited from the base profile,
             -- so it would never run for this import otherwise).
             EllesmereUI.MigrateRBAdvancedProfile(db.profiles[profileName])
+            if not takeOverrides and EllesmereUI.SpecOverrides_ImportKept then
+                EllesmereUI.SpecOverrides_ImportKept(db.profiles[profileName], importedFolders, current)
+            end
             -- Import window guard, spec_locked flavor: the merged profile was built on
             -- the dirty active profile all the same, so its first ACTIVATION (e.g. a
             -- later login preseeding onto an auto-assigned spec) hits the same
@@ -4637,10 +5485,12 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         local outgoing = outgoingName ~= profileName and db.profiles[outgoingName]
         if outgoing and EllesmereUIDB then
             outgoing.unlockLayout = SnapshotUnlockLayout()
+            PushSyncGroups()
         end
         -- Make it the active profile and re-point db references (stamp a
         -- missing unlockLayout before the flip -- see StampUnlockLayoutIfMissing)
         StampUnlockLayoutIfMissing(db.profiles[profileName])
+        NoteProfileChange(db, profileName)
         db.activeProfile = profileName
         RepointAllDBs(profileName)
         -- Import window guard: suppress unlock/BM LAYOUT banks from now until the first
@@ -4662,7 +5512,9 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         -- global-mode section at the imported profile so its palette is what shows.
         -- Getter-redirect only -- never wipes or restores a live color table (that is
         -- banned). Per-profile sections read the active (now imported) profile already.
-        if imported.customColors and EllesmereUIDB then
+        -- A profile restored from the player's own backup keeps its palette to itself:
+        -- the account's color source stays where it is.
+        if imported.customColors and EllesmereUIDB and not ownBackup then
             EllesmereUI.PointColorSectionsAt(profileName)
         end
         -- Apply imported data into the live db.profile tables. We MUST pass
@@ -4676,21 +5528,23 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         -- ActionBars self-anchors). Override it before applying.
         payload.data.unlockLayout = merged.unlockLayout
         EllesmereUI.ApplyProfileData(payload.data)
-        FixupImportedClassColors()
+        if importedFolders["EllesmereUIResourceBars"] then FixupImportedClassColors() end
         -- Resource Bars: migrate legacy Advanced/per-spec-enable data carried
         -- by old export strings (ApplyProfileData refilled the live RB table
         -- from the raw payload, so this must run after it). Idempotent.
         EllesmereUI.MigrateRBAdvancedProfile(db.profiles[profileName])
-        -- NO default re-bank here. The imported entries carry the EXPORTER's recorded
-        -- values.default, consistent with the imported addon blobs by construction
-        -- (MergeImportedStores partitions per folder). The old
-        -- SpecOverrides_RebaselineDefaults pass overwrote those recorded defaults with
-        -- the imported LIVE blob -- which holds the exporter's CURRENT SPEC's override
-        -- values (SnapshotAllAddons restores canonical spec values, not defaults) --
-        -- permanently destroying the exporter's true defaults and bleeding one spec's
-        -- values into every unassigned spec on the recipient. Spec Overrides: apply the
-        -- imported profile's stored values for the current spec on top of the
-        -- just-applied addon data.
+        -- Kept override stores take their shared side from the imported modules, now
+        -- that those are live and before anything is applied over them. Taken stores
+        -- must NOT: they carry the EXPORTER's recorded values.default, while the
+        -- imported LIVE blob holds the exporter's CURRENT SPEC's override values
+        -- (SnapshotAllAddons restores canonical spec values, not defaults), so a
+        -- re-bank would destroy the exporter's true defaults and bleed one spec's
+        -- values into every unassigned spec on the recipient.
+        if not takeOverrides and EllesmereUI.SpecOverrides_ImportKept then
+            EllesmereUI.SpecOverrides_ImportKept(db.profiles[profileName], importedFolders, current)
+        end
+        -- Spec Overrides: apply the imported profile's stored values for the current
+        -- spec on top of the just-applied addon data.
         if EllesmereUI.SpecOverrides_Apply then
             EllesmereUI.SpecOverrides_Apply(curSpecID)
         end
@@ -4733,7 +5587,7 @@ function EllesmereUI.ImportProfile(importStr, profileName)
         return true, nil
     end
 
-    return false, "Unknown profile type"
+    return false, NoProfileReason(payload)
 end
 
 -------------------------------------------------------------------------------
@@ -4750,6 +5604,9 @@ local function AdoptNewProfile(db, current, name, countBefore)
         if n == name then found = true; break end
     end
     if not found then
+        -- With no Pull Colors From picked, the shared colors come from the first
+        -- profile in the list: name that one before the new profile takes its place.
+        db.colorsPullFrom = db.colorsPullFrom or db.profileOrder[1]
         table.insert(db.profileOrder, 1, name)
     end
 
@@ -4833,7 +5690,7 @@ function EllesmereUI.SaveFreshProfile(name)
     local current = db.activeProfile or "Default"
     local countBefore = 0
     for _ in pairs(db.profiles) do countBefore = countBefore + 1 end
-    db.profiles[name] = { fonts = EllesmereUI.DefaultFontsDB() }
+    db.profiles[name] = EllesmereUI.StampNewProfile({ fonts = EllesmereUI.DefaultFontsDB() })
     AdoptNewProfile(db, current, name, countBefore)
     EllesmereUI.SwitchProfile(name)
     return true
@@ -4849,6 +5706,7 @@ function EllesmereUI.DeleteProfile(name)
     for specID, pName in pairs(db.specProfiles) do
         if pName == name then db.specProfiles[specID] = nil end
     end
+    if db.lastNonSpecProfile == name then db.lastNonSpecProfile = nil end
     -- CDM spell content lives in the per-profile spell store at
     -- EllesmereUIDB.spellAssignments.profiles[<name>] (OUTSIDE the profile blob).
     -- Drop it alongside the profile so no orphaned bucket lingers (and so a future
@@ -4857,6 +5715,11 @@ function EllesmereUI.DeleteProfile(name)
     if sa and type(sa.profiles) == "table" then
         sa.profiles[name] = nil
     end
+    -- Nor would it hide the bag categories a character hid in this one
+    for _, hidden in pairs(EllesmereUI.CharFieldMap("bagCatHidden")) do hidden[name] = nil end
+    -- And no Tracking Bar links are banked under it again
+    local linkOwner = EllesmereUIDB and EllesmereUIDB._tbbLinkOwner
+    if linkOwner and linkOwner.profile == name then EllesmereUIDB._tbbLinkOwner = nil end
     -- Clean up sync targets: remove deleted profile from every module's list
     if EllesmereUIDB.syncedModules then
         for folder, targets in pairs(EllesmereUIDB.syncedModules) do
@@ -4903,12 +5766,21 @@ function EllesmereUI.RenameProfile(oldName, newName)
         sa.profiles[newName] = sa.profiles[oldName]
         sa.profiles[oldName] = nil
     end
+    -- Each character's hidden bag categories (Hide on This Character) are kept
+    -- by profile name too
+    for _, hidden in pairs(EllesmereUI.CharFieldMap("bagCatHidden")) do
+        hidden[newName], hidden[oldName] = hidden[oldName], nil
+    end
+    -- The live Tracking Bar links' owner follows its store
+    local linkOwner = EllesmereUIDB and EllesmereUIDB._tbbLinkOwner
+    if linkOwner and linkOwner.profile == oldName then linkOwner.profile = newName end
     for i, n in ipairs(db.profileOrder) do
         if n == oldName then db.profileOrder[i] = newName; break end
     end
     for specID, pName in pairs(db.specProfiles) do
         if pName == oldName then db.specProfiles[specID] = newName end
     end
+    if db.lastNonSpecProfile == oldName then db.lastNonSpecProfile = newName end
     -- Move sync group membership to the new name so the renamed profile
     -- keeps syncing and no dead entry lingers in any module's group
     if EllesmereUIDB.syncedModules then
@@ -4926,6 +5798,8 @@ function EllesmereUI.RenameProfile(oldName, newName)
         -- Rename repoints the SAME profile table: unlockLayout rides it, so
         -- the stamp is a no-op unless the table never had one.
         StampUnlockLayoutIfMissing(db.profiles[newName])
+        -- RepointAllDBs takes the profile's stored fonts: the ones picked since its last save.
+        db.profiles[newName].fonts = DeepCopy(EllesmereUI.GetFontsDB())
         db.activeProfile = newName
         RepointAllDBs(newName)
     end
@@ -4952,12 +5826,18 @@ function EllesmereUI.SwitchProfile(name)
         EllesmereUI.SpecOverrides_CloseEditSessions()
     end
 
+    -- A question about the outgoing profile's settings goes with that profile:
+    -- answered later, it would change the incoming one.
+    if name ~= (db.activeProfile or "Default") then EllesmereUI._DropProfileQuestions() end
+
     -- Spec Overrides: sync the current spec's stored values with any live
     -- edits before leaving the outgoing profile (suppressed while a spec
     -- transition is mid-flight -- the spec handler already harvested).
     if EllesmereUI.SpecOverrides_HarvestCurrent then
         EllesmereUI.SpecOverrides_HarvestCurrent()
     end
+
+    NoteProfileChange(db, name)
 
     -- Save current fonts into the outgoing profile before switching. Custom
     -- colors are GLOBAL (not per-profile) and are deliberately NOT saved here --
@@ -4971,49 +5851,25 @@ function EllesmereUI.SwitchProfile(name)
         outgoing.unlockLayout = SnapshotUnlockLayout()
     end
 
-    -- If settings were changed this session and any synced modules have
-    -- targets, a live re-point won't fully apply cached addon state.
-    -- Prompt the user to reload so every addon starts clean.
-    if EllesmereUI._settingsChanged and name ~= (db.activeProfile or "Default") then
-        local sm = EllesmereUIDB.syncedModules
-        if sm then
-            -- Mirror group: only flush groups the OUTGOING profile belongs
-            -- to. A profile outside a group never pushes into it.
-            local outName = db.activeProfile or "Default"
-            local hasSyncTargets = false
-            for folder, targets in pairs(sm) do
-                if type(targets) == "table" and targets[outName] then
-                    hasSyncTargets = true
-                    break
-                end
-            end
-            if hasSyncTargets then
-                -- Flush sync so the other group members have the latest data
-                for folder, targets in pairs(sm) do
-                    if type(targets) == "table" and targets[outName] then
-                        EllesmereUI.SyncModuleToProfiles(folder, targets)
-                    end
-                end
-                -- Switch the active profile immediately (persisted on logout)
-                StampUnlockLayoutIfMissing(db.profiles[name])
-                db.activeProfile = name
-                RepointAllDBs(name)
-                -- Prompt for reload
-                EllesmereUI:ShowConfirmPopup({
-                    title = "Reload Recommended",
-                    message = "You changed settings while profile sync is active. Please reload your UI for sync changes to take effect.",
-                    confirmText = "Reload Now",
-                    cancelText = "Later",
-                    reload    = true,
-                })
-                return
-            end
-        end
-    end
+    -- However the settings were changed (some elements have menus of their own), the
+    -- other group members get them now.
+    local synced = name ~= (db.activeProfile or "Default") and PushSyncGroups()
 
     StampUnlockLayoutIfMissing(db.profiles[name])
     db.activeProfile = name
     RepointAllDBs(name)
+
+    -- If settings were changed in the options this session, a live re-point won't fully
+    -- apply cached addon state. Prompt the user to reload so every addon starts clean.
+    if synced and EllesmereUI._settingsChanged then
+        EllesmereUI:ShowConfirmPopup({
+            title = "Reload Recommended",
+            message = "You changed settings while profile sync is active. Please reload your UI for sync changes to take effect.",
+            confirmText = "Reload Now",
+            cancelText = "Later",
+            reload    = true,
+        })
+    end
 end
 
 function EllesmereUI.GetActiveProfileName()
@@ -5053,8 +5909,89 @@ do
     local lastKnownSpecID = nil
     local lastKnownCharKey = nil
     local pendingSpecSwitch = false   -- true when a switch was deferred by combat
-    local pendingOverrideOldSpec = nil -- outgoing spec for a combat-deferred Spec Overrides transition
+    local pendingOverride = false     -- the deferred switch owes the Spec Overrides transition
+    local pendingOverrideOldSpec = nil -- its outgoing spec, whose values are live (nil at a login)
     local specRetryTimer = nil        -- retry handle for new characters
+    local unassignedDue = false       -- a login or spec change CheckUnassigned has yet to see
+
+    -- A spec with no assigned profile, after a login or a spec change: goes back
+    -- to the last profile no spec has, or asks the one time whether it should.
+    -- Stays due through combat (PLAYER_REGEN_ENABLED calls again) and while
+    -- another popup shows, and reads everything live, so it may run late.
+    local function CheckUnassigned(budgeted)
+        if not unassignedDue or not lastKnownSpecID or InCombatLockdown() then return end
+        local db = GetProfilesDB()
+        if ResolveSpecProfile() then
+            -- The spec's own profile: an earlier choice by hand is over.
+            unassignedDue = false
+            if db.profileSession then db.profileSession.picked = nil end
+            return
+        end
+        local rule = db.unassignedSpecRule
+        local fallback = rule ~= "stay" and UnassignedFallback()
+        if not fallback then
+            unassignedDue = false
+            return
+        end
+
+        if rule == "back" then
+            unassignedDue = false
+            local incoming = db.profiles[fallback]
+            local fontWillChange = EllesmereUI.ProfileChangesFont(incoming)
+            local skinsWillChange = EllesmereUI.ProfileChangesWindowSkins(incoming)
+            local styleWillChange = EllesmereUI.ProfileChangesStyle(incoming)
+            EllesmereUI.SwitchProfile(fallback)
+            if db.profileSession then db.profileSession.picked = nil end
+            EllesmereUI.RefreshAllAddons(budgeted)
+            if fontWillChange or skinsWillChange or styleWillChange then
+                -- After the popup that shows now, the question below included.
+                local function AskReload()
+                    if EllesmereUI.WaitForPopups(AskReload) then return end
+                    EllesmereUI:ShowConfirmPopup({
+                        title       = "Reload Required",
+                        message     = fontWillChange
+                            and "Font changed. A UI reload is needed to apply the new font."
+                            or skinsWillChange
+                            and "Window skins changed for this profile. A UI reload is needed to apply them."
+                            or "Style changed for this profile. A UI reload is needed to apply it.",
+                        confirmText = "Reload Now",
+                        cancelText  = "Later",
+                        reload      = true,
+                    })
+                end
+                AskReload()
+            end
+            return
+        end
+
+        if EllesmereUI.WaitForPopups(CheckUnassigned) then return end
+        unassignedDue = false
+        local current = db.activeProfile or "Default"
+        EllesmereUI:ShowConfirmPopup({
+            title       = "Go Back to Your Last Profile?",
+            message     = EllesmereUI.IS_FOREVER
+                and EllesmereUI.Lf("This class has no assigned profile. Go back to \"%1$s\", or stay on \"%2$s\"? Your answer counts for all characters. You can change it in Global Settings.", fallback, current)
+                or EllesmereUI.Lf("This spec has no assigned profile. Go back to \"%1$s\", or stay on \"%2$s\"? Your answer counts for all characters. You can change it in Global Settings.", fallback, current),
+            confirmText = "Go Back",
+            cancelText  = "Stay",
+            outsidePanel = true,
+            onConfirm   = function()
+                EllesmereUIDB.unassignedSpecRule = "back"
+                unassignedDue = true
+                -- true = budgeted: a click, watchdog-sliced module refresh.
+                CheckUnassigned(true)
+            end,
+            -- Escape and a click beside the popup too
+            onCancel    = function() EllesmereUIDB.unassignedSpecRule = "stay" end,
+        })
+    end
+
+    -- At a login: two frames later, once the modules have built (see doSwitch).
+    local function CheckUnassignedSoon()
+        C_Timer.After(0, function()
+            C_Timer.After(0, function() CheckUnassigned() end)
+        end)
+    end
 
     specFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
     specFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -5068,11 +6005,12 @@ do
                 pendingSpecSwitch = false
                 -- Spec Overrides: run the combat-deferred leave/enter
                 -- transition (harvest old spec, apply below).
-                local overrideTransition = pendingOverrideOldSpec ~= nil
+                local overrideTransition = pendingOverride
                     and pendingOverrideOldSpec ~= lastKnownSpecID
                 if overrideTransition and EllesmereUI.SpecOverrides_OnSpecChanged then
                     EllesmereUI.SpecOverrides_OnSpecChanged(pendingOverrideOldSpec, lastKnownSpecID)
                 end
+                pendingOverride = false
                 pendingOverrideOldSpec = nil
                 -- Re-resolve after combat ends (spec may have changed again)
                 local targetProfile = ResolveSpecProfile()
@@ -5110,6 +6048,7 @@ do
                     EllesmereUI.SpecOverrides_Apply(lastKnownSpecID)
                 end
             end
+            CheckUnassigned()
             return
         end
 
@@ -5119,6 +6058,9 @@ do
         if event == "PLAYER_SPECIALIZATION_CHANGED" and unit ~= "player" then
             return
         end
+
+        -- isInitialLogin: false after a /reload and on a zone-in
+        if event == "PLAYER_ENTERING_WORLD" and unit then unassignedDue = true end
 
         ---------------------------------------------------------------
         --  Resolve the current spec via live API
@@ -5148,6 +6090,20 @@ do
                         local mine = EllesmereUI.CharEntry(true)
                         if mine then mine.lastSpec = sid end
                         EllesmereUI._profileSaveLocked = false
+                        -- In combat the switch waits, as below.
+                        if InCombatLockdown() then
+                            pendingSpecSwitch = true
+                            pendingOverride = true
+                            return
+                        end
+                        -- The login's Spec Overrides transition, as below: no
+                        -- outgoing spec, and applied after any profile switch.
+                        if EllesmereUI.ForceCloseUnlockDiscard then
+                            EllesmereUI.ForceCloseUnlockDiscard()
+                        end
+                        if EllesmereUI.SpecOverrides_OnSpecChanged then
+                            EllesmereUI.SpecOverrides_OnSpecChanged(nil, sid)
+                        end
                         -- Resolve via the unified function
                         local target = ResolveSpecProfile()
                         if target then
@@ -5177,6 +6133,10 @@ do
                                 end
                             end
                         end
+                        CheckUnassigned()
+                        if EllesmereUI.SpecOverrides_Apply then
+                            EllesmereUI.SpecOverrides_Apply(sid)
+                        end
                     elseif attempts >= 10 then
                         ticker:Cancel()
                         specRetryTimer = nil
@@ -5203,12 +6163,22 @@ do
         -- active profile selection.
         if event == "PLAYER_ENTERING_WORLD" then
             if not isFirstLogin and not charChanged and specID == lastKnownSpecID then
+                if unassignedDue then CheckUnassignedSoon() end
                 return -- same char, same spec, nothing to do
             end
         end
         local prevSpecID = lastKnownSpecID
         -- True whenever Spec Overrides must run a leave/enter transition.
         local specTransition = isFirstLogin or charChanged or prevSpecID ~= specID
+        if prevSpecID and prevSpecID ~= specID then
+            unassignedDue = true
+            -- lastSpec is still the outgoing spec here. A profile picked by hand and
+            -- then assigned to that spec is the spec's own now, not a choice by hand.
+            local db = GetProfilesDB()
+            if db.profileSession and ResolveSpecProfile() == db.activeProfile then
+                db.profileSession.picked = nil
+            end
+        end
         lastKnownSpecID = specID
         lastKnownCharKey = charKey
 
@@ -5228,9 +6198,11 @@ do
         if InCombatLockdown() then
             pendingSpecSwitch = true
             -- Remember the outgoing spec so the deferred Spec Overrides
-            -- transition can harvest it after combat.
-            if specTransition and not charChanged then
-                pendingOverrideOldSpec = prevSpecID
+            -- transition can harvest it after combat. A second change keeps
+            -- the first one's: its values are still the live ones.
+            if specTransition and not pendingOverride then
+                pendingOverride = true
+                pendingOverrideOldSpec = not charChanged and prevSpecID or nil
             end
             return
         end
@@ -5311,47 +6283,9 @@ do
                     end)
                 end
             end
-        elseif charChanged then
-            -- No spec assignment for this character and character changed (alt swap).
-            -- If the current activeProfile is spec-assigned (left over from the
-            -- previous character), switch to the last non-spec profile so this
-            -- character doesn't inherit another character's spec layout. Skip on plain
-            -- /reload (same char) to respect the user's intentional profile choice.
-            local current = db.activeProfile or "Default"
-            local currentIsSpecAssigned = false
-            if db.specProfiles then
-                for _, pName in pairs(db.specProfiles) do
-                    if pName == current then currentIsSpecAssigned = true; break end
-                end
-            end
-            if currentIsSpecAssigned then
-                -- Find the best fallback: lastNonSpecProfile, or any profile
-                -- that isn't spec-assigned, or Default as last resort.
-                local fallback = db.lastNonSpecProfile
-                if not fallback or not db.profiles[fallback] then
-                    -- Walk profileOrder to find first non-spec-assigned profile
-                    local specAssignedSet = {}
-                    if db.specProfiles then
-                        for _, pName in pairs(db.specProfiles) do
-                            specAssignedSet[pName] = true
-                        end
-                    end
-                    for _, pName in ipairs(db.profileOrder or {}) do
-                        if not specAssignedSet[pName] and db.profiles[pName] then
-                            fallback = pName
-                            break
-                        end
-                    end
-                end
-                fallback = fallback or "Default"
-                if fallback ~= current and db.profiles[fallback] then
-                    C_Timer.After(0, function()
-                        C_Timer.After(0, function()
-                            EllesmereUI.SwitchProfile(fallback)
-                        end)
-                    end)
-                end
-            end
+        end
+        if unassignedDue then
+            if isFirstLogin then CheckUnassignedSoon() else CheckUnassigned() end
         end
 
         -- Spec Overrides: apply the incoming spec's stored values. Any spec-profile
@@ -5371,8 +6305,10 @@ end
 --  so SavedVariables are current before StripDefaults runs.
 -------------------------------------------------------------------------------
 do
-    -- Register pre-logout callback to persist fonts, colors, and unlock layout
+    -- Register pre-logout callback to persist fonts, dark mode, and unlock layout
     -- into the active profile, and track the last non-spec profile.
+    -- Never colors: the ones on screen can be another profile's (Pull Colors
+    -- From), and every edit is written straight into its source profile.
     -- All addons use _dbRegistry (NewDB), so no manual snapshot is needed --
     -- they write directly to the central store.
     EllesmereUI.Lite.RegisterPreLogout(function()
@@ -5382,19 +6318,12 @@ do
             local profileData = db.profiles[name]
             if profileData then
                 profileData.fonts = DeepCopy(EllesmereUI.GetFontsDB())
-                profileData.customColors = DeepCopy(EllesmereUI.GetCustomColorsDB())
                 profileData.darkMode = DeepCopy(EllesmereUI.GetDarkModeDB())
                 profileData.unlockLayout = SnapshotUnlockLayout()
             end
             -- Track the last active profile that was NOT spec-assigned so
             -- characters without a spec assignment can fall back to it.
-            local isSpecAssigned = false
-            if db.specProfiles then
-                for _, pName in pairs(db.specProfiles) do
-                    if pName == name then isSpecAssigned = true; break end
-                end
-            end
-            if not isSpecAssigned then
+            if not IsSpecAssigned(db, name) then
                 db.lastNonSpecProfile = name
             end
         end
@@ -5413,7 +6342,7 @@ do
         if not db.activeProfile then
             db.activeProfile = "Default"
             if not db.profiles["Default"] then
-                db.profiles["Default"] = {}
+                db.profiles["Default"] = EllesmereUI.StampNewProfile({})
             end
             local hasDefault = false
             for _, n in ipairs(db.profileOrder) do
@@ -5432,7 +6361,7 @@ do
             end
             if not fallback then
                 fallback = "Default"
-                db.profiles["Default"] = {}
+                db.profiles["Default"] = EllesmereUI.StampNewProfile({})
                 if not db.profileOrder[1] then
                     db.profileOrder[1] = "Default"
                 end
@@ -5447,6 +6376,11 @@ do
 
         -- Restore saved profile keybinds
         C_Timer.After(1, function()
+            -- Override bindings are refused in combat: bind when the fight ends.
+            if InCombatLockdown() then
+                EllesmereUI.CombatQueue.Defer("ProfileKeybinds", EllesmereUI.RestoreProfileKeybinds)
+                return
+            end
             EllesmereUI.RestoreProfileKeybinds()
         end)
 
@@ -5745,6 +6679,7 @@ function EllesmereUI:ShowExportPopup(exportStr)
     editBox:SetText(exportStr)
     RefreshHeight()
 
+    EllesmereUI._MarkPanelPrompt(dimmer)
     dimmer:Show()
     C_Timer.After(0.05, function()
         editBox:SetFocus()
@@ -5777,6 +6712,7 @@ function EllesmereUI:ShowCopyPopup(title, subtitle, str, opts)
     editBox:SetText(str or "")
     RefreshHeight()
 
+    EllesmereUI._MarkPanelPrompt(dimmer, opts)
     dimmer:Show()
     C_Timer.After(0.05, function()
         editBox:SetFocus()
@@ -5875,7 +6811,8 @@ end
 -------------------------------------------------------------------------------
 -- opts: confirmLabel (button text), rawPaste (no paste absorber; for short multi-line text), keep (a
 -- key, with rawPaste: the popup is built once for that key and shown again with an empty box; its
--- title, subtitle, label and callback are the first call's).
+-- title, subtitle, label and callback are the first call's), outsidePanel (true: not opened from the
+-- settings window, so it stays when combat closes that window).
 local keptImportPopups = {}
 function EllesmereUI:ShowImportPopup(onImport, title, subtitle, opts)
     opts = opts or {}
@@ -5895,6 +6832,7 @@ function EllesmereUI:ShowImportPopup(onImport, title, subtitle, opts)
         if key then keptImportPopups[key] = { dimmer = dimmer, editBox = editBox } end
     end
 
+    EllesmereUI._MarkPanelPrompt(dimmer, opts)
     dimmer:Show()
     C_Timer.After(0.05, function() editBox:SetFocus() end)
 end
@@ -6096,6 +7034,8 @@ function EllesmereUI.ImportProfileSilent(opts)
     if type(payload) ~= "table" or type(payload.data) ~= "table" then
         return false, "could not decode import string"
     end
+    -- ImportProfile refuses these too, but only after the clean slate below.
+    if payload.type ~= "full" then return false, NoProfileReason(payload) end
 
     -- Normalize + guard the disable set.
     local disable
@@ -6128,9 +7068,11 @@ function EllesmereUI.ImportProfileSilent(opts)
         if disable["EllesmereUICooldownManager"] then
             payload.data.cdmSpells = nil
         end
-        -- The account-global window/tooltip skin bundle belongs to the skin
-        -- module; a pack that replaces it must not apply the bundle.
+        -- The account-global window/tooltip skin bundle and the settings on the
+        -- profile root belong to the skin module; a pack that replaces it must
+        -- not apply them.
         if disable["EllesmereUIBlizzardSkin"] then
+            EllesmereUI.PayloadPickSkins(payload.data, false)
             payload.data.blizzSkinGlobals      = nil
             payload.data.applyBlizzSkinGlobals = nil
         end

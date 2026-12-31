@@ -500,6 +500,8 @@ local function KeptEntry(barKey, sid)
     proxy:EnableMouse(false)
     E.proxy = proxy
     E.init = function(button, d)
+        -- A Custom Icon can be added or removed while the slot stands.
+        d.cdmIconSwaps = true
         _AC.InitExtra(button, d)
         button:SetAllPoints(proxy)
     end
@@ -566,9 +568,12 @@ function ns.CDM_KeptAuraPoke(barKey)
     if keptByBar[barKey] then DueOnBar(barKey) end
 end
 
--- WoW Forever: the rank families were read again (ns.CDMRankFamily: a spell
--- learned, talents, Blizzard's cooldown data): each custom buff's include set
--- is read again at its next placement, and built again only if it changed.
+-- A spell's other forms may have moved: after the talent rebuild
+-- (EUI_CDM_Events.lua: PvP talents too, and any override that came after the
+-- listener above had read), or on WoW Forever the rank families were read
+-- again (ns.CDMRankFamily: a spell learned, talents, Blizzard's cooldown data).
+-- Each custom buff's include set is read again at its next placement, and built
+-- again only if it changed.
 function ns.CDM_AuraIconsRanksChanged()
     local any = false
     for sid in pairs(buffProviders) do

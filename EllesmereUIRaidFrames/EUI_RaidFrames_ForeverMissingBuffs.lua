@@ -38,14 +38,16 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  buff counts only if every rank of it is non-secret at that moment
 --  (C_Secrets, asked again each frame: outside a restriction nothing is
 --  secret); a secret one would read absent while up, so it shows nothing
---  rather than a false alarm.
+--  rather than a false alarm. A dead member or a ghost shows no icon either.
 --
 --  Cost: off everywhere, every buff of the player's class switched off, or
 --  a class that can cast none of these buffs = no events, no overlays.
 --  On: UNIT_AURA and
 --  UNIT_CONNECTION for the group tokens only, each aura event probing its
 --  own added and removed auras against these buffs before a member is
---  looked up again (coalesced to one pass per frame); the roster, the roles,
+--  looked up again (coalesced to one pass per frame), and UNIT_HEALTH and
+--  PLAYER_FLAGS_CHANGED for the same tokens, which act only when a member dies
+--  or returns to life; the roster, the roles,
 --  the world and each aura restriction edge re-read everyone once. While
 --  auras are restricted the payload is secret, so an event re-reads its
 --  member only while a buff the player provides stays readable. A secret
@@ -370,6 +372,13 @@ local function Evaluate(unit, restricted)
     st.mine = mine
 end
 
+-- A member's buffs, and whether they are dead or a ghost (no icon then). A
+-- feigning hunter is alive, whatever UnitIsDeadOrGhost answers for them.
+local function LookUp(unit, restricted)
+    Evaluate(unit, restricted)
+    state[unit].dead = UnitIsDeadOrGhost(unit) and not UnitIsFeignDeath(unit)
+end
+
 -- A buff counts only while the player can cast it: their class casts it and
 -- a trained rank (or the group version) is in their spellbook. Divine Spirit
 -- is a talent, so a priest without it gets no Spirit icons.
@@ -531,7 +540,7 @@ local function PaintButton(btn, d)
     local unit = btn:GetAttribute("unit")
     local st = unit and state[unit]
     local n = 0
-    if st then
+    if st and not st.dead then
         for i = 1, NUM_FAMILIES do
             local fam = FAMILIES[i]
             local key = fam.key
@@ -603,7 +612,7 @@ local function EvaluateList(list, restricted)
     if not list then return end
     for i = 1, #list do
         local unit = list[i]:GetAttribute("unit")
-        if unit and not state[unit] then Evaluate(unit, restricted) end
+        if unit and not state[unit] then LookUp(unit, restricted) end
     end
 end
 
@@ -623,7 +632,7 @@ local function Flush()
         PaintAll()
         return
     end
-    for unit in pairs(dirty) do Evaluate(unit, restricted) end
+    for unit in pairs(dirty) do LookUp(unit, restricted) end
     for unit in pairs(dirty) do PaintUnit(unit) end
     local GetFFD = ns.GetFFD
     for b in pairs(pendingBtns) do PaintButton(b, GetFFD(b)) end
@@ -692,9 +701,23 @@ local function OnUnitAura(unit, info)
     end
 end
 
+-- A member's death or return to life. Back in sight they are looked up again
+-- (a ghost may have read unknown); out of sight that would only read unknown,
+-- so the last look-up stands.
+local function OnLifeEvent(unit)
+    local st = state[unit]
+    if not st then return end
+    local dead = UnitIsDeadOrGhost(unit) and not UnitIsFeignDeath(unit)
+    if st.dead == dead then return end
+    st.dead = dead
+    if dead or not UnitIsVisible(unit) then PaintUnit(unit) else MarkDirty(unit) end
+end
+
 local function OnTrackerEvent(_, event, unit, info)
     if event == "UNIT_AURA" then
         OnUnitAura(unit, info)
+    elseif event == "UNIT_HEALTH" or event == "PLAYER_FLAGS_CHANGED" then
+        OnLifeEvent(unit)
     elseif Mapped(unit) then
         MarkDirty(unit)
     end
@@ -738,6 +761,10 @@ local function SetEvents(on)
         if on then
             f:RegisterUnitEvent("UNIT_AURA", f._u1, f._u2)
             f:RegisterUnitEvent("UNIT_CONNECTION", f._u1, f._u2)
+            -- Death, release and resurrection (the frames' DEAD text follows
+            -- the same two).
+            f:RegisterUnitEvent("UNIT_HEALTH", f._u1, f._u2)
+            f:RegisterUnitEvent("PLAYER_FLAGS_CHANGED", f._u1, f._u2)
         else
             f:UnregisterAllEvents()
         end

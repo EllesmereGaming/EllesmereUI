@@ -13,8 +13,8 @@ I.broken = true
 
 local type = type
 -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: a bar takes a secret only when it
--- is a tagged quantity: a power count is, the Vengeance soul fragment cast count
--- is not. The one site below is tagged the same.
+-- carries the Scalar capability: a power count does, the Vengeance soul fragment
+-- cast count does not, so the game fills that row (the site below, tagged the same).
 local IS_122 = EllesmereUI.IS_122 == true
 local PP = EllesmereUI.PP
 local UnitHealthMax = UnitHealthMax
@@ -120,6 +120,11 @@ local function GetClassPipColor(classFile, powerKey)
     end
     return CP_DEFAULT_COLOR
 end
+-- What Class Color draws the current resource in, for its options swatch and preview.
+function ns.NP_ClassPipColor()
+    local c = GetClassPipColor(PLAYER_CLASS, type(classPowerType) == "string" and classPowerType or nil)
+    return c[1], c[2], c[3], 1
+end
 
 -- Map class { powerType, maxPips (fallback) }; entries can be simple { type, max } or spec-keyed { [specID] = { type, max } }.
 local CLASS_POWER_MAP = {
@@ -143,6 +148,17 @@ local CLASS_POWER_MAP = {
     DEATHKNIGHT = { [250] = { Enum.PowerType.Runes, 6 },
                     [251] = { Enum.PowerType.Runes, 6 },
                     [252] = { Enum.PowerType.Runes, 6 } },
+}
+-- The token a power event carries for each numeric resource above. A type missing
+-- here repaints on every power event.
+local CLASS_POWER_TOKEN = {
+    [Enum.PowerType.ComboPoints]   = "COMBO_POINTS",
+    [Enum.PowerType.HolyPower]     = "HOLY_POWER",
+    [Enum.PowerType.Chi]           = "CHI",
+    [Enum.PowerType.SoulShards]    = "SOUL_SHARDS",
+    [Enum.PowerType.ArcaneCharges] = "ARCANE_CHARGES",
+    [Enum.PowerType.Essence]       = "ESSENCE",
+    [Enum.PowerType.Runes]         = "RUNES",
 }
 
 -- Apply the configured shape + optional border to one pip (and its bg). rectangle/square: plain
@@ -403,7 +419,11 @@ local function UpdateClassPowerOnPlate(plate)
         bar:SetValue(staggerCur)
 
         -- Stagger color thresholds: green < 30%, yellow 30-60%, red > 60%
-        if isSecretVal then
+        -- 12.2 CHANGE [ColorCurve:Evaluate takes a Scalar secret]: a secret one too.
+        if isSecretVal and EllesmereUI.IS_122 == true and not issecretvalue(staggerMax) then
+            local c = EllesmereUI.StaggerColor(staggerCur, staggerMax)
+            bar:SetStatusBarColor(c.r, c.g, c.b, 1)
+        elseif isSecretVal then
             -- Secret value: can't compare, use class color
             local cpColor = GetClassPipColor(PLAYER_CLASS)
             if not GetClassPowerClassColors() then
@@ -539,7 +559,8 @@ local function UpdateClassPowerOnPlate(plate)
     local cur, maxP
     local isSecret = false
     local npEngine = false
-    if classPowerType == "SOUL_FRAGMENTS_VENGEANCE" then
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: there the engine-slot branch below.
+    if classPowerType == "SOUL_FRAGMENTS_VENGEANCE" and not IS_122 then
         cur = C_Spell and C_Spell.GetSpellCastCount and C_Spell.GetSpellCastCount(228477) or 0
         maxP = 6
         isSecret = true
@@ -547,7 +568,10 @@ local function UpdateClassPowerOnPlate(plate)
         cur, maxP = EllesmereUI.GetMaelstromWeapon()
     elseif classPowerType == "TIP_OF_THE_SPEAR" then
         cur, maxP = EllesmereUI.GetTipOfTheSpear()
-    elseif classPowerType == "WHIRLWIND_STACKS" or classPowerType == "SWEEPING_STRIKES" then
+    elseif classPowerType == "WHIRLWIND_STACKS" or classPowerType == "SWEEPING_STRIKES"
+           or classPowerType == "SOUL_FRAGMENTS_VENGEANCE" then
+        -- Soul Fragments keep the rectangle whatever the shape, as their pips do.
+        isSecret = classPowerType == "SOUL_FRAGMENTS_VENGEANCE"
         -- Engine-slot display only (the cast-count simulator is retired):
         -- shared geometry below sizes the overlay, the pre-loop handoff
         -- positions it. Shaped/icon pip styles render the rectangle overlay
@@ -623,6 +647,9 @@ local function UpdateClassPowerOnPlate(plate)
     local squareShape = ns.CP_SHAPE.SQUARE[cpShape] or (iconKind ~= nil)
     local plateES = plate:GetEffectiveScale()
     local onePx = (plateES and plateES > 0) and (PP.perfect / plateES) or PP.mult or 1
+    -- A pixel size or palette change repaints nothing by itself: the watcher's
+    -- branch for unrelated power compares these two.
+    plate._cpOnePx, plate._cpColorGen = onePx, EllesmereUI._dmGen
     local pipWPx   = math.floor((CP_PIP_W * cpScale) / onePx + 0.5)
     -- Non-rectangle shapes render on a square footprint (1:1).
     local pipHPx   = squareShape and pipWPx or math.floor((CP_PIP_H * cpScale) / onePx + 0.5)
@@ -720,13 +747,7 @@ local function UpdateClassPowerOnPlate(plate)
                 sb:ClearAllPoints()
                 sb:SetAllPoints(pip)
                 sb:SetMinMaxValues(i - 1, i)
-                -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: soul fragment pips
-                -- stay empty. Once tagged, drop this branch.
-                if IS_122 and classPowerType == "SOUL_FRAGMENTS_VENGEANCE" then
-                    sb:SetValue(i - 1)
-                else
-                    sb:SetValue(cur)
-                end
+                sb:SetValue(cur)
                 sb:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
                 sb:Show()
                 pip:SetTexture(ns.CP_SHAPE.WHITE)
@@ -802,6 +823,7 @@ end
 
 local function HideClassPowerOnPlate(plate)
     if not plate or not plate._cpPips then return end
+    plate._cpOnePx = nil
     ns.CP_HideEnergyBar(plate)
     for i = 1, #plate._cpPips do
         plate._cpPips[i]:Hide()
@@ -913,6 +935,7 @@ GetClassPowerTopPush = function(plate)
     if not GetShowClassPower() or not classPowerType then return 0 end
     if ns.GetClassPowerPos() ~= "top" then return 0 end
     if not plate or not plate.unit or not UnitIsUnit(plate.unit, "target") then return 0 end
+    if classPowerFormReq and classPowerFormReq ~= EllesmereUI.ShapeshiftFormID() then return 0 end
     local cpScale = ns.GetClassPowerScale()
     local cpYOff = GetNativeClassPowerYOffset()
     -- Square-footprint shapes are taller than the flat rectangle pip.
@@ -963,6 +986,18 @@ local function RefreshClassPowerFull()
     end
 end
 
+-- The aura rows take the class power push only when they are anchored (plate attach,
+-- target change). A form or spec change moves the push under a kept target: attaching
+-- the plate again re-anchors its rows and leaves their unit binding alone.
+local function ReanchorTargetAuraRows()
+    local tp = ns._cachedTargetPlate
+    if not (tp and tp.unit and ns.NPC_AttachPlate) or ns.GetClassPowerPos() ~= "top" then return end
+    if ns.NP_GetPlateAuraContainer(tp, "debuffs") or ns.NP_GetPlateAuraContainer(tp, "buffs")
+       or ns.NP_GetPlateAuraContainer(tp, "cc") then
+        ns.NPC_AttachPlate(tp, tp.unit)
+    end
+end
+
 -- Forward declarations for mutual recursion on spec change
 local DisableClassPowerWatcher
 local ApplyClassPowerSetting
@@ -990,7 +1025,9 @@ local function SyncEnergyEvents(quiet)
     if full ~= energyCombatEvents then
         energyCombatEvents = full
         if full then
-            energyInCombat = InCombatLockdown() and true or false
+            -- The watcher starts at login, where a fight in progress may not have
+            -- its lockdown back yet.
+            energyInCombat = (InCombatLockdown() or UnitAffectingCombat("player")) and true or false
             w:RegisterEvent("PLAYER_REGEN_DISABLED")
             w:RegisterEvent("PLAYER_REGEN_ENABLED")
         else
@@ -1089,6 +1126,9 @@ local function EnableClassPowerWatcher()
         classPowerWatcher:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
         if classPowerFormReq then
             classPowerWatcher:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+            -- The Forever form read and the energy bar follow the power type, which
+            -- may still be the old one at the form event.
+            classPowerWatcher:RegisterUnitEvent("UNIT_DISPLAYPOWER", "player")
         end
         -- WoW Forever: combo points moving to a new target keep their count, so no
         -- power event fires; the light refresh below repaints the target plate.
@@ -1101,6 +1141,7 @@ local function EnableClassPowerWatcher()
         end
         -- the energy bar's events, and the combat state its first paint reads
         SyncEnergyEvents(true)
+        local shownToken = CLASS_POWER_TOKEN[classPowerType]
         classPowerWatcher:SetScript("OnEvent", function(_, event, unit, powerToken)
             if event == "PLAYER_SPECIALIZATION_CHANGED" then
                 -- Group members' spec events land here too; see the filter note in the
@@ -1108,8 +1149,12 @@ local function EnableClassPowerWatcher()
                 if unit ~= "player" then return end
                 DisableClassPowerWatcher()
                 ApplyClassPowerSetting()
-            elseif event == "PLAYER_TARGET_CHANGED" or event == "UPDATE_SHAPESHIFT_FORM" then
+                ReanchorTargetAuraRows()
+            elseif event == "PLAYER_TARGET_CHANGED" then
                 RefreshClassPowerFull()
+            elseif event == "UPDATE_SHAPESHIFT_FORM" or event == "UNIT_DISPLAYPOWER" then
+                RefreshClassPowerFull()
+                ReanchorTargetAuraRows()
             elseif event == "UNIT_POWER_FREQUENT" then
                 if issecretvalue(powerToken) or powerToken == "ENERGY" then
                     ns.CP_RefreshEnergyValue()
@@ -1118,6 +1163,17 @@ local function EnableClassPowerWatcher()
                 -- registered here only for Hide When Full (SyncEnergyEvents)
                 energyInCombat = event == "PLAYER_REGEN_DISABLED"
                 ns.CP_RefreshEnergyValue()
+            elseif event == "UNIT_POWER_UPDATE" and shownToken and not issecretvalue(powerToken)
+                and powerToken and powerToken ~= shownToken
+                and not (energyEvents and powerToken == "ENERGY") then
+                -- A power neither the pips nor the energy bar show. Repaint only if the
+                -- pips are out of date: the plate's scale moved after they were fitted to
+                -- whole pixels (grow-in, Target / Cast Scale), or the palette changed.
+                local tp = ns._cachedTargetPlate
+                if tp and tp._cpOnePx and (tp._cpColorGen ~= EllesmereUI._dmGen
+                    or tp._cpOnePx ~= PP.perfect / tp:GetEffectiveScale()) then
+                    RefreshClassPower()
+                end
             else
                 RefreshClassPower()
             end
@@ -1133,6 +1189,8 @@ DisableClassPowerWatcher = function()
     classPowerWatcher:SetScript("OnUpdate", nil)
     classPowerWatcher:Hide()
     classPowerWatcher = nil
+    classPowerType = nil
+    SetClassPowerType(nil)
     classPowerFormReq = nil
     energyEvents, energyCombatEvents, energyInCombat = false, false, false
     -- PERF: only target plate had pips; only it needs cleanup

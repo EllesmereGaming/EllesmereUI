@@ -20,6 +20,9 @@ local GetStore, GOLD_B, GOLD_G, GOLD_R = I.GetStore, I.GOLD_B, I.GOLD_G, I.GOLD_
 local GroupById, L, MatchOwnedFKey, NIL_SENT = I.GroupById, I.L, I.MatchOwnedFKey, I.NIL_SENT
 local PS, ReadLive, SpecName, Cond = I.PS, I.ReadLive, I.SpecName, I.Cond
 local EXCLUDED_CONTEXTS, SetRequestGoldWalk = I.EXCLUDED_CONTEXTS, I.SetRequestGoldWalk
+local CurrentSpecID, SpecHolds = I.CurrentSpecID, I.SpecHolds
+local NumAllowedFKey, SnapValue, TableKey = I.NumAllowedFKey, I.SnapValue, I.TableKey
+local DBFor, SegKey, SplitFKey = I.DBFor, I.SegKey, I.SplitFKey
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -27,6 +30,10 @@ local _editGroup = nil
 I.editGroupSetters[#I.editGroupSetters + 1] = function(v) _editGroup = v end
 local _defaultView = false
 I.defaultViewSetters[#I.defaultViewSetters + 1] = function(v) _defaultView = v end
+local _enterSnap = nil
+I.enterSnapSetters[#I.enterSnapSetters + 1] = function(v) _enterSnap = v end
+local _activeSpec = nil
+I.activeSpecSetters[#I.activeSpecSetters + 1] = function(v) _activeSpec = v end
 
 -- Forward declarations (assigned further down in this file)
 local RequestGoldWalk
@@ -77,20 +84,90 @@ local function DiffTables(old, new, prefix, out, numFlag)
         if type(nv) == "table" and type(ov) == "table" then
             DiffTables(ov, nv, path, out, isNum)
         elseif nv ~= ov then
-            out[#out + 1] = { path = path, val = nv, num = isNum }
+            out[#out + 1] = { path = path, val = nv, num = isNum, old = ov,
+                whole = type(nv) == "table" or type(ov) == "table" }
         end
     end
     for k in pairs(old) do
         if new[k] == nil then
             local isNum = numFlag or (type(k) == "number")
             local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
-            out[#out + 1] = { path = path, removed = true, num = isNum }
+            out[#out + 1] = { path = path, removed = true, num = isNum, old = old[k],
+                whole = type(old[k]) == "table" }
         end
     end
 end
 
+-- True when one of the two stores records fkey as a whole table.
+local function RecordedTable(fkey)
+    local e, ce = EntryOwning(fkey), Cond.EntryOwning(fkey)
+    return (e and TableKey(e, fkey)) or (ce and TableKey(ce, fkey)) or false
+end
+
+-- True when one of the two stores records settings inside the table fkey names.
+local function RecordedInside(fkey)
+    local prefix = fkey .. PS
+    for _, store in ipairs({ GetStore() or {}, Cond.GetStore() or {} }) do
+        for _, e in ipairs(store) do
+            for k in pairs(e.values and e.values.default or {}) do
+                if k:sub(1, #prefix) == prefix then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- An element's place ({ point, relPoint, x, y }, set in Unlock Mode) that comes or
+-- goes is no setting: the unlock layers own places.
+local function IsPlace(v)
+    return type(v) == "table" and v.point ~= nil
+end
+
+-- Of all tables only a color is one setting. Every other one holds settings of its own.
+local function IsColor(v)
+    return type(v) == "table" and v.r ~= nil
+end
+
+-- The fkey of the color fkey is a part of where that color is one setting, or nil: a
+-- store records it whole, or the open session began without it and no store records
+-- parts of it.
+local function ColorAbove(fkey)
+    local pos = fkey:find(PS, 1, true)
+    while pos do
+        local above = fkey:sub(1, pos - 1)
+        if RecordedTable(above) or (_enterSnap and IsColor(ReadLive(above))
+           and not IsColor(SnapValue(_enterSnap, above)) and not RecordedInside(above)) then
+            return above
+        end
+        pos = fkey:find(PS, pos + 1, true)
+    end
+    return nil
+end
+
+-- What fkey was before a change found against snap. For a color, and for anything
+-- inside a table the open session began without, that is what it was as the session
+-- began: a write no capture took since (a page's seed, a burst) made nothing shared.
+-- A bar made in the session is every spec's, with all it holds.
+local function ValueBefore(snap, fkey, whole)
+    local from = whole and _enterSnap or snap
+    local pos = _enterSnap and fkey:find(PS, 1, true)
+    while pos do
+        local above = fkey:sub(1, pos - 1)
+        if type(SnapValue(_enterSnap, above)) ~= "table" then
+            from = (above:find("\30%d+$") and not NumAllowedFKey(above, true)) and snap or _enterSnap
+            break
+        end
+        pos = fkey:find(PS, pos + 1, true)
+    end
+    return SnapValue(from, fkey)
+end
+
+-- One change per setting: { fkey, folder, val, old, num, whole = a color that comes,
+-- goes or changes as one setting }. A color that was set before the session, or that a
+-- store records part by part, changes by its parts, and any other table that comes or
+-- goes by the settings inside it.
 local function DiffProfiles(snap)
-    local out = {}
+    local out, seen = {}, {}
     local reg = EllesmereUI.Lite and EllesmereUI.Lite._dbRegistry
     if not reg then return out end
     for _, db in ipairs(reg) do
@@ -101,7 +178,24 @@ local function DiffProfiles(snap)
             for _, c in ipairs(changes) do
                 c.folder = db.folder
                 c.fkey = db.folder .. FS .. c.path
-                out[#out + 1] = c
+                local color = ColorAbove(c.fkey)
+                if c.whole and (IsPlace(c.val) or IsPlace(c.old)) then
+                    -- nothing
+                elseif color then
+                    if not seen[color] then
+                        seen[color] = true
+                        out[#out + 1] = { fkey = color, folder = db.folder, whole = true, num = c.num,
+                            val = ReadLive(color), old = ValueBefore(snap, color, true) }
+                    end
+                elseif c.whole and (not c.num or NumAllowedFKey(c.fkey, true))
+                   and (not (IsColor(c.val) or IsColor(c.old)) or RecordedInside(c.fkey)) then
+                    -- Appended to the list this loop walks.
+                    DiffTables(type(c.old) == "table" and c.old or {},
+                        type(c.val) == "table" and c.val or {}, c.path, changes, c.num)
+                else
+                    c.old = ValueBefore(snap, c.fkey, c.whole)
+                    out[#out + 1] = c
+                end
             end
         end
     end
@@ -113,9 +207,11 @@ end
 --  (cog width/height inputs write the shared module store) happen panel-closed, so
 --  no view owns them and the sticky harvest never adopts foreign live diffs --
 --  without this the next value apply REVERTS the unlock-mode resize. A NORMAL
---  unlock session edits the shared baseline exactly like Default Editing Mode, so
---  Save & Exit banks captured diffs into values.default. Special (group fork)
---  sessions hide the size inputs and never bank here; Cancel discards.
+--  unlock session shows the values in effect, so Save & Exit banks a captured diff
+--  where the live value comes from: the current spec's own value, else the applied
+--  conditional's own, else values.default.
+--  Special (group fork) sessions hide the size inputs and never bank here; Cancel
+--  discards.
 -------------------------------------------------------------------------------
 local _unlockValueSnap = nil
 
@@ -138,6 +234,7 @@ function EllesmereUI.SpecOverrides_UnlockValueSnapCommit()
     -- Sessions/views cannot be live while unlock mode is open (the panel
     -- force-closes on entry); this guards any flow that changes that.
     if _editGroup or _defaultView or Cond._edit then return end
+    local specID = _activeSpec or CurrentSpecID()
     local changed = false
     for _, c in ipairs(DiffProfiles(snap)) do
         local entry = EntryOwning(c.fkey)
@@ -146,8 +243,14 @@ function EllesmereUI.SpecOverrides_UnlockValueSnapCommit()
         if entry and not BlacklistedFKey(c.fkey) and not MatchOwnedFKey(c.fkey)
            and FKeyLoaded(c.fkey) then
             local live = ReadLive(c.fkey)
-            if type(live) ~= "table" then
-                entry.values.default[c.fkey] = (live == nil) and NIL_SENT or live
+            if type(live) ~= "table" or TableKey(entry, c.fkey) then
+                local map = entry.values.default
+                if SpecHolds(c.fkey, specID) then
+                    map = entry.values[specID]
+                elseif Cond.HoldsLive(c.fkey) then
+                    map = Cond.EntryOwning(c.fkey).values[EllesmereUI.Conditions_AppliedGid()]
+                end
+                map[c.fkey] = (live == nil) and NIL_SENT or DeepCopy(live)
                 changed = true
             end
         end
@@ -228,6 +331,9 @@ do
                 local v = real[k]
                 local path = prefix and (prefix .. PS .. tostring(k)) or tostring(k)
                 if type(v) == "table" then
+                    if _traceSink and RecordedTable(folder .. FS .. path) then
+                        _traceSink[folder .. FS .. path] = true
+                    end
                     return MakeReadProxy(v, folder, path)
                 end
                 if _traceSink then
@@ -261,7 +367,9 @@ local function EndTrace()
         db.profile = real
     end
     _traceReal = nil
+    return true
 end
+EllesmereUI.SpecOverrides_EndTrace = EndTrace   -- Compare Profiles: true when a trace the game cut off was still on
 
 -- Runs a slot's getters under the read proxies; returns the set of fkeys read.
 local function TraceSlot(cfg)
@@ -286,6 +394,43 @@ local function SlotReads(cfg)
     return {}
 end
 
+-- Whether writes(tbl, key) answers true anywhere on fkey's way through the live
+-- profile: a table above the setting, the setting, or a part of its own table.
+local function WrittenBy(fkey, writes)
+    local folder, path = SplitFKey(fkey)
+    local t = DBFor(folder)
+    for _, seg in ipairs({ strsplit(PS, path) }) do
+        if type(t) ~= "table" then return false end
+        local k = SegKey(t, seg)
+        if writes(t, k) then return true end
+        t = t[k]
+    end
+    if type(t) == "table" then
+        for k in pairs(t) do
+            if writes(t, k) then return true end
+        end
+    end
+    return false
+end
+
+--- The applied conditional's id while its own value is the live one of a setting that
+--- read (a getter, or nil) reads or writes (see WrittenBy, or nil) names, else nil: a
+--- write there is the conditional's then, not the shared value's (the options undo).
+function EllesmereUI.SpecOverrides_CondShows(read, writes)
+    local gid = EllesmereUI.Conditions_AppliedGid()
+    local store = gid and Cond.GetStore()
+    if not (store and store[1]) then return nil end
+    -- An excluded page's getters never run under the trace (as in the gold walk).
+    local sink = read and not IsExcludedContext() and SlotReads({ getValue = read }) or {}
+    for _, e in ipairs(store) do
+        for fkey in pairs(e.values[gid] or {}) do
+            if not Cond.SpecWins(fkey) and (sink[fkey] or (writes and WrittenBy(fkey, writes))) then
+                return gid
+            end
+        end
+    end
+    return nil
+end
 
 local function MakeBorderHost(region, r, g, b)
     local host = CreateFrame("Frame", nil, region)
@@ -693,15 +838,18 @@ local function GoldWalk(frame, forceOff, condGid, condName)
 end
 
 local _goldWalkQueued = false
-RequestGoldWalk = function()
-    if _goldWalkQueued then return end
-    _goldWalkQueued = true
-    C_Timer.After(0, function()
+-- now: walked at once, a queued walk with it (the end of a Compare peek).
+RequestGoldWalk = function(now)
+    if _goldWalkQueued and not now then return end
+    local function Walk()
+        if not _goldWalkQueued then return end
         _goldWalkQueued = false
         local root = _G.EllesmereUIFrame
         if not (root and root:IsShown()) then return end
-        -- Excluded contexts never show slot marks (walk still clears stale ones)
-        if IsExcludedContext() then
+        -- Excluded contexts never show slot marks (walk still clears stale ones);
+        -- nor does Compare's Hold to Peek: the rows show the other profile's
+        -- values, the marks are this profile's. Its release asks for a walk.
+        if IsExcludedContext() or (EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking()) then
             GoldWalk(root, true)
             return
         end
@@ -726,9 +874,71 @@ RequestGoldWalk = function()
             EndTrace()
             if not ok and err then geterrorhandler()(err) end
         end
-    end)
+    end
+    _goldWalkQueued = true
+    if now then Walk() else C_Timer.After(0, Walk) end
 end
 SetRequestGoldWalk(RequestGoldWalk)
+EllesmereUI.SpecOverrides_RequestGoldWalk = RequestGoldWalk   -- Compare Profiles: a peek's end
+
+--- Compare Profiles (taking a value from another profile): the gold border's
+--- rule for ONE setting of a slot. acc: one accessor ({ getValue }), its getter
+--- traced on its own. Returns the "Overridden by: ..." tip when a spec or
+--- conditional override (active or not) holds a key it reads, else nil; second:
+--- true when the applied conditional holds one of them (the walk's overlay test,
+--- outside sessions), so a click by hand is blocked there.
+function EllesmereUI.SpecOverrides_AccessorHeldTip(acc)
+    if type(acc) ~= "table" or not acc.getValue then return nil end
+    -- with the page builders' kept tables on the trace, or their keys are missed
+    local sink = EllesmereUI.SpecOverrides_AccessorReads({ acc }, EllesmereUI.RunCompareRebinds)[acc] or {}
+    local gid = not _editGroup and not Cond._edit and EllesmereUI.Conditions_AppliedGid
+        and EllesmereUI.Conditions_AppliedGid() or nil
+    local tip, condHeld
+    for fkey in pairs(sink) do
+        if not tip and (EntryOwning(fkey) or Cond.EntryOwning(fkey)) then
+            tip = SlotTipFor(sink) or ("|cffc7a65a" .. L("Overridden by:") .. "|r ?")
+        end
+        local ce = gid and not condHeld and Cond.EntryOwning(fkey)
+        local m = ce and ce.values and ce.values[gid]
+        if m and m[fkey] ~= nil and not Cond.SpecHoldsNow(fkey) then condHeld = true end
+    end
+    return tip, condHeld
+end
+
+--- Compare Profiles: the set of keys (fkeys) each accessor's getter reads
+--- ({ [acc] = set }), without the keys no override may hold (blacklisted,
+--- match-owned). One trace for the whole list: rebind (points kept tables at
+--- the current profile) runs once inside it and once after. Under Compare's
+--- swap it reads the other profile's copy.
+function EllesmereUI.SpecOverrides_AccessorReads(accs, rebind)
+    local out = {}
+    if not BeginTrace() then return out end
+    local held   -- what rebind returns stays alive until the way back
+    if rebind then
+        local ok, r = pcall(rebind)
+        held = ok and r or nil
+    end
+    -- (as the gold walk: nothing may leave before EndTrace)
+    local okAll, err = pcall(function()
+        for _, acc in ipairs(accs) do
+            local ok, sink = pcall(TraceSlot, { accessors = { acc } })
+            _traceSink = nil
+            out[acc] = ok and sink or {}
+        end
+    end)
+    _traceSink = nil
+    EndTrace()
+    if rebind then rebind() end
+    held = nil
+    if not okAll then geterrorhandler()(err) end
+    -- only now: nothing but the getters runs while the proxies stand in
+    for _, sink in pairs(out) do
+        for fkey in pairs(sink) do
+            if BlacklistedFKey(fkey) or MatchOwnedFKey(fkey) then sink[fkey] = nil end
+        end
+    end
+    return out
+end
 
 I.CurrentContext, I.DiffProfiles = CurrentContext, DiffProfiles
 I.IsExcludedContext, I.RequestGoldWalk = IsExcludedContext, RequestGoldWalk

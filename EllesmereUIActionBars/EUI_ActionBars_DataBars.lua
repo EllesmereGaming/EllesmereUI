@@ -977,6 +977,7 @@ end
 -- so no bar is built, nothing registers and ns._CreateFavorBar stays nil.
 if not EllesmereUI.IS_FOREVER then
 local favorState  -- { level, displayLevel, favor, base, needed } from the last payload
+local favorHouse  -- GUID of the house the bar asked about (nil: none known yet)
 local favorEv, favorArmed
 local ArmFavorEvents  -- forward: mutual recursion with UpdateFavorBar
 
@@ -1037,11 +1038,17 @@ end
 local function OnFavorEvent(_, event, arg1)
     if FavorBlocked() then return end
     if not (C_Housing and C_Housing.GetPlayerOwnedHouses) then return end
-    if event == "PLAYER_ENTERING_WORLD" then
+    if event == "PLAYER_ENTERING_WORLD" or event == "TRACKED_HOUSE_CHANGED" then
         C_Housing.GetPlayerOwnedHouses()
     elseif event == "PLAYER_HOUSE_LIST_UPDATED" then
-        local info = type(arg1) == "table" and arg1[1]
-        local guid = info and info.houseGUID
+        local houses = type(arg1) == "table" and arg1 or {}
+        local guid = houses[1] and houses[1].houseGUID
+        -- The house watched in the housing dashboard wins over the first one.
+        local watched = C_Housing.GetTrackedHouseGuid()
+        for _, info in ipairs(houses) do
+            if watched and info.houseGUID == watched then guid = watched end
+        end
+        favorHouse = guid
         if guid and C_Housing.GetCurrentHouseLevelFavor then
             C_Housing.GetCurrentHouseLevelFavor(guid)
         else
@@ -1049,6 +1056,9 @@ local function OnFavorEvent(_, event, arg1)
             UpdateFavorBar()
         end
     elseif event == "HOUSE_LEVEL_FAVOR_UPDATED" then
+        -- The game also sends this for the player's other house.
+        local guid = type(arg1) == "table" and arg1.houseGUID
+        if guid and favorHouse and guid ~= favorHouse then return end
         if type(arg1) == "table" and arg1.houseLevel ~= nil then
             local level = arg1.houseLevel or 0
             local needed = C_Housing.GetHouseLevelFavorForLevel
@@ -1083,6 +1093,7 @@ ArmFavorEvents = function()
         favorEv:RegisterEvent("PLAYER_ENTERING_WORLD")
         favorEv:RegisterEvent("PLAYER_HOUSE_LIST_UPDATED")
         favorEv:RegisterEvent("HOUSE_LEVEL_FAVOR_UPDATED")
+        favorEv:RegisterEvent("TRACKED_HOUSE_CHANGED")
         -- Kick the async chain now; if inside blocked content the next
         -- world-enter re-kicks instead.
         if not FavorBlocked() then
@@ -1178,6 +1189,10 @@ local function RegisterDataBarsWithUnlockMode()
                     local PPab = EllesmereUI and EllesmereUI.PP
                     if s then s.height = PPab and PPab.Snap(h) or math.floor(h + 0.5) end
                     ApplyDataBarLayout(bk)
+                end,
+                sizeStore = function()
+                    return EAB.db.profile.bars[bk], { "width", "height" },
+                        function() ApplyDataBarLayout(bk) end
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     if point and x and y then
@@ -1296,12 +1311,15 @@ function EAB_VTABLE.ExtraBars.EnsureManagedDataBarRuntimeState()
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame = ns.TakeShell()
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    -- A dead player is out of combat: a death can come with no PLAYER_REGEN_ENABLED.
+    EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:RegisterEvent("PLAYER_DEAD")
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:SetScript("OnEvent", function(_, event)
         -- Rely on the combat event direction here instead of sampling
         -- `InCombatLockdown()` during the transition. That keeps the managed
         -- non-secure bars in sync with the same edge that triggered the event.
-        EAB_VTABLE.ExtraBars._managedNonSecureInCombat = (event == "PLAYER_REGEN_DISABLED")
-        EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility()
+        local starting = event == "PLAYER_REGEN_DISABLED"
+        EAB_VTABLE.ExtraBars._managedNonSecureInCombat = starting
+        EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility(starting)
     end)
 end
 
@@ -1310,6 +1328,8 @@ local function SetupDataBars()
     -- (Watch Last Gained Rep still follows gains on Blizzard's bar).
     if EAB.db.profile.useBlizzardDataBars then
         Rep.Arm()
+        -- The Micro Menu Bar and Bag Bar still follow combat.
+        EAB_VTABLE.ExtraBars.EnsureManagedDataBarRuntimeState()
         return
     end
 
@@ -1376,6 +1396,20 @@ function ns.SetUseBlizzardDataBars(v)
         end
     end
     return needsReload
+end
+
+-- Profiles (ProfileChangesStyle's `extra`, handed the incoming Action Bars
+-- table): true when that profile's data bar choice needs a reload. Our bars
+-- are built only in a session that took Blizzard's down at login; the dropped
+-- flag alone misses a login in combat, which never sets it. A stored profile
+-- leaves out a value equal to the default.
+function ns.DataBarsNeedReload(ab)
+    local blizz
+    if ab then blizz = ab.useBlizzardDataBars end
+    if blizz == nil then blizz = EllesmereUI.IS_FOREVER == true end
+    local built = dataBarFrames.XPBar ~= nil
+    if blizz then return built or ns._eabBlizzDataBarsDropped == true end
+    return not built
 end
 
 I.SetupDataBars = SetupDataBars -- called by EUI_ActionBars_ExtraBars.lua

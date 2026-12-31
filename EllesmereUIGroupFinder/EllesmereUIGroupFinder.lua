@@ -4,7 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- applications bar. Nothing hooks in until it's enabled.
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.Lite and EllesmereUI.HELD_BACK_ADDONS and EllesmereUI.SetFontFamily and EllesmereUI.PREVIEW_ROSTER and EllesmereUI.CharData) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (group titles, applicant names and notes take font families through SetFontFamily, and the settings preview names its samples from PREVIEW_ROSTER; its per-character data is in the parent's roster: CharData)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.Lite and EllesmereUI.HELD_BACK_ADDONS and EllesmereUI.SetFontFamily and EllesmereUI.PREVIEW_ROSTER and EllesmereUI.CharData and EllesmereUI.SPEC_ICON_FILES) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (group titles, applicant names and notes take font families through SetFontFamily, and the settings preview names its samples from PREVIEW_ROSTER; its per-character data is in the parent's roster: CharData; the tooltip's member icons come from SPEC_ICON_FILES)
 -- Held back from this release (EllesmereUI.HELD_BACK_ADDONS): nothing runs,
 -- and with no namespace published the options page never registers.
 if EllesmereUI.HELD_BACK_ADDONS[ADDON_NAME] then return end
@@ -18,6 +18,7 @@ local DEFAULTS = {
     padding          = 12,
     nameColors       = false,
     classTooltip     = true,
+    memberStyle      = "below",
     leaderRating     = true,
     leaderCrown      = true,
     missingRoles     = true,
@@ -60,9 +61,26 @@ end
 -- copied WTF folder) never turns the list on there, nor the other way round.
 local ENABLED_KEY = (EllesmereUI.IS_FOREVER == true) and "foreverEnabled" or "enabled"
 
-function ns.Enabled()
+-- A standalone is on until it is switched off. While another premade groups
+-- filter hooks the same panel it stands down for the session and saves nothing,
+-- so it is back as soon as the other one is gone; that is settled here, before
+-- any file hooks in, as the other one may load after this one.
+local STANDALONE = EllesmereUI._IS_STANDALONE == true
+local OTHER_FILTER = "PremadeGroupsFilter"
+local standDown = STANDALONE and (C_AddOns.IsAddOnLoaded(OTHER_FILTER)
+    or C_AddOns.IsAddOnLoadable(OTHER_FILTER, UnitName("player")) == true)
+
+-- The saved switch.
+local function SwitchedOn()
     local t = EllesmereUIDB and EllesmereUIDB.groupFinder
-    return type(t) == "table" and t[ENABLED_KEY] == true or false
+    local on
+    if type(t) == "table" then on = t[ENABLED_KEY] end
+    if on == nil then return STANDALONE end
+    return on == true
+end
+
+function ns.Enabled()
+    return not standDown and SwitchedOn()
 end
 
 function ns.SetEnabled(v)
@@ -89,7 +107,7 @@ end
 -- True while another premade groups filter that hooks the same panel is loaded:
 -- Group Finder can't be turned on then (its page and the login announcement ask).
 function ns.Blocked()
-    return C_AddOns.IsAddOnLoaded("PremadeGroupsFilter") and true or false
+    return standDown or C_AddOns.IsAddOnLoaded(OTHER_FILTER) and true or false
 end
 
 -- Read-only defaults until the profile's ready.
@@ -114,7 +132,7 @@ for _, k in ipairs({ "regions", "partyFit", "notDeclined", "hasLust", "hasBrez",
     "extraBrezMissing", "extraExpr", "extraRolesAny", "roleCounts", "extraSortBy" }) do TAB_KEYS[k] = "raid_" .. k end
 local function RaidTab()
     local sp = LFGListFrame and LFGListFrame.SearchPanel
-    return sp and sp.categoryID == (GROUP_FINDER_CATEGORY_ID_RAIDS or 3) or false
+    return sp and sp.categoryID == 3 or false  -- raids
 end
 
 local charDB
@@ -189,7 +207,11 @@ end
 
 function ns.ResetSettings()
     if db then db:ResetProfile() end
-    if charDB then wipe(charDB.filters) end
+    if charDB then
+        wipe(charDB.filters)
+        charDB.blizz = nil
+    end
+    if ns.Enabled() and ns.ResetBlizzFilter then ns.ResetBlizzFilter() end
 end
 
 function GF:OnInitialize()
@@ -213,10 +235,10 @@ function GF:OnInitialize()
 end
 
 function GF:OnEnable()
-    if not ns.Enabled() then return end
+    if not SwitchedOn() then return end
     -- PGF hooks the same panel, so we turn ourselves off while it's loaded.
     if ns.Blocked() then
-        ns.SetEnabled(false)
+        if STANDALONE then standDown = true else ns.SetEnabled(false) end
         EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI|r "
             .. EllesmereUI.L("Group Finder has been turned off because Premade Groups Filter is loaded."))
         return

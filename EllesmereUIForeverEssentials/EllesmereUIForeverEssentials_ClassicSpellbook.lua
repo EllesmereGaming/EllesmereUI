@@ -111,7 +111,9 @@ local function NewSpellButton(i)
     -- Down the left column, then down the right one.
     local col, row = math.floor((i - 1) / ROWS), (i - 1) % ROWS
     b:SetPoint("TOPLEFT", book, "TOPLEFT", 34 + col * 157, -85 - row * 51)
-    b:RegisterForClicks("AnyUp", "AnyDown") -- the action fires on whichever the client's key-down setting picks
+    -- Casts on release whatever Cast Action on Key Down says, so a drag never casts.
+    b:RegisterForClicks("AnyUp")
+    b:SetAttribute("useOnKeyDown", false)
     b:RegisterForDrag("LeftButton")
 
     local empty = b:CreateTexture(nil, "BACKGROUND")
@@ -523,6 +525,8 @@ local function Build()
     book.prev = NewArrow("Prev", 50, -1)
     book.next = NewArrow("Next", 314, 1)
     if EllesmereUI._ShifterAdopt then EllesmereUI._ShifterAdopt("EUI_ClassicSpellbook") end
+    -- The bars with Show When Spellbook Is Open follow this window too.
+    if EllesmereUI._BarsSpellbookAdopt then EllesmereUI._BarsSpellbookAdopt("EUI_ClassicSpellbook") end
 end
 
 -- The click layer's click: out of combat, where an addon may show the book.

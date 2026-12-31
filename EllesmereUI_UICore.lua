@@ -442,6 +442,9 @@ local function GetTooltipFrame()
         EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
             math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
     end
+    -- Built before the client had read the panel font: it takes it on a later show.
+    local path = EllesmereUI.EXPRESSWAY
+    if EllesmereUI._fontPathPending[path] then EllesmereUI._FontRetestPending(path) end
     return tooltipFrame
 end
 
@@ -862,7 +865,11 @@ end
 --  rows act on the press, so a pick lands before a focused edit box drops its
 --  focus on the mouse down. noPoll = true leaves out the click-outside poll,
 --  for a list its owner closes itself (one under an edit box, closed by the
---  box's focus loss).
+--  box's focus loss). closeWith = frame (the window it is opened from, or the
+--  anchor in it) closes the menu once that frame is off screen: every menu
+--  opened from a window passes it. Asked by the click-outside poll, so not with
+--  noPoll. Never for a menu of an element that hides while the cursor is off it
+--  (a mouseover bar): the way to the menu would close it.
 --  Behavior: click-outside-to-dismiss (polled ~10hz unless noPoll); a second
 --  call from the same anchor while its menu is open closes it (toggle);
 --  auto-closes on combat entry so insecure clicks can't taint protected paths
@@ -1069,6 +1076,7 @@ local function CtxPanelHidden(self)
     if self:IsShown() and self._look ~= CTX_LOOKS.default then self:Hide() end
     if not self:IsShown() then self:UnregisterEvent("PLAYER_REGEN_DISABLED") end
     self._owner = nil
+    self._closeWith = nil
     self._src = nil
     local rows = self._items
     for i = 1, #rows do
@@ -1094,6 +1102,8 @@ local function CtxPoll(self, dt)
     self._elapsed = self._elapsed + dt
     if self._elapsed < 0.1 then return end
     self._elapsed = 0
+    local with = self._closeWith
+    if with and not with:IsVisible() then self:Hide(); return end
     if self:IsMouseOver() or not IsMouseButtonDown("LeftButton") then return end
     -- A click on the owner is left to the owner: its OnClick reaches
     -- ShowContextMenu with the menu still open and toggles it closed.
@@ -1309,7 +1319,7 @@ end
 local function CtxLayout(panel, items, minW, fontKey)
     local look = panel._look
     if look.popupBorder and not panel._art and EllesmereUI._applyBlizzardConfiguredBorder
-       and C_AddOns.IsAddOnLoaded("EllesmereUIBlizzardSkin") then
+       and not EllesmereUI._FRIENDS_ONLY and C_AddOns.IsAddOnLoaded("EllesmereUIBlizzardSkin") then
         pcall(EllesmereUI._applyBlizzardConfiguredBorder, panel, "popupMenu", 1)
     end
     local L, size = EllesmereUI.L, look.size
@@ -1500,6 +1510,7 @@ local function ShowContextMenu(anchor, items, opts)
     if _ctxOpen and _ctxOpen ~= panel then _ctxOpen:Hide() end
     if panel._sub then panel._sub:Hide() end
     panel._owner = anchor
+    panel._closeWith = opts and opts.closeWith
     panel._fontKey = opts and opts.fontKey
     panel._pickOnDown = opts and opts.pickOnDown
     -- The menu takes the anchor's effective scale (scaleToAnchor) or scale 1,
@@ -1767,9 +1778,11 @@ do
             local function SetValue(v)
                 local old = get()
                 set(v)
-                if warn and v ~= "full" and v ~= old then
+                -- Not again while undo or redo replays the pick. The note writes
+                -- nothing: undoOwnStep leaves the pick its undo step.
+                if warn and v ~= "full" and v ~= old and not EllesmereUI._UndoReplaying() then
                     EllesmereUI:ShowConfirmPopup({ title = "Name Format", message = EnemyNote(),
-                        confirmText = "Okay", hideCancel = true })
+                        confirmText = "Okay", hideCancel = true, undoOwnStep = true })
                 end
             end
             local values = EllesmereUI.TextTags.MenuValues(LABELS, Edit,
@@ -2041,12 +2054,14 @@ do
 
     -- A hand-built modal popup of ours (a named dimmer over its panel) joins the
     -- controller cursor and answers controller Back from its first open with a
-    -- controller in use; until then nothing is registered or hooked. The panel
+    -- controller in use; until then it is only noted as a modal popup
+    -- (_ModalPopup, EllesmereUI_Popups.lua), nothing registered or hooked. The panel
     -- stays a blocker without being a cursor stop, closeBtn is what the
     -- controller's cancel button presses, and onEscape (nil = hide the dimmer) is
     -- what Back runs. Call it just before the dimmer's Show (the Cooldown
     -- Manager's popups, the Talent Conditions picker).
     function EllesmereUI.PadPopupOpen(dimmer, panel, closeBtn, onEscape)
+        EllesmereUI._ModalPopup(dimmer)
         if dimmer._padReg or not EllesmereUI.PadInUse() then return end
         dimmer._padReg = true
         EllesmereUI.PadHint(panel, "nodepass")

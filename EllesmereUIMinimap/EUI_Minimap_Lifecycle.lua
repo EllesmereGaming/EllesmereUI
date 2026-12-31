@@ -13,7 +13,7 @@ if not I or I.broken then return end
 I.broken = true
 
 local defaults, EBS, GetFFD = I.defaults, I.EBS, I.GetFFD
-local flyoutSavedRegions, ApplyOmniumFolio = I.flyoutSavedRegions, I.ApplyOmniumFolio
+local ApplyOmniumFolio = I.ApplyOmniumFolio
 local ApplyMinimap, SetMMKeyHidden = I.ApplyMinimap, I.SetMMKeyHidden
 local SetApplyAll = I.SetApplyAll
 
@@ -208,6 +208,8 @@ end
 hooksecurefunc("ToggleMinimap", function()
     if C_GameRules.IsGameRuleActive(Enum.GameRule.MinimapDisabled) then return end
     SetMMKeyHidden(not Minimap:IsShown())
+    -- The key is no event of the visibility dispatcher's: the hover scan asks again.
+    EllesmereUI.InvalidateMouseoverTarget(Minimap)
     local p = EBS.db and EBS.db.profile and EBS.db.profile.minimap
     if p and p.enabled then UpdateMinimapVisibility() end
 end)
@@ -228,6 +230,8 @@ SetApplyAll(ApplyAll)
 --  buttons with click passthrough to Blizzard MicroButtons via RegisterStateDriver.
 --  NEVER call EnableMouse or SetAlpha on them after creation -- breaks the secure
 --  trust chain. Show/hide moves the parent frame offscreen.
+--  Built at the first middle click on the map out of combat (its state drivers are
+--  polled for as long as they exist), so nothing of it exists while it is unused.
 -------------------------------------------------------------------------------
 do
     local menuFrame, menuBorder
@@ -260,12 +264,15 @@ do
     }
 
     local function SetMenuVisible(visible)
-        if not menuFrame then return end
+        -- In combat the frame is protected; its state driver hides it.
+        if not menuFrame or InCombatLockdown() then return end
         menuOpen = visible
         menuFrame:ClearAllPoints()
         if visible then
             menuFrame:SetClampedToScreen(true)
             menuFrame:SetPoint("TOPRIGHT", Minimap, "TOPLEFT", -4, 0)
+            -- Combat may have hidden it (the state driver).
+            menuFrame:Show()
             -- Parked shown off-screen, so no OnShow: the outline seats here.
             if menuBorder then menuBorder:Fit() end
         else
@@ -393,6 +400,8 @@ do
         menuFrame:SetSize(MENU_WIDTH, -y + PADDING)
         menuFrame:Show()
         SetMenuVisible(false)
+        -- Hide only: after the fight it stays hidden until the next open.
+        RegisterStateDriver(menuFrame, "visibility", "[combat] hide")
     end
 
     local function ToggleMicroMenu()
@@ -401,16 +410,10 @@ do
             return
         end
         if not menuFrame then CreateMenuFrame() end
-        SetMenuVisible(not menuOpen)
+        -- menuOpen stays set when combat hid an open menu.
+        SetMenuVisible(not (menuOpen and menuFrame:IsShown()))
     end
     EBS._ToggleMicroMenu = ToggleMicroMenu
-
-    local hookFrame = CreateFrame("Frame")
-    hookFrame:RegisterEvent("PLAYER_LOGIN")
-    hookFrame:SetScript("OnEvent", function(self)
-        self:UnregisterEvent("PLAYER_LOGIN")
-        CreateMenuFrame()
-    end)
 end
 
 -------------------------------------------------------------------------------
@@ -464,11 +467,9 @@ function EBS._NotifyMinimapExtent()
     end
 end
 
-function EBS:OnInitialize()
-    EBS.db = EllesmereUI.Lite.NewDB("EllesmereUIMinimapDB", defaults)
-
-    -- Migrate legacy hideGreatVault/hidePortals into hideExtraBtns table
-    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+-- Migrate legacy hideGreatVault/hidePortals into hideExtraBtns table. Also run
+-- by Compare Profiles on its throwaway copy of the other profile.
+function ns.MigrateExtraBtns(mp)
     if mp then
         if mp.hideGreatVault ~= nil or mp.hidePortals ~= nil then
             if not mp.hideExtraBtns then mp.hideExtraBtns = {} end
@@ -482,10 +483,15 @@ function EBS:OnInitialize()
             end
         end
     end
+end
 
-    -- Full rebuild: wipes cached button state so the next ApplyMinimap re-snapshots native sizes/textures (as if /reload). Used by btnBackgrounds and ungrouping.
+function EBS:OnInitialize()
+    EBS.db = EllesmereUI.Lite.NewDB("EllesmereUIMinimapDB", defaults)
+
+    ns.MigrateExtraBtns(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
+
+    -- Full rebuild: used by btnBackgrounds and ungrouping. The saved native button looks stay: the row layout restores from them.
     local function FullRebuildMinimap()
-        wipe(flyoutSavedRegions)
         -- ApplyAll, not bare ApplyMinimap: visibility runs through the shared dispatcher
         -- and only re-evaluates on request, so without it a programmatic change (settings-override transitions) never hides/shows the map.
         ApplyAll()
@@ -510,8 +516,8 @@ function EBS:OnInitialize()
             if InCombatLockdown() or _mmKeyHidden then return false end
             local p = EBS.db and EBS.db.profile and EBS.db.profile.minimap
             if not (p and p.enabled) then return false end
-            -- Hover-gated sets only reveal while their conditions pass.
-            return EllesmereUI.VisWantsMouseover(p, "visibility")
+            -- The updater's own verdict: a mode or option row that hides the map refuses the hover too.
+            return EllesmereUI.EvalVisibility(p) == "mouseover"
         end, function()
             -- A hover reveal shows the map at its Opacity, not full alpha.
             return EBS._MapAlpha(EBS.db and EBS.db.profile and EBS.db.profile.minimap)
@@ -602,7 +608,8 @@ function EBS:OnEnable()
                 applyPos = function()
                     local m = MDB()
                     if not m or not m.enabled then return end
-                    ApplyMinimap()
+                    -- ApplyAll: a profile switch lands here, and the hover scan has to ask again under the new settings.
+                    ApplyAll()
                 end,
             }),
         })
@@ -652,10 +659,10 @@ do
             local host = GetFFD(Minimap).borderHost
             if host then host:SetAlpha(alpha) end
 
-            -- WoW Forever look's Forever Square frame (the apply pass never sets
+            -- WoW Forever's square frame, heavy or slim (the apply pass never sets
             -- its alpha, so this one holds while the HUD is up)
-            local heavy = GetFFD(Minimap).fvHeavy
-            if heavy then heavy:SetAlpha(alpha) end
+            local square = GetFFD(Minimap).fvFrame
+            if square then square:SetAlpha(alpha) end
         end
 
         -- The HUD owns the map while shown (full alpha, see EBS._MapAlpha); its hide
@@ -663,6 +670,16 @@ do
         FarmHud:HookScript("OnShow", function() ToggleMinimapBorders(false); EBS._ApplyMapAlpha() end)
         FarmHud:HookScript("OnHide", function() ToggleMinimapBorders(true); EBS._ApplyMapAlpha() end)
     end)
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the map's visible box by the
+-- settings of the profile in use, read only (the map keeps the active one's).
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIMinimap = function()
+    local m = MDB()
+    if not (m and m.enabled) then return {} end
+    local size, l, r, t, b = m.mapSize or 140, MoverInsets()
+    return { { key = "EBS_Minimap", w = size - l - r, h = size - t - b } }
 end
 
 I.broken = false

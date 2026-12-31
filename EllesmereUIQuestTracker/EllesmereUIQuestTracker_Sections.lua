@@ -374,6 +374,8 @@ end
 -- has ended.
 local function TimeLeft(info)
     local duration = info and info.duration
+    -- A time the game hides: the step lists without its timer.
+    if IsSecret(duration) or (duration and IsSecret(info.elapsed)) then return end
     if duration and duration > 0 and info.elapsed <= duration and not (info.failed or info.completed) then
         local left = duration - info.elapsed
         return left, left / duration

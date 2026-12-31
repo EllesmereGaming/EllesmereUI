@@ -1208,7 +1208,10 @@ local function BuildColumns(forCompact)
                                 .. " " .. tostring(data.ilvl)
                         end
                         self.slcTip = true
-                        S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true)
+
+                        local label = self.Dual and self.Dual.shown and self.Dual[2]
+                            or (self.Sub:GetText() or "") ~= "" and self.Sub or self.Text
+                        S.TextTooltip(self, table.concat(lines, "\n"), self:GetParent(), true, label, true)
                     end)
                     cell:SetScript("OnLeave", CellLeave)
 

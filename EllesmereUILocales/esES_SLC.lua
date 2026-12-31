@@ -656,7 +656,6 @@ L["Remove %s from the run? Its holder no longer has it in their bags.\n\nIt stay
 L["Remove %s from the run? Its trade window has ended.\n\nIt stays in this list, marked Removed, and leaves every raider's window. Right-click it again to restore it."] = "¿Quitar %s de la ronda? Su plazo de intercambio ha terminado.\n\nSe queda en esta lista, marcado como Quitado, y desaparece de la ventana de todos los miembros de banda. Haz clic derecho de nuevo en él para restaurarlo."
 L["Remove alt?"] = "¿Quitar alter?"
 L["Remove from run?"] = "¿Quitar de la ronda?"
-L["Removed"] = "Quitado"
 L["Removes %s for everyone."] = "Quita %s para todos."
 L["Removes %s from %s."] = "Quita %s de %s."
 L["Request session start"] = "Solicitar inicio de ronda"
@@ -776,7 +775,6 @@ L["Start request declined: you are not on the council."] = "Solicitud de inicio 
 L["Start run"] = "Iniciar"
 L["Start session"] = "Iniciar"
 L["Start sessions themselves"] = "Iniciar rondas por su cuenta"
-L["State"] = "Estado"
 L["Stop tracking %s as owed to %s?\n\nIt can no longer be traded. History is left alone - this only removes it from Loot to Trade."] = "¿Dejar de seguir %s como pendiente de entrega a %s?\n\nYa no se puede intercambiar. El historial no se toca: esto solo lo quita de «Botín por intercambiar»."
 L["Stop tracking %s as owed to %s?\n\nThe item stays in your bags and history is left alone - this only removes it from Loot to Trade."] = "¿Dejar de seguir %s como pendiente de entrega a %s?\n\nEl objeto sigue en tus bolsas y el historial no se toca: esto solo lo quita de «Botín por intercambiar»."
 L["Stored by name, so it is matched as typed. The next time this player is in your group it becomes a permanent id and survives a rename or a realm transfer."] = "Guardado por nombre, así que se compara tal como se escribió. La próxima vez que este jugador esté en tu grupo se convierte en un id permanente y sobrevive a un cambio de nombre o a una transferencia de reino."
@@ -1238,6 +1236,11 @@ L["|cff478cebSimpleLootCouncil|r loaded.  |cff73716C/slc|r for options."] = "|cf
 -- == Autoroll and response-button notices, from the Simple Loot Council standalone translations ==
 L["A player who picks this response gets a roll on the council table automatically."] = "Un jugador que elige esta respuesta obtiene automáticamente una tirada en la tabla del consejo."
 L["Autoroll"] = "Tirada automática"
+L["%s (note required)"] = "%s (nota obligatoria)"
+L["'%s' needs a note. Whisper your answer again with a note after the keyword."] = "'%s' necesita una nota. Susurra tu respuesta de nuevo con una nota después de la palabra clave."
+L["A note is required for this response button"] = "Este botón de respuesta requiere una nota"
+L["A player cannot pick this response for an item until they have entered a note for it."] = "Un jugador no puede elegir esta respuesta para un objeto hasta que haya escrito una nota para él."
+L["Require Note"] = "Exigir nota"
 L["Response buttons locked while loot session is active"] = "Botones de respuesta bloqueados mientras haya una sesión de botín activa"
 L["Your untouched response buttons now read in your language. Buttons you renamed, recoloured or added were kept."] = "Tus botones de respuesta sin modificar ahora aparecen en tu idioma. Se conservaron los botones que renombraste, recoloreaste o añadiste."
 

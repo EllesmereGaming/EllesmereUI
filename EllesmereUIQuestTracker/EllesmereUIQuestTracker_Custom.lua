@@ -49,6 +49,7 @@ end
 do
     local qt = ns.QT_DEFAULTS.profile.questTracker
     qt.customGroupByZone       = true
+    qt.customShowAllQuests     = false     -- lists the whole quest log, tracked or not
     qt.customWidth             = DEF_WIDTH
     qt.customMaxHeight         = DEF_HEIGHT
     qt.customGrowUp            = false     -- grows up from its bottom edge
@@ -136,7 +137,8 @@ end
 
 -------------------------------------------------------------------------------
 -- Quest list: watched quests in watch order (Blizzard's order), then quests
--- under the current zone header when zone auto-track is on, then pinned ones.
+-- under the current zone header when zone auto-track is on (the whole log with
+-- Show All Quests, untracked ones too), then pinned ones.
 -- Pinned quests sort first; grouped by zone they form their own Pinned group.
 -------------------------------------------------------------------------------
 local listPos, listRank, zoneRank = {}, {}, {}
@@ -159,11 +161,12 @@ local function BuildList()
     local db = CharDB()
     local untracked, pinned = db.ctUntracked, db.ctPinned
     local watched = seen
+    local showAll = Cfg("customShowAllQuests")
     for i = 1, C_QuestLog.GetNumQuestWatches() do
         local questID = C_QuestLog.GetQuestIDForQuestWatchIndex(i)
         if questID then
             watched[questID] = true
-            if not untracked[questID] then order[#order + 1] = questID end
+            if showAll or not untracked[questID] then order[#order + 1] = questID end
         end
     end
     -- One log snapshot per pass; filters and sort keys read it too.
@@ -172,8 +175,8 @@ local function BuildList()
     for _, info in ipairs(log) do
         local questID = info.questID
         if questID and not info.isHeader then
-            if pinned[questID] or (auto and EQT.QuestInArea(info, zones[questID])) then
-                if not watched[questID] and not untracked[questID]
+            if showAll or pinned[questID] or (auto and EQT.QuestInArea(info, zones[questID])) then
+                if not watched[questID] and (showAll or not untracked[questID])
                    and not info.isHidden and not info.isTask and not info.isBounty then
                     order[#order + 1] = questID
                 end
@@ -258,20 +261,21 @@ local function SignBox(fs)
     return w, math.floor((w - wm) / 2 + 0.5), wm
 end
 
--- A zone header's sign (owner 2026-11-27: "-" while the zone is open, "+"
--- while folded, right after its name, in place of the "+ " mark before a
--- folded zone's name): the header sign's font and size in its own box,
--- ZONE_SIGN_GAP after the name's end on its first line. The name wraps
--- short of the sign, so the sign stays inside the row and clicks as it.
--- Returns the name's width.
-local ZONE_SIGN_GAP = 5
-local function ZoneSign(l, width)
+-- A zone header's sign ("-" while the zone is open, "+" while folded): the
+-- header sign's font and size in its own box. A section of its own (an "@" id:
+-- Achievements, Professions) has it at the far right as the tracker's header
+-- does (owner 2026-12-30), ZONE_SIGN_OUT past the row's end, right up to the
+-- scrollbar's track; a group inside the quests (Campaign, a zone) right after
+-- its name, 5 off. The name wraps 5 short of the sign. Returns its width.
+local ZONE_SIGN_OUT = BAR_GAP - BAR_W
+local function ZoneSign(l, width, id)
     local s = l.sign
     if not s then
         s = l:CreateFontString(nil, "OVERLAY")
         s:SetJustifyH("CENTER")
         l.sign = s
     end
+    l.signOut = id:sub(1, 1) == "@" and ZONE_SIGN_OUT or nil
     if not l.signW then
         StyleText(s, Cfg("headerFontSize") or 13)
         local w = SignBox(s)
@@ -282,19 +286,23 @@ local function ZoneSign(l, width)
     end
     s:Show()
     if not l.signW then return width end
-    return width - l.signW - ZONE_SIGN_GAP
+    return width + (l.signOut or 0) - l.signW - 5
 end
--- Places the sign after the name as it now reads (the row's measuring pass).
+-- Places the sign, centred on the name's first line (the row's measuring pass;
+-- a pooled row that turns from one kind to the other has another name width).
 local function PlaceZoneSign(l, nameW)
     if not l.signW then return end
     local fs = l.text
-    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
-    if type(w) ~= "number" then w = nameW end
-    -- centred on the name's first line
     local lines = tonumber(fs.GetNumLines and fs:GetNumLines()) or 1
     local lineH = l.lastH / math.max(1, lines)
     l.sign:ClearAllPoints()
-    l.sign:SetPoint("LEFT", fs, "TOPLEFT", math.min(math.ceil(w), nameW) + ZONE_SIGN_GAP, -lineH / 2)
+    if l.signOut then
+        l.sign:SetPoint("RIGHT", l, "TOPRIGHT", l.signOut, -lineH / 2)
+        return
+    end
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    if type(w) ~= "number" then w = nameW end
+    l.sign:SetPoint("LEFT", fs, "TOPLEFT", math.min(math.ceil(w), nameW) + 5, -lineH / 2)
 end
 
 -- A row hidden under its quest card (released by a render, or hidden with the
@@ -333,10 +341,10 @@ local function AcquireLine(kind, id, text, x, y, width, key)
         l:SetMouseClickEnabled(true)
         if l.popBand then l.popBand:Hide(); l.popIcon:Hide() end
     end
-    -- A zone header's sign after its name; the name wraps short of it.
+    -- A zone header's sign; the name wraps short of it.
     local nameW = width
     if kind == "zone" then
-        nameW = ZoneSign(l, width)
+        nameW = ZoneSign(l, width, id)
     elseif l.sign then
         l.sign:Hide()
     end
@@ -503,7 +511,7 @@ local function MaxScroll() return math.max(0, contentH - viewH) end
 -- keeps a hover-mode bar up.
 local function BarMode() return Cfg("customScrollbar") or "always" end
 
-local function Hovered() return frame:IsMouseOver() or thumb:GetScript("OnUpdate") ~= nil end
+local function Hovered() return frame:IsMouseOver() or scroll:GetScript("OnUpdate") ~= nil end
 local function HoverWanted() return BarMode() == "hover" or Cfg("customBgHover") end
 
 local function BarVisible()
@@ -605,12 +613,19 @@ ART.POI = { campaign = "Campaign", legendary = "Legendary", important = "Importa
 
 -- Map Style's two layers, made the first time a button draws it.
 -- kind: the quest's type key (EDGE.Type), nil for a plain quest.
-function ART.Map(b, complete, focused, size, kind)
+-- pin: the quest's own map pin (EQT.QuestPin), drawn instead.
+function ART.Map(b, complete, focused, size, kind, pin)
     if not b.disc then
         b.disc = b:CreateTexture(nil, "BACKGROUND")
         b.disc:SetPoint("CENTER")
         b.mark = b:CreateTexture(nil, "ARTWORK")
         b.mark:SetPoint("CENTER")
+    end
+    if pin then
+        local look = focused and pin.buttonSelected or pin.button
+        ART.Atlas(b.disc, look.normal, size)
+        ART.Atlas(b.mark, look.icon, size)
+        return
     end
     local poi = "UI-QuestPoi" .. (ART.POI[kind] or "")
     ART.Atlas(b.disc, poi .. (focused and "-QuestNumber-SuperTracked" or "-QuestNumber"), size)
@@ -779,6 +794,89 @@ function Ring.Paint(b, questID, again)
     Ring.Set(b, frac)
 end
 
+-- Dynamic's ring for the active prey hunt: four quarters around its crystal,
+-- lit clockwise with the hunt's stage. Its events are heard only while drawn.
+do
+    local Prey = { ART = "Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-prey-quarter.png",
+        CRYSTAL = 1.55 }  -- the crystal's size factor inside the ring (ART.Type)
+    Ring.Prey = Prey
+    local WIDGET = Enum.UIWidgetVisualizationType.PreyHuntProgress
+    -- Enum.PreyHuntProgressState (cold, warm, hot, final) -> the lit quarters' color.
+    local STAGE = { [0] = { 0.95, 0.85, 0.10 }, { 0.95, 0.55, 0.10 }, { 0.85, 0.15, 0.10 }, { 0.65, 0.03, 0.08 } }
+    -- The art is the top right quarter; the others are it flipped.
+    local FLIP = { { 0, 1, 0, 1 }, { 0, 1, 1, 0 }, { 1, 0, 1, 0 }, { 1, 0, 0, 1 } }
+    local ear, hearing, wanted, button, hunt
+    local stage  -- nil while no prey widget shows (away from the hunt's zone): no ring
+
+    local function Read()
+        stage = nil
+        for _, w in ipairs(C_UIWidgetManager.GetAllWidgetsBySetID(C_UIWidgetManager.GetPowerBarWidgetSetID())) do
+            local info = w.widgetType == WIDGET and C_UIWidgetManager.GetPreyHuntProgressWidgetVisualizationInfo(w.widgetID)
+            if info and info.shownState ~= Enum.WidgetShownState.Hidden then stage = info.progressState end
+        end
+    end
+
+    -- A hunt whose first objective is done is at its final stage: the widget
+    -- reads cold for a moment as the kill objective comes in.
+    local function Paint(b, objectives)
+        local first = objectives and objectives[1]
+        local at = stage and (first and first.finished and #STAGE or stage)
+        if b.preyStage == at and b.preyPainted then return end
+        b.preyStage, b.preyPainted = at, true
+        local c = STAGE[at]
+        for i, t in ipairs(b.prey) do
+            t:SetShown(c ~= nil)
+            if c and i <= at + 1 then t:SetVertexColor(c[1], c[2], c[3], 1) else t:SetVertexColor(1, 1, 1, 0.24) end
+        end
+    end
+
+    local function OnEvent(_, event, widget)
+        if event == "UPDATE_UI_WIDGET" and widget.widgetType ~= WIDGET then return end
+        Read()
+        if button.id == hunt then Paint(button, C_QuestLog.GetQuestObjectives(hunt)) end
+    end
+
+    function Prey.Show(b, questID, size)
+        if not b.prey then
+            b.prey = {}
+            for i, f in ipairs(FLIP) do
+                local t = b:CreateTexture(nil, "ARTWORK")
+                t:SetPoint("CENTER")
+                t:SetTexture(Prey.ART, nil, nil, "TRILINEAR")
+                t:SetTexCoord(f[1], f[2], f[3], f[4])
+                b.prey[i] = t
+            end
+        end
+        if b.preySize ~= size then
+            b.preySize = size
+            for _, t in ipairs(b.prey) do t:SetSize(size + 2, size + 2) end
+        end
+        wanted, button = true, b
+        local new = hunt ~= questID
+        hunt = questID
+        if not hearing then
+            hearing, new = true, true
+            if not ear then ear = CreateFrame("Frame"); ear:SetScript("OnEvent", OnEvent) end
+            ear:RegisterEvent("UPDATE_UI_WIDGET")
+            ear:RegisterEvent("UPDATE_ALL_UI_WIDGETS")
+        end
+        if new then Read() end
+        Paint(b, Ring.Read(questID))
+    end
+
+    function Prey.Hide(b)
+        if not b.preySize then return end
+        b.preySize, b.preyPainted = nil, nil
+        for _, t in ipairs(b.prey) do t:Hide() end
+    end
+
+    -- Render's start and end: deaf again once no ring was drawn.
+    function Prey.Begin() wanted = false end
+    function Prey.End()
+        if hearing and not wanted then hearing = false; ear:UnregisterAllEvents() end
+    end
+end
+
 local function FocusButton(line)
     local b = line.focus
     if b then return b end
@@ -829,10 +927,13 @@ end
 -- typeAtlas: a typed quest's art (EDGE.Type), drawn in place of the style's;
 -- typeBox: the part of it to draw (EDGE.ART's fourth entry), nil = all of it.
 -- typeKey: the type's key; Map Style draws that type's map pin instead.
-local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox, typeKey)
+-- pin: the quest's own map pin; Blizzard and Map Style draw it whole (as EDGE.Badge).
+local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeScale, typeBox, typeKey, pin)
     local b = FocusButton(line)
     local style = Cfg("customQuestIcons")
-    local dynamic, map = style == "dynamic" and not typeAtlas, style == "map"
+    local dynamic = style == "dynamic" and not typeAtlas
+    local map = style == "map" or (pin and style == "blizzard") or false
+    local prey = pin and style == "dynamic" and questID == C_QuestLog.GetActivePreyQuest()
     -- Not Dynamic: the focused quest takes its own art (a focus change renders
     -- the list, SUPER_TRACKING_CHANGED).
     local focused = not dynamic and questID == C_SuperTrack.GetSuperTrackedQuestID()
@@ -841,8 +942,9 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
     b.id = questID
     b:Show()
     if b.lastSize ~= size or b.lastComplete ~= complete or b.lastStyle ~= style or b.lastFocused ~= focused
-        or b.lastType ~= typeAtlas then
+        or b.lastType ~= typeAtlas or b.lastPin ~= pin or b.lastPrey ~= prey then
         b.lastSize, b.lastComplete, b.lastStyle, b.lastFocused, b.lastType = size, complete, style, focused, typeAtlas
+        b.lastPin, b.lastPrey = pin, prey
         b:SetSize(size, size)
         local art = size * 1.6
         b.hl:SetSize(art, art)
@@ -872,9 +974,9 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         -- Type art has no focused look (owner 2026-12-16: no focus glow on it);
         -- the inner glow is the hover's alone.
         if typeAtlas and not map then
-            ART.Type(b.ring, typeAtlas, typeScale, typeBox, size)
+            ART.Type(b.ring, typeAtlas, prey and Ring.Prey.CRYSTAL or typeScale, typeBox, size)
         elseif map then
-            ART.Map(b, complete, focused, size, typeKey)
+            ART.Map(b, complete, focused, size, typeKey, pin)
         elseif complete then
             b.ring:SetTexture(dynamic and Ring.COMPLETE or (focused and ART.completeFocused or ART.complete),
                 nil, nil, "TRILINEAR")
@@ -889,6 +991,7 @@ local function ShowFocusButton(line, questID, complete, size, typeAtlas, typeSca
         end
     end
     if dynamic and not complete then Ring.Paint(b, questID, again) end
+    if prey then Ring.Prey.Show(b, questID, size) else Ring.Prey.Hide(b) end
 end
 
 -- A quest's item button reaches down past its title: lines starting above
@@ -896,6 +999,55 @@ end
 local itemBottom, itemCut = 0, 0
 local function LineW(y, w)
     return y < itemBottom and math.max(TITLE_MIN_W, w - itemCut) or w
+end
+
+-- The gold a quest asks for, under its objectives while the player carries less,
+-- as Blizzard's tracker shows it. The purse is heard only while a listed quest
+-- asks for any. All fields: the main chunk is at its local cap.
+do
+    -- most: the highest price this render met; price: the last render's;
+    -- short: the purse was below that price.
+    local most, price, short = 0, 0, false
+
+    -- "have / need"; nil while the player carries enough (or nothing is asked).
+    function EQT.GoldText(need)
+        local have = GetMoney()
+        if need > have then return GetMoneyString(have) .. " / " .. GetMoneyString(need) end
+    end
+
+    function EQT.AddGold(questID, y, width, x)
+        local need = C_QuestLog.GetRequiredMoney(questID)
+        if need > most then most = need end
+        local text = EQT.GoldText(need)
+        if not text then return y end
+        local l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, width - x))
+        l.text:SetTextColor(OBJ_RGB.r, OBJ_RGB.g, OBJ_RGB.b, 1)
+        return y + h + (Cfg("customObjSpacing") or 1)
+    end
+
+    -- Render's end.
+    function EQT.GoldEnd()
+        if (most > 0) ~= (price > 0) then
+            if most > 0 then evt:RegisterEvent("PLAYER_MONEY") else evt:UnregisterEvent("PLAYER_MONEY") end
+        end
+        price, most = most, 0
+        short = GetMoney() < price
+    end
+
+    -- The purse changed: false while it was and stays above every price, where
+    -- no line shows or comes to show.
+    function EQT.GoldMoved()
+        local was = short
+        short = GetMoney() < price
+        return was or short
+    end
+end
+
+-- A finished auto-complete quest: a plain click completes it through Blizzard's
+-- header, whatever Quest Click Behavior says (owner 2026-12-27).
+function EQT.CompletesOnClick(questID)
+    local info = EQT.QuestLogInfo(questID)
+    return info ~= nil and info.isAutoComplete == true and C_QuestLog.IsComplete(questID) == true
 end
 
 local function AddObjectives(questID, y, width, x)
@@ -908,17 +1060,25 @@ local function AddObjectives(questID, y, width, x)
         return y + h + gap
     end
     if C_QuestLog.IsComplete(questID) then
+        -- An auto-complete quest has no turn-in: Blizzard's two lines for it.
+        local auto = EQT.CompletesOnClick(questID)
         local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
-        local text = logIndex and GetQuestLogCompletionText(logIndex)
+        local text = auto and QUEST_WATCH_QUEST_COMPLETE or logIndex and GetQuestLogCompletionText(logIndex)
             or C_QuestLog.GetNextWaypointText(questID) or QUEST_WATCH_QUEST_READY
         l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, w))
         local r, g, b = OBJ_RGB.r, OBJ_RGB.g, OBJ_RGB.b
         if EQT.CompletedColorOn() then r, g, b = EQT.GetCompletedRGB() end
         l.text:SetTextColor(r, g, b, 1)
-        return y + h + gap
+        y = y + h + gap
+        if auto then
+            l, h = AcquireLine("obj", questID, "- " .. QUEST_WATCH_CLICK_TO_COMPLETE, x, y, LineW(y, w))
+            l.text:SetTextColor(r, g, b, 1)
+            y = y + h + gap
+        end
+        return y
     end
     local objectives = Ring.Take(questID)
-    if not objectives then return y end
+    if not objectives then return EQT.AddGold(questID, y, width, x) end
     -- First sight of a quest records its texts without flashing.
     local prev = Cfg("customFlashUpdates") and prevObj[questID]
     if Cfg("customFlashUpdates") and not prev then prev = {}; prevObj[questID] = prev end
@@ -939,7 +1099,7 @@ local function AddObjectives(questID, y, width, x)
             y = y + h + gap
         end
     end
-    return y
+    return EQT.AddGold(questID, y, width, x)
 end
 
 -------------------------------------------------------------------------------
@@ -1166,9 +1326,9 @@ local function AddRecipeList(list, isRecraft, y, width, titleX, objX)
 end
 
 -- Frames other addons attach to Blizzard's (muted) Professions header: moved
--- onto a holder at the right end of ours. Secure frames stay put, and so does
--- every frame Blizzard's own code keeps on the header under a key (its
--- minimize button today, any button a later build adds).
+-- onto a holder at the right end of ours, left of its sign. Secure frames stay
+-- put, and so does every frame Blizzard's own code keeps on the header under a
+-- key (its minimize button today, any button a later build adds).
 do
     local dock, seen, held, drawn
     -- The chain is laid again from the holder's own frames, so a frame its
@@ -1210,7 +1370,7 @@ do
         drawn = true
         if not dock then return end
         dock:ClearAllPoints()
-        dock:SetPoint("RIGHT", l, "RIGHT", 0, 0)
+        dock:SetPoint("RIGHT", l, "RIGHT", l.signW and ZONE_SIGN_OUT - l.signW - 4 or 0, 0)
         dock:Show()
     end
     -- Render's start and end: the holder hides only when the header was not drawn.
@@ -1383,6 +1543,7 @@ function EDGE.Button(i)
     b:SetScript("PreClick", function(self) if not InCombatLockdown() then EDGE.Arm(self) end end)
     b:SetScript("OnEnter", function(self)
         UpdateHover()
+        if self:GetAlpha() == 0 then return end  -- left behind (EDGE.Strand)
         EQT.HideQuestCard(true)
         EllesmereUI.ShowWidgetTooltip(self, TOOLTIP_TRACKER_FIND_GROUP_BUTTON)
     end)
@@ -1426,6 +1587,14 @@ function EDGE.Want(questID, complete, size)
     end
     if room == 0 then return nil, 0 end
     return first, room + 4
+end
+
+-- The list moved in combat: its find-group buttons cannot follow, so they are clear
+-- while it stands off the spot they were placed for. Item buttons stay in sight.
+function EDGE.Strand()
+    local off = math.abs((frame:GetRight() or 0) - (EDGE.right or 0)) > 0.5
+        or math.abs((frame:GetTop() or 0) - (EDGE.top or 0)) > 0.5
+    for _, b in ipairs(EDGE.pool) do b:SetAlpha(off and 0 or 1) end
 end
 
 -- True while a quest item button (not a find-group one) is wanted.
@@ -1500,7 +1669,8 @@ function EDGE.Classify(questID)
     return false
 end
 
--- The quest's type atlas, size factor, box and type key; nil for a quest with no type.
+-- The quest's type atlas, size factor, box, type key and own map pin; nil for a
+-- quest with neither. Pin art fills about half its square, hence the factor 2.
 function EDGE.Type(questID, complete)
     local key = EDGE.cls[questID]
     if key == nil then
@@ -1508,6 +1678,8 @@ function EDGE.Type(questID, complete)
         if key == nil then return end
         EDGE.cls[questID] = key
     end
+    local pin = not complete and EQT.QuestPin(questID)
+    if pin then return pin.button.icon, 2, nil, key, pin end
     if not key then return end
     local art = EDGE.ART[key]
     return complete and art[2] or art[1], art[3], art[4], key
@@ -1590,10 +1762,12 @@ end
 function SyncItems()
     if not itemLayer or (#items == 0 and #EDGE.pool == 0 and itemN == 0) then return end
     if InCombatLockdown() then
+        EDGE.Strand()
         ns.CombatQueue.Defer("EQT_CustomItems", SyncItems)
         return
     end
     local n, g = 0, 0
+    EDGE.right, EDGE.top = frame:GetRight(), frame:GetTop()
     local top, bottom = scroll:GetTop(), scroll:GetBottom()
     if frame:IsVisible() and top then
         for i = 1, itemN do
@@ -1622,6 +1796,7 @@ function SyncItems()
                 if w.group then
                     -- Not on every scroll step: PreClick reads the target again anyway.
                     if b.armGen ~= EDGE.gen or b.armQ ~= b.questID then EDGE.Arm(b) end
+                    b:SetAlpha(1)
                 else
                     if b.itemID ~= w.itemID then
                         b.itemID = w.itemID
@@ -1961,6 +2136,7 @@ end
 local function Render()
     pending = false
     if not frame then return end
+    EQT.QuestListChanged()
     -- Hidden only for being empty: still render, to see the first quest come
     -- in. Hidden by anything else, the render waits for the next show.
     if not frame:IsShown() and not emptyOnly then stale = true; return end
@@ -1972,6 +2148,7 @@ local function Render()
     if not Cfg("customFlashUpdates") then wipe(prevObj) end
     itemN = 0
     EDGE.Begin()
+    Ring.Prey.Begin()
     wipe(timerEnd)
     timerN = 0
     local timers = C_QuestLog.GetQuestTimers()
@@ -2096,10 +2273,10 @@ local function Render()
     -- A fold rolling up over the rows dropped here keeps them until its end.
     if not (M and KeepRows()) then for i = used + 1, #lines do lines[i]:Hide() end end
     -- Rows no quest or recipe spanned this render (zone headers, a reused row)
-    -- take plain insets again.
+    -- take plain insets again; a section header's reach to the end of its sign.
     for i = 1, used do
         local l = lines[i]
-        if not l.spanned then SetInsets(l, 0, 0, 0) end
+        if not l.spanned then SetInsets(l, 0, l.kind == "zone" and l.signOut and -l.signOut or 0, 0) end
     end
 
     -- Retail: the quests its log lists, counted by the snapshot (EQT.logListed).
@@ -2130,11 +2307,13 @@ local function Render()
         EQT.RefitChrome(frame.bgHolder)
     end
     UpdateThumb()
+    Ring.Prey.End()
     -- Item cooldowns are heard only while a quest item button is wanted.
     if EDGE.AnyItem() ~= cdRegistered then
         cdRegistered = not cdRegistered
         if cdRegistered then evt:RegisterEvent("BAG_UPDATE_COOLDOWN") else evt:UnregisterEvent("BAG_UPDATE_COOLDOWN") end
     end
+    EQT.GoldEnd()
     SyncItems()
     ArmTick(GetTime())
     -- Unlock Mode keeps it shown, so the mover stays visible; so does the
@@ -2179,6 +2358,13 @@ function Queue()
     C_Timer.After(0, Render)
 end
 
+-- The quests listed, for the Quest Item Hotkey (_QoL.lua). A render keeps them
+-- current; with one skipped (hidden) or due they are gathered here.
+function EQT.CustomQuests()
+    if stale or pending then BuildList() end
+    return order
+end
+
 -- Options / profile entry point. A Distance sort re-sorts when the player
 -- stops moving.
 function EQT.RefreshCustom()
@@ -2216,6 +2402,9 @@ EllesmereUI.RefreshQuestTrackerRows = Queue
 -- through the secure overlay below, whose code edits the watch list.
 -------------------------------------------------------------------------------
 local function Untrack(questID)
+    -- Every quest is listed whatever its mark: one set here would drop the pin
+    -- now and hide the quest once Show All Quests goes off.
+    if Cfg("customShowAllQuests") then return end
     local db = CharDB()
     db.ctUntracked[questID] = true
     db.ctPinned[questID] = nil
@@ -2228,15 +2417,36 @@ local function TogglePin(questID)
     Queue()
 end
 
+-- The game abandons the quest marked for it, and marks the selected one: the
+-- selection is put back each time, as Blizzard's quest log does.
 local function Abandon(questID)
+    local function Mark(id)
+        C_QuestLog.SetSelectedQuest(id)
+        C_QuestLog.SetAbandonQuest()
+    end
+    -- The items the game destroys with the quest are read off the marked one.
+    local selected, marked = C_QuestLog.GetSelectedQuest(), C_QuestLog.GetAbandonQuest()
+    Mark(questID)
+    local names = {}
+    for _, itemID in ipairs(C_QuestLog.GetAbandonQuestItems() or {}) do
+        names[#names + 1] = C_Item.GetItemNameByID(itemID)
+    end
+    -- Blizzard's own question may be open for another quest: its Yes abandons
+    -- the marked one, so that mark is put back too.
+    if marked and marked ~= 0 then Mark(marked) end
+    C_QuestLog.SetSelectedQuest(selected)
+    local title = C_QuestLog.GetTitleForQuestID(questID) or ""
     EllesmereUI:ShowConfirmPopup({
         title       = ABANDON_QUEST,
-        message     = ABANDON_QUEST_CONFIRM:format(C_QuestLog.GetTitleForQuestID(questID) or ""),
+        message     = names[1] and ABANDON_QUEST_CONFIRM_WITH_ITEMS:format(title, table.concat(names, ", "))
+            or ABANDON_QUEST_CONFIRM:format(title),
         confirmText = ACCEPT,
         cancelText  = CANCEL,
+        outsidePanel = true,
         onConfirm   = function()
-            C_QuestLog.SetSelectedQuest(questID)
-            C_QuestLog.SetAbandonQuest()
+            local current = C_QuestLog.GetSelectedQuest()
+            Mark(questID)
+            C_QuestLog.SetSelectedQuest(current)
             C_QuestLog.AbandonQuest()
         end,
     })
@@ -2289,7 +2499,9 @@ local function ShowMenu(owner, questID)
     items[#items + 1] = { noLoc = true,
         text = CharDB().ctPinned[questID] and EllesmereUI.L("Unpin") or EllesmereUI.L("Pin to Top"),
         onClick = function() TogglePin(questID) end }
-    items[#items + 1] = { text = OBJECTIVES_STOP_TRACKING, noLoc = true, onClick = function() Untrack(questID) end }
+    if not Cfg("customShowAllQuests") then
+        items[#items + 1] = { text = OBJECTIVES_STOP_TRACKING, noLoc = true, onClick = function() Untrack(questID) end }
+    end
     -- Sharing a quest is refused in combat (a blocked action from addon code): the entry
     -- is greyed there, and a click after combat began with the menu open does nothing.
     if IsInGroup() and C_QuestLog.IsPushableQuest(questID) then
@@ -2333,7 +2545,8 @@ function OnLineClick(self, button)
         -- A click does what Quest Click Behavior says (customQuestClick; the
         -- old Quest Click's key is never read): Open Quest Details (in combat
         -- too), or Open Quest Log, the overlay's own click on Blizzard's
-        -- header, which reaches here only in combat or for a quest Blizzard's
+        -- header (which also completes a finished auto-complete quest under
+        -- either), which reaches here only in combat or for a quest Blizzard's
         -- tracker has no block for (then shown in our details window, out of
         -- combat). A click with a modifier held folds the quest, as the title's
         -- arrow does. Unset reads as Open Quest Log, the default (as the
@@ -2425,10 +2638,11 @@ end
 -- Shift by default) untracks the quest in the game's own watch list, so the
 -- quest log follows (or, with the chat box open, puts its link in chat); under
 -- Quest Click Behavior's Open Quest Log a plain left click goes to the header
--- too, which opens the quest log at the quest. Any other click goes to
--- PostClick, our own line click (a plain one opens Quest Details). Over a tracked recipe it takes every left and right click to the
--- recipe's block, whose own code opens the recipe, untracks it, links it or
--- opens its menu. Only for a quest or recipe Blizzard's tracker lists; placed by
+-- too, which opens the quest log at the quest, and on a finished auto-complete
+-- quest it always does, which completes it. Any other click goes to PostClick,
+-- our own line click (a plain one opens Quest Details). Over a tracked recipe
+-- it takes every left and right click to the recipe's block, whose own code
+-- opens the recipe, untracks it, links it or opens its menu. Only for a quest or recipe Blizzard's tracker lists; placed by
 -- screen position like the item buttons; out of combat only: it hides when
 -- combat starts, and a click then takes our own path (none for a recipe).
 -- Quest Details is our own window (Details.lua).
@@ -2470,11 +2684,12 @@ local function Overlay()
     -- other kind's row too): every left and right click. A quest: the untrack
     -- modifier, and the plain left click under Quest Click Behavior's Open
     -- Quest Log (Blizzard's header click opens the quest log at the quest;
-    -- otherwise a plain left click is our own, Quest Details). Unset reads as
-    -- Open Quest Log, the default.
+    -- otherwise a plain left click is our own, Quest Details) or on a quest
+    -- that click completes. Unset reads as Open Quest Log, the default.
     overlay.Arm = function(l, header)
         local recipe = l.kind ~= "quest"
-        local plain = header and (recipe or Cfg("customQuestClick") ~= "details")
+        local done = not recipe and EQT.CompletesOnClick(l.id)
+        local plain = header and (recipe or done or Cfg("customQuestClick") ~= "details")
         overlay:SetAttribute("type1", plain and "click" or nil)
         overlay:SetAttribute("clickbutton1", plain and header or nil)
         local untrack = UNTRACK_PREFIX[GetModifiedClick("QUESTWATCHTOGGLE") or ""]
@@ -2486,15 +2701,16 @@ local function Overlay()
         local right = header and recipe
         overlay:SetAttribute("type2", right and "click" or nil)
         overlay:SetAttribute("clickbutton2", right and header or nil)
-        overlay.header = header
+        overlay.header, overlay.done = header, done
     end
     -- Blizzard pools its blocks, and a render may have given the row another
-    -- entry since the hover: the click's target is read again at the click.
+    -- entry since the hover, or the quest is finished by now: the click's
+    -- target is read again at the click.
     overlay:SetScript("PreClick", function(self)
         if InCombatLockdown() then return end
         local l = self.line
         local header = l:IsVisible() and l.kind ~= "obj" and l.kind ~= "zone" and self.Resolve(l) or nil
-        if header ~= self.header then self.Arm(l, header) end
+        if header ~= self.header or l.kind == "quest" and EQT.CompletesOnClick(l.id) ~= self.done then self.Arm(l, header) end
     end)
     overlay:SetScript("PostClick", function(self, button)
         -- A recipe (retail: any other kind's row too): Blizzard's block took the click.
@@ -2830,6 +3046,7 @@ EQT.BlizzardPanel = BlizzardPanel  -- the spot retail's list follows on a preset
 local function TakeBlizzardSpot()
     local left, top, w, h = BlizzardPanel()
     if not left then return false end
+    left = EQT.DockedLeft() or left
     local c = EQT.DB()
     if (c.customWidth or DEF_WIDTH) == DEF_WIDTH then
         c.customWidth = Clamp(math.floor(w + 0.5), WIDTH_MIN, WIDTH_MAX)
@@ -2842,6 +3059,7 @@ local function TakeBlizzardSpot()
                              x = math.floor(left + 0.5), y = math.floor(top + 0.5) })
     return true
 end
+EQT.TakeBlizzardSpot = TakeBlizzardSpot  -- Compare Profiles, on its copy (S.login, EUI_Profiles_Compare.lua)
 
 -- The profile's spot and width, the spot taken from Blizzard's tracker first
 -- when the profile has none. Until that tracker is placed (it is not yet at
@@ -2978,25 +3196,31 @@ local function BuildFrame()
     track.bg:SetColorTexture(1, 1, 1, 0.05)
     track:Hide()
 
-    -- Draggable thumb; OnUpdate only while dragging.
+    -- Draggable thumb; OnUpdate only while dragging, and on the scroll frame,
+    -- which stays shown when the list shrinks to fit and hides the thumb.
     thumb = CreateFrame("Frame", nil, track)
     thumb:SetWidth(BAR_W)
     thumb:EnableMouse(true)
     thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
     thumb.tex:SetAllPoints()
     thumb.tex:SetColorTexture(1, 1, 1, 0.3)
-    local function OnDrag(self)
+    local function EndDrag() scroll:SetScript("OnUpdate", nil); UpdateHover() end
+    local function OnDrag()
+        -- A thumb hidden while held never sees its release.
+        if not IsMouseButtonDown(thumb.button) then EndDrag(); return end
+        if not thumb:IsVisible() then return end
         local _, cy = GetCursorPosition()
-        local dy = (self.startY - cy) / self:GetEffectiveScale()
-        local free = viewH - (HEADER_H - LIST_TOP) - self:GetHeight()
-        if free > 0 then ScrollTo(self.startScroll + dy * MaxScroll() / free) end
+        local dy = (thumb.startY - cy) / thumb:GetEffectiveScale()
+        local free = viewH - (HEADER_H - LIST_TOP) - thumb:GetHeight()
+        if free > 0 then ScrollTo(thumb.startScroll + dy * MaxScroll() / free) end
     end
-    thumb:SetScript("OnMouseDown", function(self)
+    thumb:SetScript("OnMouseDown", function(self, button)
         local _, cy = GetCursorPosition()
+        self.button = button
         self.startY, self.startScroll = cy, scroll:GetVerticalScroll()
-        self:SetScript("OnUpdate", OnDrag)
+        scroll:SetScript("OnUpdate", OnDrag)
     end)
-    thumb:SetScript("OnMouseUp", function(self) self:SetScript("OnUpdate", nil); UpdateHover() end)
+    thumb:SetScript("OnMouseUp", EndDrag)
 
     ApplySpot()
     ApplyBackground()
@@ -3021,6 +3245,7 @@ end
 local FIGHT_STATIC = {
     visOnlyInstances = true, visHideInstances = true,
     visOnlyDungeons  = true, visHideDungeons  = true,
+    visOnlyMythicPlus = true, visHideMythicPlus = true,
     visOnlyHousing   = true, visHideHousing   = true,
     visOnlyResting   = true, visHideResting   = true,
 }
@@ -3047,6 +3272,14 @@ end
 function UpdateVisibility()
     if not frame then return end
     local vis = not Blocked() and EllesmereUI.EvalVisibility(EQT.DB())
+    -- The hover scan keeps its answer until the visibility dispatcher's next event,
+    -- and a boss pull, a pet battle or the Mythic+ Timer is none: a verdict that
+    -- turns the hover on or off drops the kept answer. An empty list never hovers.
+    local hoverable = vis == "mouseover" and not empty
+    if hoverable ~= frame.hoverable then
+        frame.hoverable = hoverable
+        EllesmereUI.InvalidateMouseoverTarget(frame)
+    end
     -- Retail's kept Blizzard frames show and hide with the tracker (empty or not).
     EQT.KeptVisible(vis and true or false)
     -- An empty tracker that would otherwise show is hidden with its renders
@@ -3054,8 +3287,11 @@ function UpdateVisibility()
     emptyOnly = (vis and empty) and true or false
     if emptyOnly and stale then Queue() end
     if not vis or empty then frame:Hide(); return end
+    -- Under the cursor the hover scan owns the alpha: it writes only on a change
+    -- of its own, so a revealed tracker faded here would stay invisible.
+    local hovered = vis == "mouseover" and frame:IsShown() and frame:IsMouseOver()
     frame:Show()
-    frame:SetAlpha(vis == "mouseover" and 0 or 1)
+    if not hovered then frame:SetAlpha(vis == "mouseover" and 0 or 1) end
 end
 
 -------------------------------------------------------------------------------
@@ -3100,6 +3336,8 @@ evt:SetScript("OnEvent", function(_, event, questID, added)
             if b:IsShown() then UpdateItemCooldown(b) end
         end
         return
+    elseif event == "PLAYER_MONEY" then
+        if not EQT.GoldMoved() then return end
     elseif event == "EDIT_MODE_LAYOUTS_UPDATED" then
         SeedSoon()
         return
@@ -3121,8 +3359,13 @@ evt:SetScript("OnEvent", function(_, event, questID, added)
         db.ctPinned[questID] = nil
         prevObj[questID] = nil
     elseif event == "ENCOUNTER_START" or event == "ENCOUNTER_END" or event == "PLAYER_ENTERING_WORLD" then
-        if event == "PLAYER_ENTERING_WORLD" then worldReady = true end
-        inEncounter = event == "ENCOUNTER_START"
+        if event == "PLAYER_ENTERING_WORLD" then
+            worldReady = true
+            -- A fight under way at a reload or a loading screen sends no second start.
+            inEncounter = C_InstanceEncounter.IsEncounterInProgress()
+        else
+            inEncounter = event == "ENCOUNTER_START"
+        end
         UpdateVisibility()
     end
     if seedWait then SeedSoon() end
@@ -3168,12 +3411,15 @@ function EQT.KeptVisible() end                -- (shown): the kept frames follow
 function EQT.KeptDirty() end                  -- the kept frames or the list's area changed: measured again
 function EQT.KeptPopupsDirty() end            -- only Blizzard's pop-up blocks over their rows (a scroll)
 function EQT.KeptSweep() end                  -- (module): a muted module of Blizzard's placed a block
+function EQT.KeptModule() end                 -- (module): a module of Blizzard's was muted (once each)
 function EQT.KeptLook() end                   -- the header look or the background's paint changed
 function EQT.InitRetail() end                 -- the end of InitCustom
 function EQT.QuestGroup() end                 -- (questID): a group of its own under Group Quests by Zone
 function EQT.Following() return false end     -- the list follows Blizzard's tracker (a preset layout)
 function EQT.FollowSpot() end                 -- the list's spot while it follows (a point), else nil
 function EQT.FollowMaxH() end                 -- its max height while it follows, else nil
+function EQT.DockedLeft() end                 -- the left edge of a list Blizzard's tracker is docked to, else nil
+function EQT.QuestListChanged() end           -- a render is due: the Quest Item Hotkey scans again (_QoL.lua)
 EQT.cardKinds = { quest = true }              -- row kinds whose hover shows the quest card
 
 -- The row pool for those files, laid out as the recipes are (AddRecipes).
@@ -3273,13 +3519,29 @@ EQT.CustomRows = {
     end,
 }
 
+-- Compare Profiles (EUI_Profiles_Compare.lua): a profile on the other tracker
+-- than the one in use keeps its spot in that tracker's own field, which the
+-- registered element does not read. Read only.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIQuestTracker = function()
+    local qt = EQT.DB()
+    local custom = ns.CustomTrackerWanted(qt)
+    if custom == ns.UseCustomTracker() then return {} end
+    local p = qt.position
+    if custom then p = qt.customPos and GrowSpot() end
+    p = p or {}
+    local x = p.x and p.x - (p.dockX or 0)
+    return { { key = UNLOCK_KEY, own = true, point = p.point, relPoint = p.relPoint, x = x, y = p.y } }
+end
+
 function EQT.InitCustom()
     EQT.MuteBlizzardTracker()
     EQT.InitTrackerFonts()
     BuildFrame()
 
     EQT.UpdateVisibility    = UpdateVisibility
-    EQT.RefreshStateDriver  = UpdateVisibility
+    -- The shared pass, not the bare updater: the mouseover scan drops its cached answer.
+    EQT.RefreshStateDriver  = EllesmereUI.RequestVisibilityUpdate
     EQT.ApplyBackground     = ApplyBackground
     EQT.RefreshFonts        = RefreshFonts
     EQT.RestyleAll          = function() ApplyBackground(); RefreshFonts() end
@@ -3294,7 +3556,7 @@ function EQT.InitCustom()
     for _, e in ipairs(EVENTS) do evt:RegisterEvent(e) end
     EllesmereUI.RegisterVisibilityUpdater(UpdateVisibility)
     EllesmereUI.RegisterMouseoverTarget(frame, function()
-        return not Blocked() and EllesmereUI.VisWantsMouseover(EQT.DB(), "visibility")
+        return not empty and not Blocked() and EllesmereUI.EvalVisibility(EQT.DB()) == "mouseover"
     end)
     EllesmereUI.RegAccent({ type = "callback", fn = EQT.RestyleAll })
 
@@ -3330,6 +3592,13 @@ function EQT.InitCustom()
             if h then EQT.Set("customMaxHeight", Clamp(math.floor(h + 0.5), HEIGHT_MIN, HEIGHT_MAX)) end
             if EllesmereUI._unlockActive then frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT) end
             Queue()
+        end,
+        sizeStore = function()
+            return EQT.DB(), { "customWidth", "customMaxHeight" }, function()
+                frame:SetWidth(EQT.ListWidth())
+                if EllesmereUI._unlockActive then frame:SetHeight(Cfg("customMaxHeight") or DEF_HEIGHT) end
+                Queue()
+            end
         end,
         savePos  = function(_, point, relPoint, x, y)
             if not point then return end

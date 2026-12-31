@@ -95,6 +95,7 @@ local function UpdateRow(row)
 end
 
 local function Hook()
+    if LFGBrowseSearchEntryMixin then return end  -- hooked below
     hooksecurefunc("LFGBrowseSearchEntry_Update", UpdateRow)
 end
 
@@ -117,6 +118,15 @@ local function Apply()
     hooked = true
     EventUtil.ContinueOnAddOnLoaded("Blizzard_GroupFinder_VanillaStyle", Hook)
 end
+
+-- WoW Forever 1.60.2: Update is a method each row copies from its mixin as it is
+-- made, so the hook goes in as the window loads, on or off; UpdateRow returns at
+-- once while the setting is off.
+EventUtil.ContinueOnAddOnLoaded("Blizzard_GroupFinder_VanillaStyle", function()
+    if LFGBrowseSearchEntryMixin then
+        hooksecurefunc(LFGBrowseSearchEntryMixin, "Update", UpdateRow)
+    end
+end)
 
 -- Options-page entry points.
 EllesmereUI._LFGZones = {

@@ -177,6 +177,13 @@ local function CreateBarFrame(info)
             -- passes cannot rely on (it fires before the state driver runs)
             if ns._eabRangePageEdge then ns._eabRangePageEdge(f._barKey) end
             if ns._eabQueueGlowRescan then ns._eabQueueGlowRescan() end
+            -- The quality diamonds belong to the page's items.
+            if ns._eabRankPageEdge then ns._eabRankPageEdge(f._barKey) end
+            -- Hide Charge Count at 0 and Charge Numbers go by the page's actions.
+            ns._eabCountPageEdge(f._barKey)
+            -- An empty slot on the new page resets its keybind to white, and
+            -- no event repaints it: put the bar's custom color back now.
+            EAB:ReapplyBarHotkeyColors(f._barKey, true)
             -- WoW Forever: the Swing Timer swipe finds its buttons again.
             if ns.AB_SwingSweepPageEdge then ns.AB_SwingSweepPageEdge() end
         end
@@ -663,7 +670,7 @@ local function CaptureBlizzardDefaults()
                 local hasAny = false
                 for i = 1, numToCheck do
                     local btn = _G[info.blizzBtnPrefix .. i]
-                    if btn and btn.action and HasAction(btn.action) then
+                    if btn and btn.action and C_ActionBar.HasAction(btn.action) then
                         hasAny = true
                         break
                     end

@@ -7,7 +7,9 @@ if EllesmereUI.IS_FOREVER then return end -- no premade group list on WoW Foreve
 --
 --  Quick Signup (quickSignup): double-clicking a group listing signs up, the
 --  Sign Up dialog confirms itself, and the Dungeon Finder role check accepts
---  itself with the saved roles. Holding Shift keeps either dialog open.
+--  itself with the saved roles (a battleground's with the saved PvP roles);
+--  while Blizzard greys its Accept out, it waits for the player.
+--  Holding Shift keeps either dialog open.
 --
 --  Persistent Signup Note (persistSignupNote, the note in signupNote): the
 --  Sign Up dialog keeps the note typed into it between sign-ups, and a Copy
@@ -86,7 +88,17 @@ local function InstallQuickSignupHooks()
         if not UnitInParty("player") then return end
         -- Holding Shift skips the auto role-check accept
         if IsShiftKeyDown() then return end
+        -- A battleground check: Blizzard has ticked the saved PvP roles, and
+        -- Accept saves what is ticked as those. It greys Accept out with none
+        -- ticked: that one is the player's to answer.
+        local _, _, _, _, _, isBGRoleCheck = GetLFGRoleUpdate()
+        if isBGRoleCheck then
+            if LFDRoleCheckPopupAcceptButton:IsEnabled() then LFDRoleCheckPopupAcceptButton:Click() end
+            return
+        end
         local leader, tank, healer, dps = GetLFGRoles()
+        -- No role saved: the player's to answer
+        if not (tank or healer or dps) then return end
         if LFDRoleCheckPopupRoleButtonTank.checkButton:IsEnabled() then
             LFDRoleCheckPopupRoleButtonTank.checkButton:SetChecked(tank)
         end
@@ -96,8 +108,8 @@ local function InstallQuickSignupHooks()
         if LFDRoleCheckPopupRoleButtonDPS.checkButton:IsEnabled() then
             LFDRoleCheckPopupRoleButtonDPS.checkButton:SetChecked(dps)
         end
-        LFDRoleCheckPopupAcceptButton:Enable()
-        LFDRoleCheckPopupAcceptButton:Click()
+        -- Greyed out too when the dungeon takes none of the saved roles
+        if LFDRoleCheckPopupAcceptButton:IsEnabled() then LFDRoleCheckPopupAcceptButton:Click() end
     end)
 end
 

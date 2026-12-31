@@ -164,14 +164,14 @@ local function RegisterPABCustomUnlock()
                 return { point = pos.point, relPoint = pos.relPoint, x = x, y = y }
             end,
             -- Raw stored position for spec-override layers, as in MakeBarElement.
-            loadRawPosition = function()
+            loadRawPos = function()
                 local b = isBuff and ns.PAB_GetCustomBuffBar(barId) or ns.PAB_GetCustomDebuffBar(barId)
                 local pos = b and b.pos
                 if not pos then return nil end
                 return { point = pos.point, relPoint = pos.relPoint, x = pos.x, y = pos.y,
                     design = pos.design }
             end,
-            saveRawPosition = function(_, p)
+            saveRawPos = function(_, p)
                 local b = isBuff and ns.PAB_GetCustomBuffBar(barId) or ns.PAB_GetCustomDebuffBar(barId)
                 if not (b and p and p.point) then return end
                 b.pos = { point = p.point, relPoint = p.relPoint or p.point,
@@ -561,3 +561,41 @@ I.customDebuffContainers, I.customDebuffParents = customDebuffContainers, custom
 I.RegisterPABCustomUnlock = RegisterPABCustomUnlock
 I.ReloadAllCustomBars = ReloadAllCustomBars
 I.broken = false
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the custom bars the profile in
+-- use shows (every list and spec bucket, active as in isHidden), as plain
+-- geometry in UIParent units, read only, so a bar only the other profile has
+-- gets a ghost where it has no mover. A bar never placed is not listed.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.PlayerAuraBarsCustom = function()
+    local out, ids = {}, {}
+    local function Collect(list, isBuff)
+        for _, bar in ipairs(list or {}) do
+            if type(bar) == "table" and bar.id ~= nil then ids[#ids + 1] = { bar.id, isBuff } end
+        end
+    end
+    Collect(ns.PAB_CustomBuffBars(), true)
+    Collect(ns.PAB_CustomDebuffBars(), false)
+    local st = PAB() and PAB().pabSpecBars
+    for _, b in pairs(st or {}) do
+        Collect(b.buffBars, true)
+        Collect(b.debuffBars, false)
+    end
+    for _, e in ipairs(ids) do
+        local id, isBuff = e[1], e[2]
+        local bar, bk
+        if isBuff then bar, bk = ns.PAB_GetCustomBuffBar(id) else bar, bk = ns.PAB_GetCustomDebuffBar(id) end
+        local pos = bar and bar.pos
+        if pos and pos.point and ns.PAB_BarActive(bar, bk) then
+            local ok, grid = pcall(ComputeGrid, isBuff, bar)
+            if ok and grid then
+                local x, y = BarAnchorOffset(nil, bar, grid, pos)
+                out[#out + 1] = { key = (isBuff and "PAB_CustomBuff_" or "PAB_CustomDebuff_") .. id,
+                    label = EllesmereUI.Lf("PAB: %1$s", bar.name or EllesmereUI.L(isBuff and "Buff Bar" or "Debuff Bar")),
+                    w = grid.width, h = grid.height,
+                    point = pos.point, relPoint = pos.relPoint or pos.point, x = x or 0, y = y or 0 }
+            end
+        end
+    end
+    return out
+end

@@ -784,15 +784,9 @@ end
 
 local function GateOK()
     if not EnabledForClass() then return false end
-    -- Both spellings are live in this codebase (the options pages use the
-    -- C_ namespace, the modules the globals); take whichever answers.
-    local idx = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization
-        and C_SpecializationInfo.GetSpecialization())
-        or (GetSpecialization and GetSpecialization())
+    local idx = C_SpecializationInfo.GetSpecialization()
     if not idx then return false end
-    local specID = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo
-        and C_SpecializationInfo.GetSpecializationInfo(idx))
-        or (GetSpecializationInfo and GetSpecializationInfo(idx))
+    local specID = C_SpecializationInfo.GetSpecializationInfo(idx)
     if specID ~= ARCANE_SPEC_ID then return false end
     if C_ClassTalents and C_ClassTalents.GetActiveHeroTalentSpec then
         local ok, tree = pcall(C_ClassTalents.GetActiveHeroTalentSpec)
@@ -880,7 +874,7 @@ local function EnsureGateEvents()
     if not S.evGate then
         S.evGate = true
         S.ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-        S.ev:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+        S.ev:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
         S.ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
         S.ev:RegisterEvent("TRAIT_CONFIG_UPDATED")
     end
@@ -995,7 +989,7 @@ function ns.AS_MakeUnlockElement(MK)
 
     if not S.unlockHooked and EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
         S.unlockHooked = true
-        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, function(active)
+        local function OnUnlock(active)
             if active then
                 if EnabledForClass() then
                     Activate()
@@ -1005,7 +999,8 @@ function ns.AS_MakeUnlockElement(MK)
                 HideSample()
                 if ns.AS_Apply then ns.AS_Apply() end
             end
-        end)
+        end
+        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
     end
 
     return MK({

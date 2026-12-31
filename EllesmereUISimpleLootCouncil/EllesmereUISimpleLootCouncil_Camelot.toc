@@ -5,11 +5,11 @@
 ## Notes: Lets a raid's loot council vote on item distribution over addon comms.
 ## Author: Laxx
 ## X-License: All Rights Reserved
-## Version: 10.2.3
+## Version: 10.2.9
 ## DefaultState: disabled
-## X-SLC-Version: 1.5.0
-## X-SLC-Commit: 6a3def9d5d4d
-## X-SLC-Port-Commit: 480a01389940
+## X-SLC-Version: 1.6.0
+## X-SLC-Commit: 7e6c53057eab
+## X-SLC-Port-Commit: e126a8a35c44
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUISimpleLootCouncilDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga

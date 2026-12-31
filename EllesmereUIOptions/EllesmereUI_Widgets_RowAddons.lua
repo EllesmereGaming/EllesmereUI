@@ -141,8 +141,7 @@ function CogDot.Mark(id)
     end
     for b in pairs(CogDot.live) do
         if b._euiCogId == id then
-            b._euiCogPulse:Stop()
-            b._euiCogNote:Hide()
+            CogDot.Off(b)
         end
     end
 end
@@ -175,6 +174,7 @@ function CogDot.Fit(L, k)
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", layer, "TOPLEFT", x, (2 - i) * step - y)
     end
+    if not L.note then return end
     -- Its outer edge reaches as far past the column's left edge as the same
     -- spot to the right would past its right edge, so the rounding mirrors.
     -- Kept inside the button, which a small cog's rounded sizes can leave.
@@ -190,6 +190,52 @@ function CogDot.Fit(L, k)
     ring:SetSize(n, n)
     ring:ClearAllPoints()
     ring:SetPoint("CENTER", note, "CENTER")
+end
+
+-- The notification dot and its pulse ring, built the first time the cog shows
+-- the dot (an edit, a search hit): most cogs never do. Placed by a full fit.
+function CogDot.Make(btn)
+    local L = btn._euiCogLayer
+    local layer = L._frame
+    local ring = layer:CreateTexture(nil, "OVERLAY")
+    local note = layer:CreateTexture(nil, "OVERLAY", nil, 1)
+    L.note, L.ring = note, ring
+    local r, g, b = EllesmereUI.GetAccentColor()
+    note:SetVertexColor(r, g, b, 1)
+    ring:SetVertexColor(r, g, b, 1)
+    ring:SetAlpha(0)
+    -- Keyed by the textures: the page pool forgets the entries when it resets them.
+    EllesmereUI.RegAccent({ type = "vertex", obj = note })
+    EllesmereUI.RegAccent({ type = "vertex", obj = ring })
+    local pulse = ring:CreateAnimationGroup()
+    local grow = pulse:CreateAnimation("Scale")
+    grow:SetScaleFrom(1, 1)
+    grow:SetScaleTo(2.6, 2.6)
+    grow:SetOrigin("CENTER", 0, 0)
+    grow:SetDuration(0.9)
+    grow:SetSmoothing("OUT")
+    local fade = pulse:CreateAnimation("Alpha")
+    fade:SetFromAlpha(0.7)
+    fade:SetToAlpha(0)
+    fade:SetDuration(0.9)
+    fade:SetSmoothing("OUT")
+    pulse:SetLooping("REPEAT")
+    pulse:SetScript("OnLoop", CogDot.PulseLoop)
+    btn._euiCogNote, btn._euiCogPulse = note, pulse
+    L.wp = nil
+    L:Fit()
+end
+
+-- The dot and its pulse off; nothing to do on a cog that never showed it.
+function CogDot.Off(btn)
+    if not btn._euiCogNote then return end
+    btn._euiCogPulse:Stop()
+    btn._euiCogNote:Hide()
+end
+
+function CogDot.Shown(btn)
+    local note = btn._euiCogNote
+    return note ~= nil and note:IsShown()
 end
 
 -- The pulse: a ring of the dot's color grows from it and fades, three times.
@@ -215,7 +261,7 @@ function CogDot.Edited(id)
     for b in pairs(CogDot.live) do
         if b._euiCogId == id and b._euiCogState then
             b._euiCogState()
-            if b._euiCogNote:IsShown() and b:IsVisible() then
+            if CogDot.Shown(b) and b:IsVisible() then
                 up = true
                 CogDot.Pulse(b)
             end
@@ -231,8 +277,7 @@ function CogDot.PanelClosed()
     local edited = CogDot.edited
     for b in pairs(CogDot.live) do
         if edited[b._euiCogId] then
-            b._euiCogPulse:Stop()
-            b._euiCogNote:Hide()
+            CogDot.Off(b)
         end
     end
     wipe(edited)
@@ -254,7 +299,7 @@ end
 -- tip with it, unseen: the next change shows it again. A pulse stops with it.
 local function CogHidden(self)
     if self == cogTipCog then HideCogTip() end
-    self._euiCogPulse:Stop()
+    if self._euiCogPulse then self._euiCogPulse:Stop() end
     if self._euiSearchHit then
         self._euiSearchHit = nil
         self._euiCogState()
@@ -287,7 +332,7 @@ local function LightCog(btn, on)
     btn._euiSearchLit = on or nil
     if not btn._euiCogState then return end
     btn._euiCogState()
-    if on and btn._euiCogNote:IsShown() and btn:IsVisible() then CogDot.Pulse(btn) end
+    if on and CogDot.Shown(btn) and btn:IsVisible() then CogDot.Pulse(btn) end
 end
 
 local function LightIfHighlighted(btn)
@@ -582,7 +627,17 @@ end
 local function BuildInlineCog(rgn, opts)
     -- No-op until the optional EllesmereUI_GlobalSearch.lua defines it.
     local searchKey = EllesmereUI._RegisterCogSearch and EllesmereUI._RegisterCogSearch(rgn, opts)
-    if EllesmereUI._prebuilding then return end
+    EllesmereUI.CompareCogChecklists(rgn, opts)
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the rows BuildCogPopup's capture adds to
+        -- captureRegion.
+        local cap = EllesmereUI._comparePrebuild and EllesmereUI._PrebuildCapture
+        if cap and opts.captureRegion then
+            local function Capture(acc) cap(opts.captureRegion, acc) end
+            for _, sec in ipairs(opts.sections or { opts }) do EllesmereUI._EachCogCapture(sec.rows or {}, Capture) end
+        end
+        return
+    end
     -- A disabled cog with no tooltip of its own explains itself with its host control's requirement.
     local tipSrc = (opts.disabled and not opts.disabledTooltip) and rgn._cfg or opts
     if opts.disabled and not (tipSrc and tipSrc.disabledTooltip) and EllesmereUI.IsDevModeActive() then
@@ -596,48 +651,25 @@ local function BuildInlineCog(rgn, opts)
     PP.Point(btn, "RIGHT", opts.anchorTo or (opts.chain ~= false and rgn._lastInline) or rgn._control or rgn, opts.relPoint or "LEFT", -(opts.gap or 8), 0)
     if opts.chain ~= false then rgn._lastInline = btn end
     btn:SetFrameLevel(rgn:GetFrameLevel() + 5)
-    local tex, L, note, id, hostCfg
+    local tex, L, id, hostCfg
     if paint then
         tex = btn:CreateTexture(nil, "OVERLAY")
         tex:SetTexture(opts.icon)
         tex:SetAllPoints()
         btn._icon = tex
     else
-        -- The three dots, the notification dot and its pulse ring: white and
-        -- accent art on a pixel layer, placed in whole pixels (CogDot.Fit).
+        -- The three dots: white art on a pixel layer, placed in whole pixels
+        -- (CogDot.Fit); the notification dot joins them when it first shows
+        -- (CogDot.Make).
         L = EllesmereUI.MakePixelLayer(btn, CogDot.Fit)
         local layer = L._frame
         L[1] = layer:CreateTexture(nil, "ARTWORK")
         L[2] = layer:CreateTexture(nil, "ARTWORK")
         L[3] = layer:CreateTexture(nil, "ARTWORK")
-        local ring = layer:CreateTexture(nil, "OVERLAY")
-        note = layer:CreateTexture(nil, "OVERLAY", nil, 1)
-        L.note, L.ring = note, ring
-        local r, g, b = EllesmereUI.GetAccentColor()
-        note:SetVertexColor(r, g, b, 1)
-        ring:SetVertexColor(r, g, b, 1)
-        ring:SetAlpha(0)
-        -- Keyed by the textures: the page pool forgets the entries when it resets them.
-        EllesmereUI.RegAccent({ type = "vertex", obj = note })
-        EllesmereUI.RegAccent({ type = "vertex", obj = ring })
-        local pulse = ring:CreateAnimationGroup()
-        local grow = pulse:CreateAnimation("Scale")
-        grow:SetScaleFrom(1, 1)
-        grow:SetScaleTo(2.6, 2.6)
-        grow:SetOrigin("CENTER", 0, 0)
-        grow:SetDuration(0.9)
-        grow:SetSmoothing("OUT")
-        local fade = pulse:CreateAnimation("Alpha")
-        fade:SetFromAlpha(0.7)
-        fade:SetToAlpha(0)
-        fade:SetDuration(0.9)
-        fade:SetSmoothing("OUT")
-        pulse:SetLooping("REPEAT")
-        pulse:SetScript("OnLoop", CogDot.PulseLoop)
         L:Fit()
         id = CogDot.Id(CogDot.Key(rgn, opts))
         hostCfg = rgn._cfg
-        btn._euiCogId, btn._euiCogNote, btn._euiCogPulse = id, note, pulse
+        btn._euiCogId, btn._euiCogLayer = id, L
         -- The options search marks it (MarkSearchCog) after jumping to one of its rows,
         -- and the page's own search finds its rows (EllesmereUI._InlineCogMatch).
         btn._euiSearchKey = searchKey
@@ -695,8 +727,12 @@ local function BuildInlineCog(rgn, opts)
             -- shows on its setting (LightCog), opened before or not.
             if not hit then btn._euiSearchLit = nil end
             if hit and btn._euiSearchLit and not off then dot = true end
-            note:SetShown(dot)
-            if not dot then btn._euiCogPulse:Stop() end
+            if dot then
+                if not btn._euiCogNote then CogDot.Make(btn) end
+                btn._euiCogNote:Show()
+            else
+                CogDot.Off(btn)
+            end
         end
         if block then block:SetShown(off and true or false) end
     end
@@ -1153,6 +1189,8 @@ local function BuildLessCommonLink(parent, y, sectionKey, label, expanded)
 end
 
 local function BuildLessCommonExpander(parent, y, sectionKey, label)
+    -- Rows built from here to FinishLessCommonExpander carry the section in the search index, so a jump to one can expand it (ExpandLessCommonSection).
+    EllesmereUI._searchLessCommon = sectionKey
     -- Hidden search pre-build: always build the wrapped rows so they register in the global search index; no link (the page is never shown).
     if EllesmereUI._prebuilding then return true, y end
     -- This page reads the search flag: a search transition rebuilds it (SetLessCommonSearchActive).
@@ -1165,11 +1203,15 @@ local function BuildLessCommonExpander(parent, y, sectionKey, label)
     if EllesmereUI._widgetInternals._motion then NoteBand(parent, sectionKey, y) end
     -- Expanded: render nothing here -- the caller builds the rows, then FinishLessCommonExpander places the "Hide ..." link below them.
     if sess[sectionKey] then return true, y end
+    EllesmereUI._searchLessCommon = nil
+    -- The rows left out here register nothing: the search index pass builds this page although it is cached (IndexedLive in EllesmereUI_GlobalSearch.lua). On the page's wrapper, so the next build starts without it.
+    parent._lessCommonUnbuilt = true
     return false, BuildLessCommonLink(parent, y, sectionKey, label, false)
 end
 
 -- Call after the wrapped rows (safe to call unconditionally: no-ops while the section is collapsed, during the search pre-build or during an active search).
 local function FinishLessCommonExpander(parent, y, sectionKey, label)
+    EllesmereUI._searchLessCommon = nil
     if EllesmereUI._prebuilding then return y end
     EllesmereUI._passReadSearchFlag = true
     if EllesmereUI._lessCommonSearchActive then return y end
@@ -1184,6 +1226,17 @@ local function SetLessCommonSearchActive(active)
     if (EllesmereUI._lessCommonSearchActive or false) == active then return end
     EllesmereUI._lessCommonSearchActive = active
     if EllesmereUI._InvalidateSearchSensitive() and not EllesmereUI._selectingPage then
+        EllesmereUI:RefreshPage(true)
+    end
+end
+
+-- A search result inside a less-common section was picked: the section is expanded for the session, as its link does, so the row outlives the search. Called before the jump clears the box, whose rebuild then shows the rows; with no search active the built pages are redone here.
+local function ExpandLessCommonSection(sectionKey)
+    local sess = EllesmereUI._lessCommonExpanded
+    if not sess then sess = {}; EllesmereUI._lessCommonExpanded = sess end
+    if sess[sectionKey] then return end
+    sess[sectionKey] = true
+    if not EllesmereUI._lessCommonSearchActive and EllesmereUI._InvalidateSearchSensitive() then
         EllesmereUI:RefreshPage(true)
     end
 end
@@ -1226,11 +1279,30 @@ EllesmereUI.INLINE_SWATCH_SIZE = 21
 local function BuildInlineSwatches(region, swatches, opts)
     EllesmereUI._RegisterGradientSearch(region, swatches)
     -- Hidden search pre-build: swatches index nothing more and the pre-built page is never shown, so none are built (its regions are stand-ins with no frame to build on).
-    if EllesmereUI._prebuilding then return end
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the settings the swatches would add to the slot, in build order.
+        local cap = EllesmereUI._comparePrebuild and EllesmereUI._PrebuildCapture
+        if cap then
+            for i = #swatches, 1, -1 do
+                local sc = swatches[i]
+                if sc.gradientPicker and EllesmereUI._GradientCaptureAccessors then
+                    for _, acc in ipairs(EllesmereUI._GradientCaptureAccessors(sc)) do cap(region, acc) end
+                elseif sc.getValue and sc.setValue then
+                    cap(region, { type = "colorpicker", hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue,
+                        text = EllesmereUI.SwatchName(sc.tooltip), cmpSwatch = sc })
+                end
+            end
+            if rawget(region, "_noCapture") ~= true then EllesmereUI.CompareSwatchChoice(region, swatches, nil, "Color") end
+        end
+        return
+    end
     opts = opts or {}
     local level = region:GetFrameLevel() + 3
     local anchorTo = region._lastInline or region._control
     local gsc = EllesmereUI.GradientOf(swatches)
+    -- Compare Profiles: the swatch the list's clicks chose
+    local choiceFrames = {}
+    if not region._noCapture then EllesmereUI.CompareSwatchChoice(region, swatches, choiceFrames, "Color") end
     for i = #swatches, 1, -1 do
         local sc = swatches[i]
         local swatch, updateSwatch
@@ -1239,10 +1311,13 @@ local function BuildInlineSwatches(region, swatches, opts)
             swatch, updateSwatch = EllesmereUI.BuildGradientSwatch(region, level, sc, size)
         else
             swatch, updateSwatch = BuildColorSwatch(region, level, sc.getValue, sc.setValue, sc.hasAlpha, size, sc.bindPicker)
+            -- Compare Profiles: the swatch's tooltip names its card line
+            EllesmereUI.NameCaptureAccessor(region, sc.getValue, EllesmereUI.SwatchName(sc.tooltip), sc)
         end
         PP.Point(swatch, "RIGHT", anchorTo, "LEFT", -8, 0)
         anchorTo = swatch
         region._lastInline = swatch
+        choiceFrames[i] = swatch
         if sc.gradient then PaintSwatchGradient(swatch, sc.gradient) end
         if sc.onClick then
             swatch._eabOrigClick = swatch:GetScript("OnClick")
@@ -1321,13 +1396,33 @@ local FILL_STOPS = {
     { def = { r = 0xE3/255, g = 0x30/255, b = 0x30/255 }, tip = "Health bar color at empty (0%) health" },
 }
 local function BuildFillColorSwatches(region, opts)
-    if EllesmereUI._prebuilding then return end
-    local level = region:GetFrameLevel() + 3
-    local anchor = region._lastInline or region._control
-    local custom, updateCustom = BuildColorSwatch(region, level, function()
+    local function GetCustom()
         local r, g, b = opts.getCustom()
         return r, g, b, 1
-    end, opts.setCustom, false, EllesmereUI.INLINE_SWATCH_SIZE)
+    end
+    local function StopGetter(i)
+        local def, key = FILL_STOPS[i].def, opts.keys[i]
+        return function()
+            local c = opts.getStop(key) or def
+            return c.r, c.g, c.b, 1
+        end
+    end
+    -- Compare Profiles: Custom Color is the choice the dropdown's "custom" makes.
+    local choice = { onClick = opts.setCustom, refreshAlpha = function() return opts.mode() == "custom" and 1 or 0.3 end }
+    if EllesmereUI._prebuilding then
+        -- Compare Profiles' row pass: the colors the swatches below add, in their order.
+        EllesmereUI.PrebuildSwatchCapture(region, GetCustom, opts.setCustom, false)
+        EllesmereUI.NameCaptureAccessor(region, GetCustom, nil, choice)
+        for i = 3, 1, -1 do
+            local key = opts.keys[i]
+            EllesmereUI.PrebuildSwatchCapture(region, StopGetter(i), function(r, g, b) opts.setStop(key, r, g, b) end, false)
+        end
+        return
+    end
+    local level = region:GetFrameLevel() + 3
+    local anchor = region._lastInline or region._control
+    local custom, updateCustom = BuildColorSwatch(region, level, GetCustom, opts.setCustom, false, EllesmereUI.INLINE_SWATCH_SIZE)
+    EllesmereUI.NameCaptureAccessor(region, GetCustom, nil, choice)
     PP.Point(custom, "RIGHT", anchor, "LEFT", -8, 0)
     region._lastInline = custom
     local block = CreateFrame("Frame", nil, custom)
@@ -1342,10 +1437,7 @@ local function BuildFillColorSwatches(region, opts)
     local prev = anchor
     for i = 3, 1, -1 do
         local stop, key = FILL_STOPS[i], opts.keys[i]
-        local sw, update = BuildColorSwatch(region, level, function()
-            local c = opts.getStop(key) or stop.def
-            return c.r, c.g, c.b, 1
-        end, function(r, g, b) opts.setStop(key, r, g, b) end, false, 18)
+        local sw, update = BuildColorSwatch(region, level, StopGetter(i), function(r, g, b) opts.setStop(key, r, g, b) end, false, 18)
         PP.Point(sw, "RIGHT", prev, "LEFT", (prev == anchor) and -8 or -6, 0)
         sw:HookScript("OnEnter", function() ShowWidgetTooltip(sw, stop.tip) end)
         sw:HookScript("OnLeave", function() HideWidgetTooltip() end)
@@ -1421,6 +1513,7 @@ EllesmereUI.AttachButtonMenu     = AttachButtonMenu
 EllesmereUI.BuildLessCommonExpander   = BuildLessCommonExpander
 EllesmereUI.FinishLessCommonExpander  = FinishLessCommonExpander
 EllesmereUI.SetLessCommonSearchActive = SetLessCommonSearchActive
+EllesmereUI.ExpandLessCommonSection = ExpandLessCommonSection
 EllesmereUI.SectionToggleSetValue     = SectionToggleSetValue
 EllesmereUI.DependentSetValue         = DependentSetValue
 

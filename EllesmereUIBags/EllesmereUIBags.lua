@@ -2,12 +2,22 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EllesmereUIBags.lua -- Enhanced Bags System for EllesmereUI (Midnight): sidebar category filter + flat item grid layout.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.Chars and EllesmereUI.CharFieldMap and EllesmereUI.ForgetCharField and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Speed and EllesmereUI.GetActiveProfileName and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI._IsItemKnown and EllesmereUI._IsKnownItemLine and EllesmereUI._IsKnownItemTooltip and EllesmereUI._IsKnownItemsTintEnabled and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._KNOWN_ITEM_COLOR and EllesmereUI._HidesUnusableTint and EllesmereUI._RegisterUnusableTintChanged) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the known-recipe check, Tint Known Items and Hide Unusable Item Tint ask the parent's known-item lookup, EllesmereUI_KnownItems.lua):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharEntry, CharGUID, Chars, CharFieldMap and ForgetCharField; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on, and the customization panel's slide and folds ask its speed: Motion.Speed; Hide on This Character keeps its marks by profile name: GetActiveProfileName)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.CreateQuantityDialog and EllesmereUI.ReleaseStaleHold and EllesmereUI.ForeverLookMajority and EllesmereUI.ForeverHeavyOK and EllesmereUI.ForeverHeavy and EllesmereUI.ForeverHeavySeat and EllesmereUI.ForeverHeavyTitle and EllesmereUI.ForeverBorder and EllesmereUI.ForeverBorderSeat and EllesmereUI.ForeverBorderPaint and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.Chars and EllesmereUI.CharFieldMap and EllesmereUI.ForgetCharField and EllesmereUI.ShowIconPicker and EllesmereUI.Gradient and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Speed and EllesmereUI.GetActiveProfileName and EllesmereUI.HoldCountText and EllesmereUI.WriteCountText and EllesmereUI.ReleaseCountText and EllesmereUI._IsItemKnown and EllesmereUI._IsKnownItemLine and EllesmereUI._IsKnownItemTooltip and EllesmereUI._IsKnownItemsTintEnabled and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._KNOWN_ITEM_COLOR and EllesmereUI._IsUncollected and EllesmereUI._WatchCollections and EllesmereUI.GetUpgradeTrackKey and EllesmereUI.EncodeShareString and EllesmereUI.DecodeShareString and EllesmereUI._HidesUnusableTint and EllesmereUI._RegisterUnusableTintChanged and EllesmereUI.BagCategoryKey and EllesmereUI.BagCategoriesGone and EllesmereUI.CoinString) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the known-recipe check, Tint Known Items and Hide Unusable Item Tint ask the parent's known-item lookup, EllesmereUI_KnownItems.lua):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the stack splitter is the parent's quantity window; ReleaseStaleHold / DropHold, the sort's sound effects mute; the WoW Forever style draws the parent's Forever frames and follows its look majority; its per-character data is in the parent's roster: CharData, CharEntry, CharGUID, Chars, CharFieldMap and ForgetCharField; Change Icon opens the parent's icon picker: ShowIconPicker; the window background's Gradient paints through its Gradient; the gold summary takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the category tip asks Motion whether Relaxed Animations is on, and the customization panel's slide and folds ask its speed: Motion.Speed; Hide on This Character keeps its marks by profile name: GetActiveProfileName; a new category takes its key from BagCategoryKey; the category rules ask the parent which items are not collected yet, _IsUncollected and _WatchCollections, and an item's upgrade track, GetUpgradeTrackKey; a shared category is a string of the parent's: EncodeShareString and DecodeShareString)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIBags"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
 EUI_Bags = CreateFrame("Frame", "EUI_MainBagFrame", UIParent)
+-- its name for the shared layout code (the layout hold keys its passes by it)
+EUI_Bags.key = "bags"
+-- the profile keys of the settings each window keeps for itself
+EUI_Bags.prefs = {
+    sidebarCollapsed = "bagSidebarCollapsed", position = "bagsPosition",
+    columns = "bagColumns", height = "bagHeight", listWidth = "bagListWidth",
+    hold = "bagHoldLayout",
+}
+-- every window the shared layout code draws
+ns.Windows = { EUI_Bags }
 EUI_Bags:SetToplevel(true)
 EUI_Bags:Hide()
 -- Auto-size state: reset on close (next open sizes from its first/active tab);
@@ -50,6 +60,13 @@ end
 local SLOT_SIZE, SPACING = 34, 4
 local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local IsEquippableItem = C_Item.IsEquippableItem
+
+-- An item's red tint may have changed: both windows repaint while they show
+local function TintRetry()
+    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
+    local bank = _G.EUI_BankFrame
+    if bank and bank._tintRetry then bank._tintRetry() end
+end
 
 -- Red-tint usability test (shared with the bank module via EUI). Tooltip must come from
 -- the real item, never GetItemByID: scaling gear's bonus IDs lower its required level, but
@@ -128,8 +145,7 @@ _tipWatch:SetScript("OnUpdate", function(self)
     wipe(_recheckList)
     if not next(_tipItem) then StopWatch() end
     if not changed then return end
-    if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-    if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+    TintRetry()
 end)
 _tipWatch:SetScript("OnEvent", function(self, _, id)
     if id then
@@ -178,10 +194,7 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
         local knownOn = KnownTintOn()
         for _, row in ipairs(tip.lines) do
             local text = row.leftText
-            if not knownOn and text == ITEM_SPELL_KNOWN then
-                red = true
-                break
-            elseif knownOn and IsKnownLine(text) then
+            if knownOn and IsKnownLine(text) then
                 -- known: the tint shows it, so the line is no reason for red
             elseif text and text:sub(1, #ITEM_SPELL_TRIGGER_ONUSE) == ITEM_SPELL_TRIGGER_ONUSE then
                 red = false
@@ -189,7 +202,8 @@ function BagsItemUnusable(bagID, slot, itemLink, itemID)
                 red = true
             end
         end
-        unusable = red
+        -- With the known tint off a learned recipe is red (its own line, not the crafted item's).
+        unusable = red or (not knownOn and EllesmereUI._IsKnownItemTooltip(tip.lines, true))
         _canUseCache[item] = unusable
         return unusable
     end
@@ -263,14 +277,12 @@ do
             wipe(_canUseCache)
             StopWatch()
         end
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        TintRetry()
     end)
     -- Hide Unusable Item Tint turned on or off for this character: the answers
     -- above stay good (the switch is asked before them), only the paint changes.
     EllesmereUI._RegisterUnusableTintChanged(function()
-        if EUI_Bags._tintRetry then EUI_Bags._tintRetry() end
-        if EUI_Bank and EUI_Bank._tintRetry then EUI_Bank._tintRetry() end
+        TintRetry()
     end)
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
@@ -673,12 +685,14 @@ local function GetAccentRGB()
     return 0.047, 0.824, 0.616
 end
 
-local function GetColumns()
+-- win: the window (the bags when nil); each keeps its own column count
+local function GetColumns(win)
+    win = win or EUI_Bags
     -- Auto-size overrides the user's column count with one that keeps the base aspect ratio while fitting the active tab.
-    if EUI_Bags and EUI_Bags._asCols and EUI_Bags.AutoSizeOn() then
-        return EUI_Bags._asCols
+    if win._asCols and win.AutoSizeOn() then
+        return win._asCols
     end
-    return BP().bagColumns or 12
+    return BP()[win.prefs.columns] or win.defaultColumns or 12
 end
 local function GetCatTitleSize()
     return BP().bagCatTitleSize or 11

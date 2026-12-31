@@ -89,21 +89,49 @@ end
 function EllesmereUI.MaxDurationDropdown(get, set, apply)
     local L = EllesmereUI.L
     local cur = get()
+    local cleared   -- the seconds an Unlimited pick cleared, for its undo
     local values = {
         unlimited = L("Unlimited"),
         custom = cur and (L("Custom") .. " (" .. tostring(cur) .. "s)") or (L("Custom") .. "..."),
     }
+    -- The prompt's undo step: picking Custom writes nothing, its confirm does.
+    local function StepGet() return get() or "unlimited" end
+    local function StepSet(v)
+        set(v ~= "unlimited" and v or nil)
+        if apply then apply() end
+        EllesmereUI:RefreshPage(true)
+    end
     return {
         type = "dropdown", text = "Max Duration",
         tooltip = "Hides debuffs whose full duration is longer.",
         values = values, order = { "unlimited", "custom" },
         getValue = function() return get() and "custom" or "unlimited" end,
+        -- Compare Profiles reads and writes the seconds themselves: both on the
+        -- card, and an import needs no input
+        cmpCfg = { type = "dropdown", text = "Max Duration",
+            values = setmetatable({ unlimited = values.unlimited }, { __index = function(_, k)
+                return type(k) == "number" and L("Custom") .. " (" .. tostring(k) .. "s)" or nil
+            end }),
+            getValue = function() return get() or "unlimited" end,
+            setValue = function(v)
+                set(type(v) == "number" and v or nil)
+                if apply then apply() end
+                EllesmereUI:RefreshPage(true)
+            end },
         setValue = function(v)
             if v == "unlimited" then
                 if get() ~= nil then
+                    cleared = get()
                     set(nil)
                     if apply then apply() end
                 end
+                EllesmereUI:RefreshPage(true)
+                return
+            end
+            -- Undo replays "custom": the seconds come back, no prompt.
+            if cleared and EllesmereUI._UndoReplaying() then
+                set(cleared)
+                if apply then apply() end
                 EllesmereUI:RefreshPage(true)
                 return
             end
@@ -119,8 +147,14 @@ function EllesmereUI.MaxDurationDropdown(get, set, apply)
                     if n and n > 0 then
                         n = math.floor(n)
                         if n ~= get() then
+                            local mf = _G.EllesmereUIFrame
+                            local u = EllesmereUI._UndoInputBegin(nil, mf, StepGet, StepSet, "dropdown", values)
+                            if u then u.label = "Max Duration" end
                             set(n)
                             if apply then apply() end
+                            -- The panel may have been closed under the prompt: nothing
+                            -- is recorded while it is closed, so the history goes instead.
+                            if mf:IsShown() then EllesmereUI._UndoInputEnd(u) else EllesmereUI._UndoWipe() end
                         end
                     end
                     EllesmereUI:RefreshPage(true)
@@ -477,6 +511,8 @@ function EllesmereUI.BuildActionCardRow(parent, y, cards, opts)
     local CARD_H, CARD_GAP = 66, 14
     local M = { icon = 26, iconX = 24, title = 13, titleGap = 20, titleY = 2,
                 desc = 11, descGap = 4, descA = 0.35, pad = 14 }
+    -- opts.tight: less room round the icon, so four cards keep one-line texts
+    if opts and opts.tight then M.iconX, M.titleGap, M.pad = 16, 14, 6 end
     local left = EllesmereUI.CONTENT_PAD + math.floor((fullW - totalW) / 2)
     -- opts.slots: the row is that many equal columns, the cards filling the
     -- first ones from the left (a grid's short last row keeps its card width).
@@ -804,18 +840,21 @@ function EllesmereUI.BuildModuleCard(parent, y, W, tile, opts)
 
     -- Explicit size + single TOPLEFT anchor (the widget contract; see the
     -- Window Skins card for why a second point would zero the width).
+    -- The index pass makes no frame: tile._hdr and tile._descFS stay nil there.
     local cardW = parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2
-    local hdr = CreateFrame("Button", nil, parent)
-    PP.Size(hdr, cardW, MC_HEADER_H)
-    PP.Point(hdr, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
-    hdr:SetFrameLevel(parent:GetFrameLevel() + 3)
+    local hdr = not EllesmereUI._prebuilding and CreateFrame("Button", nil, parent) or nil
+    if hdr then
+        PP.Size(hdr, cardW, MC_HEADER_H)
+        PP.Point(hdr, "TOPLEFT", parent, "TOPLEFT", EllesmereUI.CONTENT_PAD, y)
+        hdr:SetFrameLevel(parent:GetFrameLevel() + 3)
+    end
 
     -- The header is its own pseudo-section, so searching the module name
     -- lands on the card; each page's deep-link pre-hook expands cards first.
     local sDesc = opts.searchDesc
     if sDesc == nil then sDesc = tile.desc or "" end
     local searchName = tile.display .. " " .. sDesc
-    if not opts.noSearch then
+    if hdr and not opts.noSearch then
         hdr._isSectionHeader = true
         hdr._sectionName = searchName
         local searchNameLoc = L(tile.display) .. " " .. L(sDesc)
@@ -833,10 +872,17 @@ function EllesmereUI.BuildModuleCard(parent, y, W, tile, opts)
             searchName, nil, nil, true)
     end
 
+    -- The index pass reads the header entry and an open card's rows; the rest is chrome.
+    if not hdr then
+        y = y - MC_HEADER_H
+        if expanded then y = tile.buildContent(parent, y - 8, W, tile) - 8 end
+        return y - MC_CARD_GAP
+    end
+
     -- The header hover fill sits on the card (built below), inside its corners.
     local hbg
 
-    if not EllesmereUI._prebuilding then opts.glyph(hdr, enabled) end
+    opts.glyph(hdr, enabled)
 
     local title = EllesmereUI.MakeFont(hdr, 14, nil, 1, 1, 1, 0.9)
     PP.Point(title, "TOPLEFT", hdr, "TOPLEFT", 50, -12)
@@ -849,13 +895,6 @@ function EllesmereUI.BuildModuleCard(parent, y, W, tile, opts)
     desc:SetWordWrap(false)
     desc:SetText(L(tile.desc or ""))
     tile._hdr, tile._descFS = hdr, desc
-
-    -- The index pass reads the header entry and an open card's rows; the rest is chrome.
-    if EllesmereUI._prebuilding then
-        y = y - MC_HEADER_H
-        if expanded then y = tile.buildContent(parent, y - 8, W, tile) - 8 end
-        return y - MC_CARD_GAP
-    end
 
     if not enabled then
         title:SetAlpha(0.4)
@@ -1008,6 +1047,14 @@ end
 -------------------------------------------------------------------------------
 --  Manager-page parts (Buff Manager, Debuff Manager, Player Aura Bars)
 -------------------------------------------------------------------------------
+-- A list's control while Compare previews an entry of the other profile (the
+-- preview's cover takes its clicks) or peeks at one it lacks: pale.
+function EllesmereUI.DimInPreview(btn, alpha)
+    if EllesmereUI.ComparePreviewing and (EllesmereUI.ComparePreviewing() or EllesmereUI.ComparePeekGone()) then
+        btn:SetAlpha(alpha or 0.35)
+    end
+end
+
 -- Sidebar tile. opts: width, fontPath, title, subtitle | subtitleFn, icon | iconFn
 -- (the Fn forms re-read on every page widget refresh) | iconApply(tex) (paints
 -- the icon itself, no crop), statusDot ({ r, g, b }: 8px dot, top right, left of
@@ -1016,12 +1063,14 @@ end
 -- tooltip, source text: the tooltip translates it),
 -- onSelect(), onToggle(newState), onDelete(), onEdit(), onContext(tile),
 -- height (66), textRight (-52), titleUnclamped, editSize (16), editTooltip,
--- editSnap (keep pixel snapping on the pencil). Returns height, tile.
+-- editSnap (keep pixel snapping on the pencil), inherited (the look of an
+-- inherited tile without its tooltip), ghost (its color). Returns height, tile.
 function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
     local fontPath = opts.fontPath
     local PP = EllesmereUI.PanelPP
     local TILE_H = opts.height or 66
     local IR, IG, IB = 0.55, 0.72, 1
+    local G = opts.ghost   -- Compare: an entry only in the other profile, in its color
     local tile = CreateFrame("Button", nil, parentFrame)
     tile:SetSize(opts.width, TILE_H)
     tile:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", 0, y)
@@ -1029,23 +1078,27 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
 
     local bg = tile:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(1, 1, 1, opts.selected and 0.06 or 0)
+    if G and opts.selected then bg:SetColorTexture(G[1], G[2], G[3], 0.13)
+    else bg:SetColorTexture(1, 1, 1, opts.selected and 0.06 or 0) end
 
     if opts.selected then
         local accent = tile:CreateTexture(nil, "ARTWORK", nil, 2)
         accent:SetSize(2, TILE_H)
         accent:SetPoint("TOPLEFT", tile, "TOPLEFT", 0, 0)
-        if opts.inheritedTooltip then
+        if G then
+            accent:SetColorTexture(G[1], G[2], G[3], 1)
+        elseif opts.inheritedTooltip then
             accent:SetColorTexture(IR, IG, IB, 1)
         else
             local ac = EllesmereUI.ELLESMERE_GREEN
             accent:SetColorTexture(ac.r, ac.g, ac.b, 1)
         end
-    elseif opts.inheritedTooltip then
+    elseif opts.inheritedTooltip or opts.inherited then
         local edge = tile:CreateTexture(nil, "ARTWORK", nil, 2)
         edge:SetSize(2, TILE_H)
         edge:SetPoint("TOPLEFT", tile, "TOPLEFT", 0, 0)
-        edge:SetColorTexture(IR, IG, IB, 0.45)
+        if G then edge:SetColorTexture(G[1], G[2], G[3], 0.45)
+        else edge:SetColorTexture(IR, IG, IB, 0.45) end
     end
 
     local textX = 12
@@ -1070,6 +1123,8 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
         if opts.iconFn then
             EllesmereUI.RegisterWidgetRefresh(function() iconTex:SetTexture(opts.iconFn()) end)
         end
+        if G and not opts.selected then iconTex:SetAlpha(0.38) end
+        tile._cmpIcon = iconTex   -- pale beside a struck name (Compare)
         local iconBdr = CreateFrame("Frame", nil, iconFrame)
         iconBdr:SetAllPoints()
         iconBdr:SetFrameLevel(iconFrame:GetFrameLevel() + 1)
@@ -1089,6 +1144,8 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
     title:SetText(opts.title or "")
     if opts.inheritedTooltip then
         title:SetTextColor(IR, IG, IB)
+    elseif G then
+        title:SetTextColor(G[1], G[2], G[3])
     else
         title:SetTextColor(1, 1, 1)
     end
@@ -1104,16 +1161,20 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
         posFS:SetTextColor(0.75, 0.75, 0.75, 0.65)
     end
 
+    tile._cmpTitle, tile._cmpSub = title, title   -- Compare: struck; its "Only in" line goes under
     if opts.subtitle or opts.subtitleFn then
         local sub = tile:CreateFontString(nil, "OVERLAY")
+        tile._cmpSub = sub
         sub:SetFont(fontPath, 11, "")
         sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
         sub:SetPoint("RIGHT", tile, "RIGHT", textRight, 0)
         sub:SetJustifyH("LEFT")
         sub:SetWordWrap(false)
         sub:SetText(opts.subtitleFn and opts.subtitleFn() or opts.subtitle)
-        if opts.inheritedTooltip then
-            sub:SetTextColor(IR, IG, IB, 0.55)
+        if opts.inheritedTooltip or opts.inherited then
+            sub:SetTextColor(IR, IG, IB, G and opts.selected and 1 or 0.55)
+        elseif G then
+            sub:SetTextColor(G[1], G[2], G[3], 0.6)
         else
             sub:SetTextColor(0.4, 0.4, 0.4)
         end
@@ -1181,6 +1242,7 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
         toggleBtn:SetScript("OnClick", function()
             if opts.onToggle then opts.onToggle(not opts.enabled) end
         end)
+        EllesmereUI.DimInPreview(toggleBtn)
     end
 
     local delBtn
@@ -1198,6 +1260,7 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
         delBtn:SetScript("OnEnter", function(self) self:SetAlpha(0.9) end)
         delBtn:SetScript("OnLeave", function(self) self:SetAlpha(0.5) end)
         delBtn:SetScript("OnClick", function() opts.onDelete() end)
+        EllesmereUI.DimInPreview(delBtn, 0.2)
     end
 
     -- Rename pencil beside the trash.
@@ -1228,6 +1291,7 @@ function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
             if tip then EllesmereUI.HideWidgetTooltip() end
         end)
         editBtn:SetScript("OnClick", function() opts.onEdit() end)
+        EllesmereUI.DimInPreview(editBtn, 0.2)
     end
 
     local sep = tile:CreateTexture(nil, "ARTWORK")

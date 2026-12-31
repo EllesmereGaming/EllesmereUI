@@ -492,14 +492,18 @@ local function UpdateButton(button)
         end
 
         if connected and not deadOrGhost then
+            -- Drop _UpdateButtonHealth's fill-color stamp, or a later change back to the
+            -- stamped color would be skipped there. The class token goes with it: an Extra
+            -- Frames unit can name another member in combat with no reassignment, and the
+            -- next health paint would lay the previous member's class color over this one.
+            d._hcR, d._clsTok = nil, nil
             local r, g, b = GetHealthColor(unit, s)
             if s.healthColorMode == "dark" then
                 health:SetStatusBarColor(r, g, b, 1)
                 -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
                 ns.RF_SetHealthFillAlpha(health, select(4, EllesmereUI.GetDarkModeFill()), false)
             else
-                local a = (s.healthBarOpacity or 100) / 100
-                ns.RF_SetHealthFillAlpha(health, a, true)
+                local a = ns.RF_SetHealthFillAlpha(health, (s.healthBarOpacity or 100) / 100, true)
                 ns.RF_PaintHealthFill(health, s, s.healthColorMode or "class", r, g, b, a, d, unit)
             end
         end
@@ -695,11 +699,7 @@ ns._PaintButtonTail = function(button, d, s, unit)
         if s.showRaidMarker then
             local idx = GetRaidTargetIndex(unit)
             if idx then
-                -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
-                if EllesmereUI.IS_122 == true then
-                    EllesmereUI.SetRaidMarkerTexture(d.raidMarker, idx)
-                    d.raidMarker:Show()
-                elseif issecretvalue(idx) then
+                if issecretvalue(idx) then
                     -- Secret-safe path: use SetSpriteSheetCell for secret marker index
                     d.raidMarker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
                     if d.raidMarker.SetSpriteSheetCell then
@@ -955,16 +955,18 @@ end
 
 -- An opt-in unit event the raid and party views switch apart: registered on the raid
 -- tokens while the raid key is on, on party1-4 while the party view's is, on the player
--- while either is. Off = no tracker listens. The stamp (both wants) keeps the 45-tracker
--- walk to real flips; nothing else registers these events on the trackers, which are
--- built once. Event (un)registration is combat-legal. Extra Frames trackers gate
--- separately in XF_Apply.
+-- while either is. In an arena or a Small Raid the party buttons stand on raid tokens,
+-- which then follow the party view's too (re-synced with the power events). Off = no
+-- tracker listens. The stamp (the wants) keeps the 45-tracker walk to real flips;
+-- nothing else registers these events on the trackers, which are built once. Event
+-- (un)registration is combat-legal. Extra Frames trackers gate separately in XF_Apply.
 local splitEventWant = {}
 local function SyncSplitEvent(event, key)
     if not (db and db.profile) or not next(unitTrackers) then return end
     local raidWant  = db.profile[key] and true or false
     local partyWant = ns._partyProxy[key] and true or false
-    local stamp = (raidWant and 1 or 0) + (partyWant and 2 or 0)
+    local raidTokens = raidWant or (partyWant and ns._PartyInRaid()) or false
+    local stamp = (raidWant and 1 or 0) + (partyWant and 2 or 0) + (raidTokens and 4 or 0)
     if splitEventWant[event] == stamp then return end
     splitEventWant[event] = stamp
     for unit, tracker in pairs(unitTrackers) do
@@ -974,7 +976,7 @@ local function SyncSplitEvent(event, key)
         elseif unit:find("^party%d") then
             want = partyWant
         else
-            want = raidWant
+            want = raidTokens
         end
         if want then
             tracker:RegisterUnitEvent(event, unit)
@@ -1030,6 +1032,7 @@ end
 -- repaint is provably the same pixels. Targeted event repaints (health, aura singles) neither check
 -- nor set the stamp. The gen breaks the window whenever paint INPUTS change mid-frame: settings
 -- writes (_BumpAbsorbGen), profile swaps (_ERF_RefreshAll) and cross-module pushes (UpdateAllFrames).
+-- The frame reload (ReloadFrames) hides power bars itself, so it drops each button's stamp.
 ns._paintGen = 0
 local function UpdateAllButtons()
     local now, gen = GetTime(), ns._paintGen
@@ -1089,6 +1092,13 @@ function ERF:UpdateAllFrames()
                 -- buttons take it from the full paint above): one field read while it is off.
                 local pd = GetFFD(btn)
                 if pd._pwtOn then ns.RF_TextPowerColor(pd, u, ns._scaledPartyProxy, GetPowerColor(u)) end
+                -- So do the names' colors.
+                if UnitExists(u) then
+                    ns.RF_TextNameColors(pd, u)
+                    if pd.topNameBarText and pp.topNameBarEnabled then
+                        pd.topNameBarText:SetTextColor(GetTopNameBarColor(u, pp))
+                    end
+                end
                 if partyClassBorder and pd.ApplyBorderColor and not (pd.kit or pd.stockEdge or pd._compactBorder) then
                     pd.ApplyBorderColor()
                 end
@@ -1130,11 +1140,7 @@ ns._UpdateRaidMarkers = function()
         if d.raidMarker then
             local idx = GetRaidTargetIndex(unit)
             if idx then
-                -- 12.2 UNTAGGED [GetRaidTargetIndex]: once tagged, drop the IS_122 branch.
-                if EllesmereUI.IS_122 == true then
-                    EllesmereUI.SetRaidMarkerTexture(d.raidMarker, idx)
-                    d.raidMarker:Show()
-                elseif issecretvalue(idx) then
+                if issecretvalue(idx) then
                     d.raidMarker:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
                     if d.raidMarker.SetSpriteSheetCell then
                         pcall(d.raidMarker.SetSpriteSheetCell, d.raidMarker, idx, 4, 4, 64, 64)
@@ -1157,13 +1163,16 @@ ns._UpdateRaidMarkers = function()
     for unit, btn in pairs(ns._xfUnitToButton) do updateMarker(unit, btn) end
 end
 
--- Lightweight: only toggle target border on each button (for PLAYER_TARGET_CHANGED)
+-- Lightweight: repaints the border of the buttons whose target state flipped (for PLAYER_TARGET_CHANGED)
 ns._UpdateTargetBorders = function()
     local function updateTarget(unit, btn)
         local d = GetFFD(btn)
         local isTarget = UnitIsUnit(unit, "target")
-        d._isTarget = (not issecretvalue(isTarget) and isTarget) and true or false
-        if d.ApplyBorderColor then d.ApplyBorderColor() end
+        local newTarget = (not issecretvalue(isTarget) and isTarget) and true or false
+        if newTarget ~= d._isTarget then
+            d._isTarget = newTarget
+            if d.ApplyBorderColor then d.ApplyBorderColor() end
+        end
     end
     for unit, btn in pairs(unitToButton) do updateTarget(unit, btn) end
     for unit, btn in pairs(ns._partyUnitToButton) do updateTarget(unit, btn) end
@@ -1182,6 +1191,21 @@ ns._UpdateRoleIcons = function()
     for unit, btn in pairs(unitToButton) do updateRole(unit, btn) end
     for unit, btn in pairs(ns._partyUnitToButton) do updateRole(unit, btn) end
     for unit, btn in pairs(ns._xfUnitToButton) do updateRole(unit, btn) end
+end
+
+-- Your own spec changed, and your role with it (ns._ResolvePowerRole): the
+-- role-gated state of your own buttons on screen, nobody else's.
+ns._RefreshOwnRole = function()
+    for _, map in ipairs({ unitToButton, ns._partyUnitToButton, ns._xfUnitToButton }) do
+        for unit, btn in pairs(map) do
+            local own = UnitIsUnit(unit, "player")
+            if not issecretvalue(own) and own and btn:IsVisible() then
+                local d = GetFFD(btn)
+                local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+                ns._RefreshRosterState(btn, d, s, unit)
+            end
+        end
+    end
 end
 
 -- Lightweight: refresh leader/assistant icons only (combat transitions; "Show
@@ -1342,19 +1366,18 @@ ns._UpdateButtonHealth = function(button, unit)
                 r, g, b = GetHealthColor(unit, s)
             end
             if mode == "classic" or mode == "customDynamic" or mode == "classReactive" then
-                local a = (s.healthBarOpacity or 100) / 100
-                ns.RF_SetHealthFillAlpha(health, a, true)
+                local a = ns.RF_SetHealthFillAlpha(health, (s.healthBarOpacity or 100) / 100, true)
                 health:SetStatusBarColor(r, g, b, a)
             else
-                local a = (mode == "dark") and 1 or (s.healthBarOpacity or 100) / 100
+                -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
+                local a = (mode == "dark") and select(4, ns.EllesmereUI.GetDarkModeFill()) or (s.healthBarOpacity or 100) / 100
                 if d._hcR ~= r or d._hcG ~= g or d._hcB ~= b or d._hcA ~= a or d._hcM ~= mode then
                     d._hcR, d._hcG, d._hcB, d._hcA, d._hcM = r, g, b, a, mode
                     if mode == "dark" then
                         health:SetStatusBarColor(r, g, b, 1)
-                        -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
-                        ns.RF_SetHealthFillAlpha(health, select(4, EllesmereUI.GetDarkModeFill()), false)
+                        ns.RF_SetHealthFillAlpha(health, a, false)
                     else
-                        ns.RF_SetHealthFillAlpha(health, a, true)
+                        a = ns.RF_SetHealthFillAlpha(health, a, true)
                         ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit)
                     end
                 end

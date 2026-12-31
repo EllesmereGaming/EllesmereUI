@@ -156,9 +156,8 @@ local FormatTime        -- forward declaration (shared by the debuff text and th
 local function _resolveBorderColor()
     if EP("borderUseClass") then
         local _, ct = UnitClass("player")
-        if ct and RAID_CLASS_COLORS[ct] then
-            return RAID_CLASS_COLORS[ct].r, RAID_CLASS_COLORS[ct].g, RAID_CLASS_COLORS[ct].b, 1
-        end
+        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
+        if cc then return cc.r, cc.g, cc.b, 1 end
     end
     local c = EP_borderColor()
     if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
@@ -747,9 +746,9 @@ local function PollSated()
         return UpdateVisibility()
     end
     if _readyShown then
-        -- Coming back from the ready state (normally the UNIT_AURA edge, but this
-        -- poll is also the safety net for a missed one): restore the debuff icon
-        -- and its swipe, not just the text.
+        -- Coming back from the ready state with the UNIT_AURA edge missed (that edge
+        -- goes through _refreshSated): restore the debuff icon and its swipe, not
+        -- just the text.
         _hideReadyState()
         _applyActiveAura(aura, auraSid)
     end
@@ -807,6 +806,9 @@ local function _refreshSated()
     _satedActive = (aura ~= nil)
     if aura then
         _syncSatedGuess(aura)
+        -- Also while the icon is hidden, where no poll runs: the lockout art
+        -- replaces the ready state, so the next ready pass has to repaint.
+        _hideReadyState()
         _applyActiveAura(aura, sid)
     else
         _satedExpiryGuess = 0
@@ -1005,6 +1007,30 @@ local function Apply()
 end
 _G._EUI_Bloodlust_Apply = Apply
 
+-- As on the Battle Res icon, for the border settings this icon draws with.
+EllesmereUI.OnClassColorChanged(function()
+    if EP("borderUseClass") or (EP("borderGradientEnabled") and EP("borderGradientEndMode") == "class") then
+        ApplyShape()
+        _applyBuffShape()
+    end
+end)
+
+-- Called at the end of the Battle Res Apply: repaints the look keys that read
+-- through to Battle Res. Look only, so a lust edge in flight is not baselined
+-- away; an anchored icon keeps the spot its anchor gave it.
+function ns.BloodlustFollowLook()
+    local p = P()
+    if not (p and p.enabled and p.visibility ~= "NEVER") then return end
+    ApplyShape()
+    _applyBuffShape()
+    if EllesmereUI._unlockActive then
+        EllesmereUI.RepositionBarToMover("EUI_Bloodlust")
+    elseif not (EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("EUI_Bloodlust")) then
+        ApplyPosition()
+    end
+    UpdateVisibility()
+end
+
 -------------------------------------------------------------------------------
 --  Unlock mode registration (mirrors the BattleRes icon)
 -------------------------------------------------------------------------------
@@ -1013,6 +1039,7 @@ local function RegisterUnlock()
     local MK = EllesmereUI.MakeUnlockElement
     if not MK then return end
     local loadPos, clearPos = ns.CenterPosFns(P)
+    local SIZE_FIELDS = { "iconSize" }
 
     EllesmereUI:RegisterUnlockElements({
         MK({
@@ -1033,6 +1060,9 @@ local function RegisterUnlock()
                 local s = EP("iconSize") or 40
                 return s, s
             end,
+            -- The icon's own size, unset while it follows Battle Res.
+            sizeFromStore = true,
+            sizeStore = function() return P(), SIZE_FIELDS, Apply end,
             linkedDimensions = true,  -- always square; one slider drives both
             setWidth = function(_, w)
                 local p = P(); if not p then return end
@@ -1065,6 +1095,18 @@ local function RegisterUnlock()
             end,
         }),
     })
+
+    -- The discard revert writes the opening size back through setWidth/setHeight,
+    -- which would store a size that was only followed from Battle Res.
+    local followingSlice
+    EllesmereUI:RegisterUnlockModeListener("EUI_Bloodlust", function(active, closeAction)
+        if active then
+            local p = P()
+            followingSlice = p and p.iconSize == nil and p or nil
+        elseif followingSlice and closeAction ~= "save" then
+            followingSlice.iconSize = nil
+        end
+    end)
 end
 _G._EUI_Bloodlust_RegisterUnlock = RegisterUnlock
 

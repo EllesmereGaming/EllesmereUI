@@ -131,9 +131,7 @@ local function SetFocusKickAlpha(a)
     local icons = cdmBarIcons and cdmBarIcons[FOCUSKICK_BAR_KEY]
     if icons then
         for i = 1, #icons do
-            -- 12.2 ACCESS [CooldownViewer items]: a refusing item keeps its alpha
-            -- until the lift's refresh (ns.CdmSkip).
-            if icons[i] and (EllesmereUI.IS_122 ~= true or not ns.CdmSkip(icons[i])) then
+            if icons[i] then
                 icons[i]:SetAlpha(a)
             end
         end
@@ -300,9 +298,7 @@ local _focusCastProxy
 local function RefreshFocusCastProxyUnit()
     if not _focusCastProxy then
         -- No proxy to re-point: the bar had no assigned spell at the last arming (RefreshFocusKickProxies
-        -- only builds on its hasContent branch, and its ONLY callers are setup and the tail of
-        -- BuildAllCDMBars). Adding a spell in the options writes assignedSpells without re-arming
-        -- anything, which left the sound dead on a fully populated bar -- so run the full refresh here instead of returning, letting this path create the proxy.
+        -- only builds on its hasContent branch). Run the full refresh instead of returning, so this path creates it.
         if ns.RefreshFocusKickProxies then ns.RefreshFocusKickProxies() end
         return
     end
@@ -314,12 +310,8 @@ end
 ns.RefreshFocusCastProxyUnit = RefreshFocusCastProxyUnit
 
 function ns.IsSpellInPlayerBook(id, includeOverrides)
-    if IsPlayerSpell and IsPlayerSpell(id) then return true end
-    if C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook
-        and C_SpellBook.IsSpellKnownOrInSpellBook(id, Enum.SpellBookSpellBank.Player, includeOverrides ~= false) then
-        return true
-    end
-    return false
+    if C_SpellBook.IsSpellKnown(id) then return true end
+    return C_SpellBook.IsSpellKnownOrInSpellBook(id, Enum.SpellBookSpellBank.Player, includeOverrides ~= false)
 end
 
 -- Returns the id of the stored interrupt in the form this character can actually cast, or nil.
@@ -327,7 +319,7 @@ end
 -- the spellbook behind it is per-spec, so the id stays correct for the spec that set it -- clearing it
 -- here would destroy that setting the first time the player logged in on another spec. Asks the
 -- SPELLBOOK, never a class/spec table (a hardcoded list goes stale on a patch). Pet-bank interrupts
--- (a Warlock's Axe Toss, a Hunter's pet kick) are legitimate picks IsPlayerSpell cannot see, so
+-- (a Warlock's Axe Toss, a Hunter's pet kick) are legitimate picks IsSpellKnown cannot see, so
 -- check both banks. Returning the resolved id (not a boolean) is the point: a talent swap moves an
 -- interrupt between base and override forms while the stored id stays put; answering "known" but leaving the caller the un-castable form would feed the readiness gate an id that is never on cooldown.
 function ns.ResolveCastableInterrupt(sid)
@@ -539,9 +531,11 @@ do
     -- extra buff bar claims (a Buffs bar "Apply to Bar" sound would otherwise
     -- shadow the bar's own). A bar with a sound on its other edge only keeps
     -- this edge silent (false), so the Buffs bar is not asked either. A buff
-    -- icon frame asks the tracking bars last.
+    -- icon frame asks the tracking bars last. A buff Dual Spec hides in this spec
+    -- group has no icon to cue for: only a tracking bar still answers.
     local function PickBuffSoundKey(ss, sid, field, f)
-        local k = ss and ss[field]
+        local hidden = ns._cdmAnyShowSpec and ns.SpecShowHidden(ss)
+        local k = not hidden and ss and ss[field]
         if not k then
             local tbbOn = ns._tbbAnyBuffSound
             local bv = tbbOn and f and _G.BuffBarCooldownViewer
@@ -551,7 +545,7 @@ do
                 k = ns.FindTBBSoundKey(f, sid, field)
                 owned = k == false
             end
-            if not k and not owned then k = ns.FindBuffSoundKey(sid, field) end
+            if not k and not owned and not hidden then k = ns.FindBuffSoundKey(sid, field) end
             if not k and tbbOn and not barFrame then k = ns.FindTBBSoundKey(f, sid, field) end
         end
         if not k or k == "none" then return nil end

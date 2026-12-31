@@ -52,22 +52,24 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           end });  y = y - h
 
     -- Replace the placeholder dropdown with a multi-select checkbox dropdown; Enemy and Friendly stacking are independent toggles over the Midnight stacking bitfield. Friendly locks out while EUI isn't managing friendly plates (Blizzard owns that bit then).
+    local stackItems = {
+        { key = "enemy",    label = "Enemy Nameplates" },
+        { key = "friendly", label = "Friendly Nameplates",
+          lockedFn = function() return DBVal("showFriendlyPlayers") == false end },
+    }
+    local function StackGet(k)
+        if k == "enemy" then return DBVal("stackingEnabled") ~= false end
+        if k == "friendly" then return DBVal("stackingFriendly") == true end
+        return false
+    end
+    -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+    EllesmereUI.CompareCheckItems(stackingRow._leftRegion, "Stacking Nameplates", stackItems, StackGet)
     if not EllesmereUI._prebuilding then
         local leftRgn = stackingRow._leftRegion
         if leftRgn._control then leftRgn._control:Hide() end
-        local stackItems = {
-            { key = "enemy",    label = "Enemy Nameplates" },
-            { key = "friendly", label = "Friendly Nameplates",
-              lockedFn = function() return DBVal("showFriendlyPlayers") == false end },
-        }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             leftRgn, 170, leftRgn:GetFrameLevel() + 2,
-            stackItems,
-            function(k)
-                if k == "enemy" then return DBVal("stackingEnabled") ~= false end
-                if k == "friendly" then return DBVal("stackingFriendly") == true end
-                return false
-            end,
+            stackItems, StackGet,
             function(k, v)
                 if k == "enemy" then DB().stackingEnabled = v
                 elseif k == "friendly" then DB().stackingFriendly = v end
@@ -354,6 +356,17 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         })
     end
 
+    _, h = W:DualRow(parent, y,
+        { type="slider", text="Max Buffs", min=1, max=12, step=1,
+          tooltip="The most buffs shown, shared between dispellable buffs and the others.",
+          -- The saved number first: Spec Overrides marks a row by the key its getter reads.
+          getValue=function() return DBVal("maxBuffs") or ns.NPC_MaxBuffs() end,
+          setValue=function(v)
+            DB().maxBuffs = v
+            RefreshAllAuras()
+          end },
+        EllesmereUI.BlankRowCfg());  y = y - h
+
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
     -----------------------------------------------------------------------
@@ -370,6 +383,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           getValue=function() return DBVal("castScale") or defaults.castScale end,
           setValue=function(v)
             DB().castScale = v
+            -- A plate that is casting right now takes the new size at once
+            for _, plate in pairs(ns.plates) do plate:ApplyScale() end
           end },
         { type="toggle", text="Hide Enemy Name While Casting",
           getValue=function() return DBVal("hideEnemyNameWhileCasting") == true end,
@@ -461,6 +476,7 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           order={ "disabled", "auto", "custom" },
           tooltip="Custom uses the range set in the cog beside this option.",
           getValue=function() return DBVal("outOfRangeMode") or defaults.outOfRangeMode end,
+          cmpAsks=function(v) return (DBVal("outOfRangeMode") or defaults.outOfRangeMode) == "disabled" and v ~= "disabled" end,
           setValue=function(v)
             local prev = DBVal("outOfRangeMode") or defaults.outOfRangeMode
             local function ApplyMode(mode)
@@ -528,22 +544,28 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         })
     end
 
-    -- Row 5: Execute Pulse Glow | Hide Enemy Nameplates out of Combat
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Execute Pulse Glow",
-          tooltip="Pulses a red glow below 30% health.",
-          getValue=function() return DBVal("lowHpGlow") == true end,
-          setValue=function(v)
-            DB().lowHpGlow = v
-            ns.RefreshAllSettings()
-          end },
+    -- Row 5: Execute Pulse Glow | Hide Enemy Nameplates out of Combat. The execute
+    -- windows are known for retail specs only, so WoW Forever does not build the
+    -- glow's toggle and shows its neighbor in row 7.
+    local hideOOCCfg =
         { type="toggle", text="Hide Enemy Nameplates out of Combat",
           tooltip="Same game setting as the Show Enemy Name Plates keybind.",
           getValue=function() return DBVal("hideEnemyPlatesOOC") == true end,
           setValue=function(v)
             DB().hideEnemyPlatesOOC = v
             if ns.ApplyOOCPlates then ns.ApplyOOCPlates() end
-          end });  y = y - h
+          end }
+    if not EllesmereUI.IS_FOREVER then
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Execute Pulse Glow",
+              tooltip="Pulses a red glow at low health, if your spec has an execute.",
+              getValue=function() return DBVal("lowHpGlow") == true end,
+              setValue=function(v)
+                DB().lowHpGlow = v
+                ns.RefreshAllSettings()
+              end },
+            hideOOCCfg);  y = y - h
+    end
 
     -- Row 6: Minor Enemy Scale | Non-Elite Enemy Scale. Global Search also finds
     -- both by the section and the row they are known under.
@@ -562,7 +584,8 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         TypeScaleCfg("Non-Elite Enemy Scale (Percent)", "nonEliteEnemyScale",
             "Applies to non-elite enemies in dungeons only."));  y = y - h
 
-    -- Row 7: Show Enemy Pet Nameplates | the class option, if any. Hide Copies
+    -- Row 7: Show Enemy Pet Nameplates | the class option, if any (WoW Forever: Hide
+    -- Enemy Nameplates out of Combat first, the class option in a row 8). Hide Copies
     -- of Blood Plague (Blood Death Knight only) and Show Sunder Armor (WoW Forever
     -- warriors only) are not built at all for anyone else -- each only affects
     -- that class's debuff.
@@ -598,7 +621,14 @@ local function BuildGeneralPage(pageName, parent, yOffset)
           end }
     -- (also found by the section name it is known under)
     SearchWords(petsCfg.text, SECTION_MISC, "OTHER NAMEPLATES")
-    _, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    if EllesmereUI.IS_FOREVER then
+        _, h = W:DualRow(parent, y, hideOOCCfg, petsCfg);  y = y - h
+        if classCfg then
+            _, h = W:DualRow(parent, y, classCfg, EllesmereUI.BlankRowCfg());  y = y - h
+        end
+    else
+        _, h = W:DualRow(parent, y, petsCfg, classCfg or EllesmereUI.BlankRowCfg());  y = y - h
+    end
 
     return math.abs(y)
 end

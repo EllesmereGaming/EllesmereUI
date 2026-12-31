@@ -80,7 +80,7 @@ end
 local function Open()
     EUI:ShowImportPopup(Run, EllesmereUI.L("Paste Waypoints"),
         EllesmereUI.L("Paste /way or /euiway lines, one waypoint per line"),
-        { confirmLabel = "Run", rawPaste = true, keep = "pasteWaypoints" })
+        { confirmLabel = "Run", rawPaste = true, keep = "pasteWaypoints", outsidePanel = true })
 end
 
 -- The macro is the action bar button: created once, then handed to the cursor to drop on a bar.

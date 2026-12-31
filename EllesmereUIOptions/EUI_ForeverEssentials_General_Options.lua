@@ -29,8 +29,9 @@ local function Merge(acc, m)
     return "mixed"
 end
 
--- The rows in page order: { text, tooltip, get, set [, disabled, disabledTooltip
--- (the name of the setting it needs, or the whole sentence with rawTooltip)] }.
+-- The rows in page order: { text, tooltip, root (the table set writes to), get,
+-- set (writes only), apply (shows it) [, disabled, disabledTooltip (the name of the setting it needs, or the
+-- whole sentence with rawTooltip)] }.
 local function NameFormatSources()
     local list, MNS = {}, EllesmereUI.ModuleNS
 
@@ -41,7 +42,7 @@ local function NameFormatSources()
     local uf = MNS("EllesmereUIUnitFrames")
     local slots = uf and uf.db and uf.UF_NAME_FORMAT_SLOTS
     if slots then
-        list[#list + 1] = { text = "Unit Frames",
+        list[#list + 1] = { text = "Unit Frames", root = function() return uf.db.profile end,
             get = function()
                 local p, shown, all = uf.db.profile, nil, nil
                 for i = 1, #slots do
@@ -70,8 +71,8 @@ local function NameFormatSources()
                     local s = p[slots[i].unit]
                     if s then s[slots[i].format] = mode end
                 end
-                uf.ReloadFrames()
-            end }
+            end,
+            apply = function() uf.ReloadFrames() end }
     end
 
     -- Raid Frames: the raid key, and the party's while its Text Display is
@@ -79,7 +80,7 @@ local function NameFormatSources()
     local rf = MNS("EllesmereUIRaidFrames")
     if rf and rf.db then
         local function partyOwn() return rf._IsPartySectionCustom("textDisplay") end
-        list[#list + 1] = { text = "Raid & Party Frames",
+        list[#list + 1] = { text = "Raid & Party Frames", root = function() return rf.db.profile end,
             get = function()
                 local p = rf.db.profile
                 local m = ModeOf(p.nameFormat)
@@ -92,6 +93,8 @@ local function NameFormatSources()
                 -- A party key left from an unsync is set too, or a later unsync
                 -- would bring the old value back.
                 if partyOwn() or p.party_nameFormat ~= nil then p.party_nameFormat = v end
+            end,
+            apply = function()
                 rf._BumpAbsorbGen()
                 rf.ReloadFrames()
                 rf.ReloadPartyFrames()
@@ -105,7 +108,7 @@ local function NameFormatSources()
     if np and np.db then
         local slotKeys, formatKey = np.textSlotKeys, {}
         for _, slot in ipairs(slotKeys) do formatKey[slot] = slot .. "NameFormat" end
-        list[#list + 1] = { text = "Enemy Player Nameplates",
+        list[#list + 1] = { text = "Enemy Player Nameplates", root = function() return np.db.profile end,
             get = function()
                 local p, m = np.db.profile, nil
                 local nameSlot, totSlot = np.FindNameSlot(), np._npToTSlot
@@ -126,40 +129,34 @@ local function NameFormatSources()
             set = function(v)
                 local p, mode = np.db.profile, Stored(v)
                 for i = 1, #slotKeys do p[formatKey[slotKeys[i]]] = mode end
-                np.RefreshAllSettings()
-            end }
-        list[#list + 1] = { text = "Friendly Player Nameplates",
+            end,
+            apply = function() np.RefreshAllSettings() end }
+        list[#list + 1] = { text = "Friendly Player Nameplates", root = function() return np.db.profile end,
             disabled = function() return np.db.profile.showFriendlyPlayers == false end,
             disabledTooltip = "Requires Friendly Nameplate Style set to Name Only or Nameplate", rawTooltip = true,
             get = function() return ModeOf(np.db.profile.friendlyNameFormat) end,
-            set = function(v)
-                np.db.profile.friendlyNameFormat = Stored(v)
-                np.NP_SyncFriendlyNameFormat()
-            end }
+            set = function(v) np.db.profile.friendlyNameFormat = Stored(v) end,
+            apply = function() np.NP_SyncFriendlyNameFormat() end }
     end
 
     -- Damage Meters: one key for every window.
     local dm = MNS("EllesmereUIDamageMeters")
     if dm and _G._EDM_DB then
         local DMCfg = dm.EDM.DB
-        list[#list + 1] = { text = "Damage Meters",
+        list[#list + 1] = { text = "Damage Meters", root = function() return DMCfg() end,
             get = function() return ModeOf(DMCfg().nameFormat) end,
-            set = function(v)
-                DMCfg().nameFormat = Stored(v)
-                dm.RefreshNames()
-            end }
+            set = function(v) DMCfg().nameFormat = Stored(v) end,
+            apply = function() dm.RefreshNames() end }
     end
 
     -- The threat meter (this module; account-wide like its other settings).
     local TM = EllesmereUI._ThreatMeter
-    list[#list + 1] = { text = "Threat Meter",
+    list[#list + 1] = { text = "Threat Meter", root = function() return TM.Cfg() end,
         tooltip = "Applies to all your characters.",
         disabled = function() return not TM.Get("enabled") end, disabledTooltip = "Threat Meter",
         get = function() return ModeOf(TM.Get("nameFormat")) end,
-        set = function(v)
-            TM.Cfg().nameFormat = Stored(v)
-            TM.ApplyStyle()
-        end }
+        set = function(v) TM.Cfg().nameFormat = Stored(v) end,
+        apply = function() TM.ApplyStyle() end }
     return list
 end
 
@@ -342,6 +339,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             setToggle = function(v)
                 LS.Cfg()[key] = v
                 LS.Apply()
+                EllesmereUI:RefreshPage()  -- the row's warning
             end,
             getColor = function() return LS.KindColor(key) end,
             setColor = function(r, g, b)
@@ -392,6 +390,11 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         disabled = function() return not LS.Get("enabled") end,
         disabledTooltip = "Sparkles",
     })
+    -- On the half row, not its toggle: the bubble would run off the page's edge.
+    if not EllesmereUI._prebuilding then
+        EllesmereUI.AttachEmptyFilterWarn(sparkleRow._rightRegion, sparkleRow._rightRegion, LS.InteractOffText(),
+            function() return not LS.InteractOff() end)
+    end
 
     local SAB = EllesmereUI._SyncActionBars
     local syncRow
@@ -455,21 +458,40 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         row, h = W:DualRow(parent, y,
             Slot("First Name", "A module checked in both lists shows the full name."),
             Slot("Last Name", "A module checked in both lists shows the full name."));  y = y - h
-        if not EllesmereUI._prebuilding then
-            local PP = EllesmereUI.PanelPP
-            -- A module that is switched off stays greyed out and out of "All".
-            local items = {}
+        -- A module that is switched off stays greyed out and out of "All".
+        local items = {}
+        for i = 1, #sources do
+            local src = sources[i]
+            items[i] = { key = i, label = src.text, tooltip = src.tooltip,
+                lockedFn = src.disabled, excludeFromSummaryFn = src.disabled,
+                lockedTooltip = src.disabled and function()
+                    if src.rawTooltip then return EllesmereUI.L(src.disabledTooltip) end
+                    return EllesmereUI.DisabledTooltip(src.disabledTooltip)
+                end or nil }
+        end
+        -- Whether a row value shows that part of the name ("mixed" shows neither box).
+        local function Has(m, part) return m == part or m == "full" end
+        -- Compare Profiles: one value per module, on the first half (a box alone
+        -- cannot take over a name whose last box it would clear).
+        rawset(row._leftRegion, "_cmpCfg", function()
+            local accs = {}
+            local values = { full = "Full Name", first = "First Name", last = "Last Name", abbr = "Abbreviated", mixed = "Mixed" }
             for i = 1, #sources do
                 local src = sources[i]
-                items[i] = { key = i, label = src.text, tooltip = src.tooltip,
-                    lockedFn = src.disabled, excludeFromSummaryFn = src.disabled,
-                    lockedTooltip = src.disabled and function()
-                        if src.rawTooltip then return EllesmereUI.L(src.disabledTooltip) end
-                        return EllesmereUI.DisabledTooltip(src.disabledTooltip)
-                    end or nil }
+                accs[i] = { type = "dropdown", text = src.text, values = values, order = { "full", "first", "last" },
+                    getValue = src.get,
+                    -- one value over several keys: undo puts each key back (cmpWhole)
+                    cmpWhole = true, undoDeep = src.root, undoAfter = src.apply,
+                    setValue = function(v) src.set(v); src.apply(); EllesmereUI:RefreshPage() end,
+                    -- what the boxes cannot set, the module's own page does
+                    cmpNoImport = function(v)
+                        return v ~= "full" and v ~= "first" and v ~= "last" and "Cannot be imported" or nil
+                    end }
             end
-            -- Whether a row value shows that part of the name ("mixed" shows neither box).
-            local function Has(m, part) return m == part or m == "full" end
+            return { type = "multi", text = "Name Format", accessors = accs }
+        end)
+        if not EllesmereUI._prebuilding then
+            local PP = EllesmereUI.PanelPP
             local function List(rgn, part)
                 local other = (part == "first") and "last" or "first"
                 if rgn._control then rgn._control:Hide() end
@@ -483,6 +505,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                         -- A name always shows: unchecking the last box keeps it.
                         if not (on or theirs) then return end
                         sources[i].set((on and theirs) and "full" or (on and part or other))
+                        sources[i].apply()
                         -- The other list reads the new value too.
                         EllesmereUI:RefreshPage()
                     end, nil, nil, nil, nil, nil, { undo = true })
@@ -587,26 +610,43 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
           end }
     );  y = y - h
 
-    -- Show Waypoints in the World. Runtime in
-    -- EllesmereUIForeverEssentials_InGameNavigation.lua.
+    -- Show Waypoints in the World, only where the client lets it draw (Available).
+    -- Runtime in EllesmereUIForeverEssentials_InGameNavigation.lua.
     local NG = EllesmereUI._InGameNavigation
     -- | Show Current Biome. Runtime in EllesmereUIForeverEssentials_Biome.lua.
     local BI = EllesmereUI._Biome
-    local biomeRow
-    biomeRow, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Show Waypoints in the World",
-          tooltip = "Marks your tracked quest or map pin in the world.",
-          getValue = function() return NG.Get("enabled") end,
-          setValue = function(v) NG.Set(v) end },
-        { type = "toggle", text = "Show Current Biome",
-          tooltip = "Names the biomes you are in under the minimap.",
-          getValue = function() return BI.Get("enabled") end,
-          setValue = function(v)
-              BI.Cfg().enabled = v
-              BI.Apply()
-              EllesmereUI:RefreshPage()  -- the cog's disabled state
-          end }
-    );  y = y - h
+    local biomeCfg = { type = "toggle", text = "Show Current Biome",
+        tooltip = "Names the biomes you are in under the minimap.",
+        getValue = function() return BI.Get("enabled") end,
+        setValue = function(v)
+            BI.Cfg().enabled = v
+            BI.Apply()
+            EllesmereUI:RefreshPage()  -- the cog's disabled state
+        end }
+    -- Biome Gear Button. Runtime in EllesmereUIForeverEssentials_BiomeGear.lua.
+    local BG = EllesmereUI._BiomeGear
+    local gearCfg = { type = "toggle", text = "Biome Gear Button",
+        tooltip = "A minimap button listing your biome gear and its bonuses.",
+        getValue = function() return BG.Get("enabled") end,
+        -- The Minimap module keeps it on its button row unless grouped there (its SUITE_UNGROUPED).
+        setValue = function(v)
+            BG.Cfg().enabled = v
+            BG.Apply()
+        end }
+    local biomeRow, biomeRegion
+    if NG.Available then
+        biomeRow, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Show Waypoints in the World",
+              tooltip = "Marks your tracked quest or map pin in the world.",
+              getValue = function() return NG.Get("enabled") end,
+              setValue = function(v) NG.Set(v) end },
+            biomeCfg
+        );  y = y - h
+        biomeRegion = biomeRow._rightRegion
+    else
+        biomeRow, h = W:DualRow(parent, y, biomeCfg, gearCfg);  y = y - h
+        biomeRegion = biomeRow._leftRegion
+    end
     do
         local function Slider(label, key, min, max)
             return { type = "slider", label = label, min = min, max = max, step = 1,
@@ -616,7 +656,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                     BI.Apply()
                 end }
         end
-        EllesmereUI.BuildInlineCog(biomeRow._rightRegion, {
+        EllesmereUI.BuildInlineCog(biomeRegion, {
             title = "Current Biome Settings",
             rows = {
                 { type = "toggle", label = "Color by Biome",
@@ -634,19 +674,9 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
         })
     end
 
-    -- Biome Gear Button. Runtime in EllesmereUIForeverEssentials_BiomeGear.lua.
-    local BG = EllesmereUI._BiomeGear
-    _, h = W:DualRow(parent, y,
-        { type = "toggle", text = "Biome Gear Button",
-          tooltip = "A minimap button listing your biome gear and its bonuses.",
-          getValue = function() return BG.Get("enabled") end,
-          -- The Minimap module keeps it on its button row unless grouped there (its SUITE_UNGROUPED).
-          setValue = function(v)
-              BG.Cfg().enabled = v
-              BG.Apply()
-          end },
-        BLANK()
-    );  y = y - h
+    if NG.Available then
+        _, h = W:DualRow(parent, y, gearCfg, BLANK());  y = y - h
+    end
 
     do
         EllesmereUI.BuildInlineCog(revealRow._leftRegion, {
@@ -783,7 +813,7 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
             local borderRow
             borderRow, h = W:DualRow(parent, y,
-                { type = "dropdown", text = "Border Style",
+                { type = "dropdown", text = "Border Style", undoDeep = AF.Cfg, undoAfter = AF.Apply,
                   values = texValues, order = texOrder,
                   getValue = function() return AF.Get("borderTexture") end,
                   setValue = function(v)
@@ -809,17 +839,20 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                   apply = AF.Apply }
             );  y = y - h
 
+            local borderColorGet = function()
+                return AF.Get("borderR"), AF.Get("borderG"), AF.Get("borderB"), AF.Get("borderA")
+            end
+            local borderColorSet = function(r, g, b, a)
+                local c = AF.Cfg()
+                c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a or 1
+                AF.Apply()
+            end
+            EllesmereUI.PrebuildSwatchCapture(borderRow._rightRegion, borderColorGet, borderColorSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = borderRow._rightRegion
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                    function()
-                        return AF.Get("borderR"), AF.Get("borderG"), AF.Get("borderB"), AF.Get("borderA")
-                    end,
-                    function(r, g, b, a)
-                        local c = AF.Cfg()
-                        c.borderR, c.borderG, c.borderB, c.borderA = r, g, b, a or 1
-                        AF.Apply()
-                    end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                    borderColorGet,
+                    borderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -12, 0)
                 rgn._lastInline = swatch
                 EllesmereUI.RegisterWidgetRefresh(updateSwatch)
@@ -904,7 +937,8 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
               setValue = function(v) JunkSet("itemCount", v) end },
             { type = "dropdown", text = "Maximum Quality",
               values = qualityValues, order = qualityOrder,
-              tooltip = "Better items show only if marked as junk in Bags.",
+              -- Bags holds the junk marks; a standalone lists by quality alone.
+              tooltip = not EllesmereUI._IS_STANDALONE and "Better items show only if marked as junk in Bags." or nil,
               getValue = function() return tostring(JI.Get("maxQuality")) end,
               setValue = function(v) JunkSet("maxQuality", tonumber(v)) end }
         );  y = y - h
@@ -1032,13 +1066,14 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
             -- No Ammo row while the game uses no ammo.
             if entry.key ~= "ammo" or RS.AmmoUsed() then
                 local name = RS.Name(entry)
-                _, h = W:DualRow(parent, y,
+                local goodRow
+                goodRow, h = W:DualRow(parent, y,
                     { type = "toggle", text = name,
                       tooltip = TIPS[entry.key] or classTip,
                       getValue = function() return RS.Wanted(class, entry) end,
                       setValue = function(v)
                           RS.SetEntry(class, entry, "on", v)
-                          EllesmereUI:RefreshPage()  -- Keep in Bags' disabled state
+                          EllesmereUI:RefreshPage()  -- Keep in Bags' and the cog's disabled state
                       end },
                     { type = "slider", text = "Keep in Bags",
                       tooltip = "Buys up to this many.",
@@ -1048,6 +1083,19 @@ _G._EUI_BuildForeverGeneralPage = function(pageName, parent, yOffset)
                       getValue = function() return RS.Keep(class, entry) end,
                       setValue = function(v) RS.SetEntry(class, entry, "keep", v) end }
                 );  y = y - h
+                if entry.key == "water" or entry.key == "ammo" then
+                    EllesmereUI.BuildInlineCog(goodRow._leftRegion, {
+                        title = name,
+                        rows = {
+                            { type = "toggle", label = "Best Rank Only",
+                              tooltip = "Buys only your level's best rank and ignores lower ones.",
+                              get = function() return RS.BestOnly(class, entry) end,
+                              set = function(v) RS.SetEntry(class, entry, "best", v) end },
+                        },
+                        disabled = function() return not RS.Wanted(class, entry) end,
+                        disabledTooltip = name,
+                    })
+                end
             end
         end
     end

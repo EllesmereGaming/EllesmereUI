@@ -234,6 +234,22 @@ local function DataBarKit(parent)
     end
 
     K.BarIsNever = BarIsNever
+    -- Compare Profiles: the rows under a bar's Visibility take no effect while
+    -- it is Never, so they are compared only where neither profile has Never;
+    -- the Visibility row alone counts, and Hold to Peek shows B's page as is.
+    -- The pure read of BarIsNever (its Normalize writes): the mode wins over
+    -- the legacy flag, as in EAB.VisibilityCompat.Normalize.
+    local function NeverNow(barKey)
+        local s = EAB.db.profile.bars[barKey]
+        if not s then return false end
+        if s.barVisibility then return s.barVisibility == "never" end
+        return s.alwaysHidden == true
+    end
+    function K.GateNever(from, barKey)
+        if EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(parent, from, function() return not NeverNow(barKey) end, nil, true)
+        end
+    end
     -- A data bar's Visibility row with rightCfg in its right slot (nil =
     -- blank), locked under Blizzard's bars; a Never flip rebuilds the page.
     function K.VisRow(y, barKey, visLabel, rightCfg)
@@ -386,6 +402,8 @@ local function DataBarKit(parent)
             end,
         }
     end
+    -- For a list that adds entries of its own (the XP bar's Overlay Texture).
+    K.TexValues, K.TexOrder = dbTexValues, dbTexOrder
     local function RefreshDataBar(bk)
         local f = ns.dataBarFrames and ns.dataBarFrames[bk]
         if f and f._updateFunc then f._updateFunc() end
@@ -500,7 +518,6 @@ local function DataBarKit(parent)
             if implicit and s.customBorder ~= true then return NO_BORDER end
             return s
         end
-        local turnedOn = false
         local function Wr()
             local s = S()
             if implicit and s.customBorder ~= true then
@@ -509,20 +526,14 @@ local function DataBarKit(parent)
                 s.borderTextureOffset, s.borderTextureOffsetY = nil, nil
                 s.borderTextureShiftX, s.borderTextureShiftY = nil, nil
                 s.customBorder = true
-                turnedOn = true
             end
             return s
         end
-        -- After a write: lay the bar out and refresh the page, or rebuild it
-        -- when that write turned the border on (its sync links appear).
+        -- After a write: lay the bar out and refresh the page. Never a rebuild
+        -- here: it would take the swatch from under an open color picker.
         local function Done()
             ns.ApplyDataBarLayout(barKey)
-            if turnedOn then
-                turnedOn = false
-                EllesmereUI:RefreshPage(true)
-            else
-                EllesmereUI:RefreshPage()
-            end
+            EllesmereUI:RefreshPage()
         end
         local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
         local function Textured() return DataBarTextured(V()) end
@@ -541,7 +552,9 @@ local function DataBarKit(parent)
                   Done()
               end) },
             -- The step, label and exact size: ns.ABO_DataBarBorderSizeSpec.
+            -- undoDeep: a first write turns the border on (Wr), a color pick a gradient off.
             EllesmereUI.BorderPxSliderCfg(ns.ABO_DataBarBorderSizeSpec(V, Wr, { text="Border Size", trackWidth=120,
+              undoDeep=S, undoAfter=function() ns.ApplyDataBarLayout(barKey) end,
               disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
               apply=Done })));  y = y - h
 
@@ -650,6 +663,13 @@ local function DataBarKit(parent)
                 if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
                 return 0, 0, 0, 1
             end
+            -- Both pickers' Cancel: every key a first write through Wr() can touch.
+            local function BorderSnapshot()
+                return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
+                    "borderGradientColor", "borderColor", "customBorder", "borderTexture",
+                    "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
+                    "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
+            end
             EllesmereUI.BuildInlineSwatches(brdRow._rightRegion, {
                 { tooltip = "Gradient", hasAlpha = false,
                   disabled = function() return GradientBlocked() ~= nil end,
@@ -670,19 +690,15 @@ local function DataBarKit(parent)
                           Wr().borderColor = { r = r, g = g, b = b, a = a or 1 }
                           Done()
                       end,
-                      snapshot = function()
-                          return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
-                              "borderGradientColor", "borderColor", "customBorder", "borderTexture",
-                              "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
-                              "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
-                      end,
+                      snapshot = BorderSnapshot,
                   }, Wr) },
                 { tooltip = "Border Color", hasAlpha = true,
                   getValue = BorderRGB,
                   setValue = function(r, g, b, a)
                       ns.ABO_PickDataBarBorderColor(Wr(), { mode = "custom", r = r, g = g, b = b, a = a })
                       Done()
-                  end },
+                  end,
+                  bindPicker = function() return nil, BorderSnapshot() end },
             }, {
                 disabled = function() return _blizzDis() or BorderOff() end,
                 disabledTooltip = function()
@@ -770,6 +786,7 @@ local function DataBarKit(parent)
                     return rp[1], rp[2], rp[3], 1
                 end,
                 setStart = function(r, g, b)
+                    EllesmereUI._PickerKeys(S(), nil, "customColor")
                     S().customColor = { r = r, g = g, b = b }
                     S().colorMode = "custom"
                     Repaint()
@@ -822,6 +839,7 @@ local function DataBarKit(parent)
                         return 1, 1, 1
                     end,
                     setValue = function(r, g, b)
+                        EllesmereUI._PickerKeys(S(), nil, "customColor")
                         S().customColor = { r = r, g = g, b = b }
                         S().colorMode = "custom"
                         RefreshDataBar(barKey)
@@ -1007,6 +1025,7 @@ local function DataBarKit(parent)
         local visRow
         visRow, y = K.VisRow(y, barKey, visLabel, customCfg)
         if BarIsNever(barKey) then return y, visRow end
+        local from = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
         y = K.SizeRow(y, barKey)
@@ -1018,6 +1037,7 @@ local function DataBarKit(parent)
         local textRow
         textRow, h = W:DualRow(parent, y, K.ClickThroughCfg(barKey), K.TextSizeCfg(barKey));  y = y - h
         K.TextCog(textRow._rightRegion, barKey)
+        K.GateNever(from, barKey)
         return y, visRow
     end
     return K

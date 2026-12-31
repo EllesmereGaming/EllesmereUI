@@ -158,25 +158,27 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         -- locked there (their getters read off, so they draw nothing).
         local function fvLocked() return EllesmereUI.BlizzStyle.Forever("nameplates") end
         local function fvTip() return EllesmereUI.L("Not available in the WoW Forever style.") end
+        local glowItems = {
+            { key = "ellesmereui", label = "EUI Glow", lockedFn = fvLocked, lockedTooltip = fvTip },
+            { key = "borderColor", label = "Border Color", lockedFn = fvLocked, lockedTooltip = fvTip },
+            { key = "highlight",   label = "Highlight" },
+            { key = "borderSize",  label = "Border Size",
+              tooltip = "Change Size in the Cogwheel", lockedFn = fvLocked, lockedTooltip = fvTip },
+        }
+        local function GlowGet(k)
+            if k == "ellesmereui" then return ns.GetTargetGlowEllesmereUI() end
+            if k == "borderColor" then return ns.GetTargetGlowBorderColor() end
+            if k == "highlight"   then return ns.GetTargetGlowHighlight() end
+            if k == "borderSize"  then return ns.GetTargetGlowBorderSize() end
+            return false
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(leftRgn, "Target Effect", glowItems, GlowGet)
         if not EllesmereUI._prebuilding then
             if leftRgn._control then leftRgn._control:Hide() end
-            local glowItems = {
-                { key = "ellesmereui", label = "EUI Glow", lockedFn = fvLocked, lockedTooltip = fvTip },
-                { key = "borderColor", label = "Border Color", lockedFn = fvLocked, lockedTooltip = fvTip },
-                { key = "highlight",   label = "Highlight" },
-                { key = "borderSize",  label = "Border Size",
-                  tooltip = "Change Size in the Cogwheel", lockedFn = fvLocked, lockedTooltip = fvTip },
-            }
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 170, leftRgn:GetFrameLevel() + 2,
-                glowItems,
-                function(k)
-                    if k == "ellesmereui" then return ns.GetTargetGlowEllesmereUI() end
-                    if k == "borderColor" then return ns.GetTargetGlowBorderColor() end
-                    if k == "highlight"   then return ns.GetTargetGlowHighlight() end
-                    if k == "borderSize"  then return ns.GetTargetGlowBorderSize() end
-                    return false
-                end,
+                glowItems, GlowGet,
                 function(k, v)
                     if k == "ellesmereui" then DB().targetGlowEllesmereUI = v
                     elseif k == "borderColor" then DB().targetGlowBorderColor = v
@@ -277,14 +279,17 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         local targetGradient = BorderGradientEntry("target", ns.GetTargetGlowBorderColor, ns.GetTargetBorderColor,
             function() if fvLocked() then return fvTip() end end, RepaintTargetBorder)
         local swatch, updateSwatch
+        local targetBorderColorGet = function() local c = ns.GetTargetBorderColor(); return c.r, c.g, c.b end
+        local targetBorderColorSet = function(r, g, b)
+            DB().targetBorderColor = { r = r, g = g, b = b }
+            RepaintTargetBorder()
+        end
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, targetBorderColorGet, targetBorderColorSet)
         if not EllesmereUI._prebuilding then
             -- Inline Border Color swatch: edits targetBorderColor (default white), tints the custom border; dimmed+non-interactive unless Border Color is checked.
             swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
-                function() local c = ns.GetTargetBorderColor(); return c.r, c.g, c.b end,
-                function(r, g, b)
-                    DB().targetBorderColor = { r = r, g = g, b = b }
-                    RepaintTargetBorder()
-                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                targetBorderColorGet,
+                targetBorderColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = swatch
             -- Tooltip so the swatch's purpose is clear (shown while interactive, i.e. Border Color on).
@@ -294,6 +299,13 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         -- The Border Color's Gradient, left of its swatch (outside the prebuild guard: the
         -- settings search finds it under the row).
         EllesmereUI.BuildInlineSwatches(leftRgn, { targetGradient })
+        local targetGlowColorGet = function() local c = ns.GetTargetGlowColor(); return c.r, c.g, c.b end
+        local targetGlowColorSet = function(r, g, b)
+            DB().targetGlowColor = { r = r, g = g, b = b }
+            for _, plate in pairs(plates) do plate:ApplyTarget() end
+            UpdatePreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, targetGlowColorGet, targetGlowColorSet)
         if not EllesmereUI._prebuilding then
             -- While the Gradient draws, the Border Color swatch dims and a click on it
             -- turns the Gradient off.
@@ -309,12 +321,8 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
 
             -- Inline Glow Color swatch: edits targetGlowColor (default the signature blue), tints the EUI background glow; dimmed+non-interactive unless EUI Glow is checked.
             local glowSwatch, updateGlowSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
-                function() local c = ns.GetTargetGlowColor(); return c.r, c.g, c.b end,
-                function(r, g, b)
-                    DB().targetGlowColor = { r = r, g = g, b = b }
-                    for _, plate in pairs(plates) do plate:ApplyTarget() end
-                    UpdatePreview()
-                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                targetGlowColorGet,
+                targetGlowColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(glowSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
             leftRgn._lastInline = glowSwatch
             glowSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(glowSwatch, "Glow Color") end)
@@ -328,6 +336,9 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             EllesmereUI.RegisterWidgetRefresh(refreshTargetGlowSwatch)
             refreshTargetGlowSwatch()
         end
+        -- Compare Profiles: the swatches' own names on their card lines
+        EllesmereUI.NameCaptureAccessor(leftRgn, targetBorderColorGet, "Border Color")
+        EllesmereUI.NameCaptureAccessor(leftRgn, targetGlowColorGet, "Glow Color")
     end
 
     -- Inline cog (arrow scale), beside the control; the swatches sit left of it
@@ -364,7 +375,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         local function UseClass() return DBVal("targetArrowClassColor") == true end
         EllesmereUI.BuildInlineSwatches(targetGlowRow._rightRegion, {
             { tooltip = "Class Color",
-              getValue = function() local _, ct = UnitClass("player"); local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct); if cc then return cc.r, cc.g, cc.b end return 1, 1, 1 end,
+              getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
               setValue = function() end,
               onClick = function()
                   if arrowOff() then return end
@@ -468,14 +479,15 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
           order=ovtOrder });  y = y - h
 
     -- Inline Target Color swatch
+    local targetColorGet = function() return DBColor("target") end
+    local targetColorSet = function(r, g, b)
+        DB().target = { r = r, g = g, b = b }
+        RefreshAllPlates()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(targetColorRow._leftRegion, targetColorGet, targetColorSet)
     if not EllesmereUI._prebuilding then
         local leftRgn = targetColorRow._leftRegion
-        local targetColorGet = function() return DBColor("target") end
-        local targetColorSet = function(r, g, b)
-            DB().target = { r = r, g = g, b = b }
-            RefreshAllPlates()
-            UpdatePreview()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, targetColorGet, targetColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -528,17 +540,18 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
     end
 
     -- Inline Target Texture color swatch
+    local targetTexColorGet = function()
+        local c = (DB() and DB().targetOverlayColor) or defaults.targetOverlayColor
+        return c.r, c.g, c.b
+    end
+    local targetTexColorSet = function(r, g, b)
+        DB().targetOverlayColor = { r = r, g = g, b = b }
+        RefreshAllPlates()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(targetColorRow._rightRegion, targetTexColorGet, targetTexColorSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = targetColorRow._rightRegion
-        local targetTexColorGet = function()
-            local c = (DB() and DB().targetOverlayColor) or defaults.targetOverlayColor
-            return c.r, c.g, c.b
-        end
-        local targetTexColorSet = function(r, g, b)
-            DB().targetOverlayColor = { r = r, g = g, b = b }
-            RefreshAllPlates()
-            UpdatePreview()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, targetTexColorGet, targetTexColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = swatch
@@ -590,6 +603,25 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             end
             suffixFS:SetText(EllesmereUI.L("(Percent)"))
         end
+    end
+    -- Inline cog on Scale Target Nameplate: whether scale changes ease or snap. The setting
+    -- covers every scale change (target, cast, minor/non-elite enemy).
+    do
+        local rgn = tfScaleRow._leftRegion
+        EllesmereUI.BuildInlineCog(rgn, {
+            title = "Scale Target Nameplate",
+            rows = {
+                { type="toggle", label="Animate Scale Changes",
+                  tooltip="When off, nameplates jump straight to their new size. Covers every nameplate scale, not only the target's.",
+                  get=function() return DBVal("animateScale") ~= false end,
+                  set=function(v)
+                    DB().animateScale = v
+                    for _, plate in pairs(plates) do
+                        plate:ApplyScale()
+                    end
+                  end },
+            },
+        })
     end
     -- Inline cog on Non-Target Opacity: the focus exemption, which Out of Combat
     -- Opacity (Extras) reads too, and the casting one.
@@ -673,16 +705,17 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         end
     end
     -- Inline color swatch for the hash line's color
+    local hashColorGet = function()
+        local c = (DB() and DB().hashLineColor) or defaults.hashLineColor
+        return c.r, c.g, c.b
+    end
+    local hashColorSet = function(r, g, b)
+        DB().hashLineColor = { r = r, g = g, b = b }
+        RefreshAllPlates()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(tfRangeRow._rightRegion, hashColorGet, hashColorSet)
     if not EllesmereUI._prebuilding then
-        local hashColorGet = function()
-            local c = (DB() and DB().hashLineColor) or defaults.hashLineColor
-            return c.r, c.g, c.b
-        end
-        local hashColorSet = function(r, g, b)
-            DB().hashLineColor = { r = r, g = g, b = b }
-            RefreshAllPlates()
-            UpdatePreview()
-        end
         local rightRgn = tfRangeRow._rightRegion
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, hashColorGet, hashColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
@@ -729,17 +762,18 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         })
     end
     -- Inline color swatch (default light orange), left of the cog
+    local rangeColorGet = function()
+        local c = (DB() and DB().rangeTextColor) or defaults.rangeTextColor
+        return c.r, c.g, c.b
+    end
+    local rangeColorSet = function(r, g, b)
+        DB().rangeTextColor = { r = r, g = g, b = b }
+        if ns.RangeText_Refresh then ns.RangeText_Refresh() end
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(tfRangeRow._leftRegion, rangeColorGet, rangeColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = tfRangeRow._leftRegion
-        local rangeColorGet = function()
-            local c = (DB() and DB().rangeTextColor) or defaults.rangeTextColor
-            return c.r, c.g, c.b
-        end
-        local rangeColorSet = function(r, g, b)
-            DB().rangeTextColor = { r = r, g = g, b = b }
-            if ns.RangeText_Refresh then ns.RangeText_Refresh() end
-            UpdatePreview()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, rangeColorGet, rangeColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -835,14 +869,15 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
           order=ovtOrder });  y = y - h
 
     -- Inline Focus Color swatch
+    local focusColorGet = function() return DBColor("focus") end
+    local focusColorSet = function(r, g, b)
+        DB().focus = { r = r, g = g, b = b }
+        RefreshAllPlates()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(focusColorRow._leftRegion, focusColorGet, focusColorSet)
     if not EllesmereUI._prebuilding then
         local leftRgn = focusColorRow._leftRegion
-        local focusColorGet = function() return DBColor("focus") end
-        local focusColorSet = function(r, g, b)
-            DB().focus = { r = r, g = g, b = b }
-            RefreshAllPlates()
-            UpdatePreview()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, focusColorGet, focusColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         EllesmereUI.RegisterWidgetRefresh(function()
@@ -896,17 +931,18 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
     end
 
     -- Inline Focus Texture color swatch
+    local focusTexColorGet = function()
+        local c = (DB() and DB().focusOverlayColor) or defaults.focusOverlayColor
+        return c.r, c.g, c.b
+    end
+    local focusTexColorSet = function(r, g, b)
+        DB().focusOverlayColor = { r = r, g = g, b = b }
+        RefreshAllPlates()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(focusColorRow._rightRegion, focusTexColorGet, focusTexColorSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = focusColorRow._rightRegion
-        local focusTexColorGet = function()
-            local c = (DB() and DB().focusOverlayColor) or defaults.focusOverlayColor
-            return c.r, c.g, c.b
-        end
-        local focusTexColorSet = function(r, g, b)
-            DB().focusOverlayColor = { r = r, g = g, b = b }
-            RefreshAllPlates()
-            UpdatePreview()
-        end
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, focusTexColorGet, focusTexColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = swatch
@@ -1073,8 +1109,6 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         local refreshHoverBorderSwatch
         local refreshHoverGlowSwatch
         local refreshHoverCog
-        if not EllesmereUI._prebuilding then
-        if rightRgn._control then rightRgn._control:Hide() end
         local hoverItems = {
             { key = "ellesmereui", label = "EUI Glow" },
             { key = "borderColor", label = "Border Color" },
@@ -1082,16 +1116,20 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
             { key = "borderSize",  label = "Border Size",
               tooltip = "Change Size in the Cogwheel" },
         }
+        local function HoverGet(k)
+            if k == "ellesmereui" then return ns.GetHoverGlowEllesmereUI() end
+            if k == "borderColor" then return ns.GetHoverGlowBorderColor() end
+            if k == "highlight"   then return ns.GetHoverGlowHighlight() end
+            if k == "borderSize"  then return ns.GetHoverGlowBorderSize() end
+            return false
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(rightRgn, "Hover Effect", hoverItems, HoverGet)
+        if not EllesmereUI._prebuilding then
+        if rightRgn._control then rightRgn._control:Hide() end
         local hvDD, hvDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
-            hoverItems,
-            function(k)
-                if k == "ellesmereui" then return ns.GetHoverGlowEllesmereUI() end
-                if k == "borderColor" then return ns.GetHoverGlowBorderColor() end
-                if k == "highlight"   then return ns.GetHoverGlowHighlight() end
-                if k == "borderSize"  then return ns.GetHoverGlowBorderSize() end
-                return false
-            end,
+            hoverItems, HoverGet,
             function(k, v)
                 if k == "ellesmereui" then DB().hoverGlowEllesmereUI = v
                 elseif k == "borderColor" then DB().hoverGlowBorderColor = v
@@ -1189,14 +1227,25 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         local hoverGradient = BorderGradientEntry("hover", ns.GetHoverGlowBorderColor, ns.GetHoverBorderColor,
             function() end, RepaintHoverBorder)
         local hvBSwatch, hvUpdateBSwatch
+        local hoverBorderColorGet = function() local c = ns.GetHoverBorderColor(); return c.r, c.g, c.b end
+        local hoverBorderColorSet = function(r, g, b)
+            EllesmereUI._PickerKeys(DB(), nil, "hoverBorderColor")
+            DB().hoverBorderColor = { r = r, g = g, b = b }
+            RepaintHoverBorder()
+        end
+        local hoverGlowColorGet = function() local c = ns.GetHoverGlowColor(); return c.r, c.g, c.b end
+        local hoverGlowColorSet = function(r, g, b)
+            EllesmereUI._PickerKeys(DB(), nil, "hoverGlowColor")
+            DB().hoverGlowColor = { r = r, g = g, b = b }
+            ns.RefreshHoverEffect()
+            UpdatePreview()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, hoverBorderColorGet, hoverBorderColorSet)
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, hoverGlowColorGet, hoverGlowColorSet)
         if not EllesmereUI._prebuilding then
         -- Inline Border Color swatch: dimmed unless Border Color is checked.
         hvBSwatch, hvUpdateBSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-            function() local c = ns.GetHoverBorderColor(); return c.r, c.g, c.b end,
-            function(r, g, b)
-                DB().hoverBorderColor = { r = r, g = g, b = b }
-                RepaintHoverBorder()
-            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+            hoverBorderColorGet, hoverBorderColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(hvBSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = hvBSwatch
         hvBSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hvBSwatch, "Border Color") end)
@@ -1220,12 +1269,7 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
 
         -- Inline Glow Color swatch: dimmed unless EUI Glow is checked.
         local hvGSwatch, hvUpdateGSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5,
-            function() local c = ns.GetHoverGlowColor(); return c.r, c.g, c.b end,
-            function(r, g, b)
-                DB().hoverGlowColor = { r = r, g = g, b = b }
-                ns.RefreshHoverEffect()
-                UpdatePreview()
-            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+            hoverGlowColorGet, hoverGlowColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(hvGSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
         rightRgn._lastInline = hvGSwatch
         hvGSwatch:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(hvGSwatch, "Glow Color") end)
@@ -1239,6 +1283,9 @@ local function BuildTargetFocusHoverPage(pageName, parent, yOffset)
         EllesmereUI.RegisterWidgetRefresh(refreshHoverGlowSwatch)
         refreshHoverGlowSwatch()
         end
+        -- Compare Profiles: the swatches' own names on their card lines
+        EllesmereUI.NameCaptureAccessor(rightRgn, hoverBorderColorGet, "Border Color")
+        EllesmereUI.NameCaptureAccessor(rightRgn, hoverGlowColorGet, "Glow Color")
 
         -- Inline Hover Texture cog (Full alpha on empty part of bar), left of the dropdown; disabled while set to None.
         local leftRgn = hoverRow._leftRegion

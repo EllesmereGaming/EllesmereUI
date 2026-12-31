@@ -22,11 +22,6 @@ local SHAPE_BTN_EXPAND, ShouldQuickKeybindSurfaceBar = I.SHAPE_BTN_EXPAND, I.Sho
 local barBaseSize, barFrames = I.barBaseSize, I.barFrames
 local LayoutPagingFrame, SetupPagingFrame = I.LayoutPagingFrame, I.SetupPagingFrame
 local WireSecurePagingButton = I.WireSecurePagingButton
--- 12.2 ACCESS [ActionButtonSpellAlertTemplate]: Blizzard's proc alert
--- (btn.SpellActivationAlert) refuses every call of ours while auras are secret;
--- the layout's two sites below (tagged the same) leave it alone then.
-local IS_122 = EllesmereUI.IS_122 == true
-local CanAccessObject = EllesmereUI.CanAccessObject
 -- Written in EUI_ActionBars_Paging.lua;
 -- SetPagingFrame hands the value to this copy.
 local _pagingFrame
@@ -103,6 +98,8 @@ end
 
 -- Compute layout for a bar and return a table of per-button data.
 -- Returns: { [i] = { x, y, w, h, show } }, frameW, frameH
+-- x and y are from the bar's top left corner, where the secure setup hangs
+-- every button.
 local function ComputeBarLayout(key)
     local info = BAR_LOOKUP[key]
     if not info then return {}, 1, 1 end
@@ -216,6 +213,12 @@ local function ComputeBarLayout(key)
     local frameHPx = totalRows * btnHPxC + (totalRows - 1) * paddingPxC + extraHC
     local frameW = frameWPx * onePxC
     local frameH = frameHPx * onePxC
+    if rowsUpward then
+        -- These rows were counted up from the bar's bottom edge.
+        for i = 1, #result do
+            result[i].y = result[i].y + result[i].h - frameH
+        end
+    end
     return result, max(frameW, 1), max(frameH, 1)
 end
 
@@ -275,6 +278,24 @@ end
 local _isApplyingAll = false
 I.isApplyingAllSetters[#I.isApplyingAllSetters + 1] = function(v) _isApplyingAll = v end
 
+local FLYOUT_DIRS = { up = "UP", down = "DOWN", left = "LEFT", right = "RIGHT" }
+
+-- The bar's Flyout Direction. Auto opens across the bar, away from the screen
+-- edge when the bar sits in the right (vertical) or top (horizontal) third.
+local function ResolveFlyoutDirection(frame, s)
+    local fixed = FLYOUT_DIRS[s.flyoutDirection]
+    if fixed then return fixed end
+    local isVertical = (s.orientation == "vertical")
+    local cx, cy = frame:GetCenter()
+    if not cx or not cy then return isVertical and "RIGHT" or "UP" end
+    local r = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local uiW, uiH = UIParent:GetSize()
+    if isVertical then
+        return (cx * r > uiW * 2 / 3) and "LEFT" or "RIGHT"
+    end
+    return (cy * r > uiH * 2 / 3) and "DOWN" or "UP"
+end
+
 local function LayoutBar(key)
     if InCombatLockdown() then ns._eabApplyDeferred = true return end
     local info = BAR_LOOKUP[key]
@@ -289,7 +310,7 @@ local function LayoutBar(key)
     -- folds into one string: raw settings, profile flags, barPositions, base sizes,
     -- PP.mult (resolution), derived helpers via their RESULTS (grow direction, order
     -- flips, quick keybind surface, unlock anchoring), the stance form count, the
-    -- flyout screen-thirds bucket (live GetCenter, so anchor-chain moves invalidate
+    -- flyout direction (live GetCenter, so anchor-chain moves invalidate
     -- too), and -- hide-empty bars only -- the per-slot filled bitmask driving
     -- empty-slot alpha. A matching stamp means byte-identical skip. Written only at
     -- the END of a completed pass and cleared on entry, so an interrupted pass can
@@ -306,15 +327,6 @@ local function LayoutBar(key)
         local cfS, rfS, cnS = ns.GetOrderFlips(s, isVertS, rowsUpS)
         local nIcoS = s.overrideNumIcons or s.numIcons or info.count
         if info.isStance then nIcoS = GetNumShapeshiftForms() or info.count end
-        local fbS = -1
-        do
-            local cx, cy = frame:GetCenter()
-            if cx and cy then
-                local r = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-                local uw, uh = UIParent:GetSize()
-                fbS = ((cx * r > uw * 2 / 3) and 2 or 0) + ((cy * r > uh * 2 / 3) and 1 or 0)
-            end
-        end
         local showES = s.alwaysShowButtons
         if showES == nil then showES = true end
         if info.isStance then showES = false end
@@ -349,7 +361,9 @@ local function LayoutBar(key)
             tostring(_gridState.shown),
             ShouldQuickKeybindSurfaceBar(s) and "1" or "0",
             (EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(key)) and "1" or "0",
-            tostring(fbS), fillS,
+            tostring(s.flyoutDirection), ResolveFlyoutDirection(frame, s), fillS,
+            -- Item Rank: a settings apply reaches the rank scan through this pass.
+            tostring(s.showRankIcon),
         }, "|")
         local st = ns._eabLayoutStamp
         if not st then st = {}; ns._eabLayoutStamp = st end
@@ -519,9 +533,7 @@ local function LayoutBar(key)
 
             -- Stock styles: counter-scale SpellActivationAlert so the native
             -- proc glow renders at screen size despite the button's SetScale.
-            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
-            if abStyle ~= "eui" and btn.SpellActivationAlert
-               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
+            if abStyle ~= "eui" and btn.SpellActivationAlert then
                 local base = barBaseSize[key]
                 local nativeW = base and base.w or 45
                 local sc = thisBtnW / nativeW
@@ -559,9 +571,7 @@ local function LayoutBar(key)
 
             -- Pin SpellActivationAlert to button bounds for custom proc glows;
             -- with custom glows off or a stock style on, leave it untouched.
-            -- 12.2 ACCESS [ActionButtonSpellAlertTemplate]
-            if btn.SpellActivationAlert and EAB.db.profile.procGlowEnabled and abStyle == "eui"
-               and (not IS_122 or CanAccessObject(btn.SpellActivationAlert)) then
+            if btn.SpellActivationAlert and EAB.db.profile.procGlowEnabled and abStyle == "eui" then
                 btn.SpellActivationAlert:SetAllPoints(btn)
                 btn.SpellActivationAlert:SetScale(1)
             end
@@ -730,35 +740,7 @@ local function LayoutBar(key)
 
     if EllesmereUI.IsPointAnchored(key) then EllesmereUI.ReapplyOwnAnchor(key) end
 
-    -- flyoutDirection per button from orientation + live screen position: split
-    -- each axis into thirds and open away from the nearest screen edge.
-    local flyDir
-    do
-        local cx, cy = frame:GetCenter()
-        local uiW = UIParent:GetWidth()
-        local uiH = UIParent:GetHeight()
-        local uiScale = UIParent:GetEffectiveScale()
-        local fScale  = frame:GetEffectiveScale()
-        -- Convert to UIParent coordinate space
-        if cx and cy then
-            cx = cx * fScale / uiScale
-            cy = cy * fScale / uiScale
-        end
-        if cx and cy then
-            local thirdW = uiW / 3
-            local thirdH = uiH / 3
-            if isVertical then
-                -- Vertical bar: flyout goes left if bar is in the right third, else right
-                flyDir = (cx > thirdW * 2) and "LEFT" or "RIGHT"
-            else
-                -- Horizontal bar: flyout goes down if bar is in the top third, else up
-                flyDir = (cy > thirdH * 2) and "DOWN" or "UP"
-            end
-        else
-            -- Frame not yet on screen safe fallback
-            flyDir = isVertical and "RIGHT" or "UP"
-        end
-    end
+    local flyDir = ResolveFlyoutDirection(frame, s)
     for i = 1, #buttons do
         local btn = buttons[i]
         if btn then
@@ -870,30 +852,15 @@ local function LayoutBar(key)
     ns._eabLayoutStamp[key] = _lbStamp
 end
 
--- Recompute a bar's flyout direction from its current screen position.
+-- Recompute a bar's flyout direction from its setting and screen position.
 function EAB:RecalcFlyoutDirection(barKey)
     if InCombatLockdown() then return end
     local frame = barFrames[barKey]
     local btns = barButtons[barKey]
     local s = self.db.profile.bars[barKey]
     if not frame or not btns or not s then return end
-    local isVert = (s.orientation == "vertical")
-    local cx, cy = frame:GetCenter()
-    if not cx or not cy then return end
-    local uiW = UIParent:GetWidth()
-    local uiH = UIParent:GetHeight()
-    local uiScale = UIParent:GetEffectiveScale()
-    local fScale  = frame:GetEffectiveScale()
-    cx = cx * fScale / uiScale
-    cy = cy * fScale / uiScale
-    local thirdW = uiW / 3
-    local thirdH = uiH / 3
-    local dir
-    if isVert then
-        dir = (cx > thirdW * 2) and "LEFT" or "RIGHT"
-    else
-        dir = (cy > thirdH * 2) and "DOWN" or "UP"
-    end
+    if not frame:GetCenter() then return end
+    local dir = ResolveFlyoutDirection(frame, s)
     for _, btn in ipairs(btns) do
         btn:SetAttribute("flyoutDirection", dir)
     end

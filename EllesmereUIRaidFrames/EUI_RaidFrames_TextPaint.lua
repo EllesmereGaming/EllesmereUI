@@ -425,6 +425,23 @@ function ns.RF_TextNames(d, unit)
     if p.reads and p.reads.id then ns.RF_TextRepaintCustom(d, unit, "id") end
 end
 
+-- The colors alone of the texts that name the unit (a color push on the party frames,
+-- which get no full paint for it).
+function ns.RF_TextNameColors(d, unit)
+    local p = d._txP
+    if not p then return end
+    local s, all, pool = d._txS, p.all, d._tx
+    for j = 1, #all do
+        local e = all[j]
+        local kind = e.kind
+        if kind == "name" then
+            TintName(pool[e.i], e, unit, s, d)
+        elseif kind == "level" or kind == "custom" then
+            Tint(pool[e.i], e, unit, s)
+        end
+    end
+end
+
 -- Heal Absorb Texts (the absorb-only event path).
 function ns.RF_TextHealAbsorb(d, unit)
     local p = d._txP

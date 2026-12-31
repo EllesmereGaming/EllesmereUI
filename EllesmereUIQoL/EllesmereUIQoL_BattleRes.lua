@@ -136,9 +136,8 @@ local BORDER_PX = { none = 0, thin = 1, normal = 2, heavy = 3, strong = 4 }
 local function _resolveBorderColor(p)
     if p.borderUseClass then
         local _, ct = UnitClass("player")
-        if ct and RAID_CLASS_COLORS[ct] then
-            return RAID_CLASS_COLORS[ct].r, RAID_CLASS_COLORS[ct].g, RAID_CLASS_COLORS[ct].b, 1
-        end
+        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
+        if cc then return cc.r, cc.g, cc.b, 1 end
     end
     local c = p.borderColor
     if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
@@ -538,7 +537,7 @@ end
 
 -- Re-read encounter and keystone state directly (zone-in, or events re-registered).
 function ns.RefreshInstanceState(st)
-    st.inEncounter = IsEncounterInProgress() or false
+    st.inEncounter = C_InstanceEncounter.IsEncounterInProgress() or false
     if st.inEncounter then
         local _, instanceType = GetInstanceInfo()
         st.encounterIsRaid = (instanceType == "raid")
@@ -825,8 +824,19 @@ local function Apply()
     ApplyPosition()
     _syncEventRegistration()
     UpdateVisibility()
+    ns.BloodlustFollowLook()
 end
 _G._EUI_BattleRes_Apply = Apply
+
+-- A Class Colored border, and a Gradient that ends in the class color, follow a new
+-- class color: the look alone.
+EllesmereUI.OnClassColorChanged(function()
+    local p = P()
+    if p and not IsTextMode() and (p.borderUseClass
+        or (p.borderGradientEnabled and p.borderGradientEndMode == "class")) then
+        ApplyShape()
+    end
+end)
 
 -- QoL Reset: the Battle Res and Bloodlust slices back to their defaults (both
 -- live in this file's defaults table).
@@ -886,6 +896,7 @@ local function RegisterUnlock()
     local MK = EllesmereUI.MakeUnlockElement
     if not MK then return end
     local loadPos, clearPos = ns.CenterPosFns(P)
+    local SIZE_FIELDS = { "iconSize", "textSize" }
 
     EllesmereUI:RegisterUnlockElements({
         MK({
@@ -914,6 +925,9 @@ local function RegisterUnlock()
                 local s = (p and p.iconSize) or 40
                 return s, s
             end,
+            -- Which of the two gives the size depends on the Display Style.
+            sizeFromStore = true,
+            sizeStore = function() return P(), SIZE_FIELDS, Apply end,
             linkedDimensions = true,  -- always square; one slider drives both
             setWidth = function(_, w)
                 local p = P(); if not p then return end

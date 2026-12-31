@@ -18,7 +18,7 @@ local ClearAnchorInfo, IsAnchored, MatchH, FadeOverlayForSelectElement = UM.Clea
 local CancelPickMode, FlashRedBorder, RejectH, ReapplyAllAnchors = UM.CancelPickMode, UM.FlashRedBorder, UM.RejectH, UM.ReapplyAllAnchors
 local LoadBarPosition, GetAccent, ClearSnapHighlight, ShowSnapHighlight = UM.LoadBarPosition, UM.GetAccent, UM.ClearSnapHighlight, UM.ShowSnapHighlight
 local HideAllGuidesAndHighlight, ShowAlignmentGuides, SnapPosition, SelectMover = UM.HideAllGuidesAndHighlight, UM.ShowAlignmentGuides, UM.SnapPosition, UM.SelectMover
-local DeselectMover, GetActionBarVisualSize, SortMoverFrameLevels = UM.DeselectMover, UM.GetActionBarVisualSize, UM.SortMoverFrameLevels
+local DeselectMover, SortMoverFrameLevels = UM.DeselectMover, UM.SortMoverFrameLevels
 
 local _mouseHeld = false       -- true while left mouse button is held down anywhere
 
@@ -117,6 +117,35 @@ local function RectSecret(f)
     return issecretvalue and (issecretvalue(f:GetLeft()) or issecretvalue(f:GetTop())
         or issecretvalue(f:GetWidth()) or issecretvalue(f:GetHeight())) or false
 end
+
+-- True when anchoring childKey to targetKey, by any kind of link, would close a
+-- circle: walks the main, fallback and override (any group) links from the
+-- target. Each kind re-places the elements that follow it once it is in use, so
+-- a circle through any of them would chase itself across cascades forever.
+function UM.WouldCloseAnchorCircle(childKey, targetKey)
+    local seen, stack = {}, { targetKey }
+    while #stack > 0 do
+        local key = table.remove(stack)
+        if key == childKey then return true end
+        if not seen[key] then
+            seen[key] = true
+            -- A bar its group places (Tracking Bars) stands on the group's link, its own sleeps.
+            local by = EllesmereUI._TBBPlacedBy and EllesmereUI._TBBPlacedBy(key)
+            if by then stack[#stack + 1] = by end
+            local info = not by and GetAnchorInfo(key)
+            if info and info.target then stack[#stack + 1] = info.target end
+            if info and info.fallback and info.fallback.target then
+                stack[#stack + 1] = info.fallback.target
+            end
+            local overrides = EllesmereUI._OverrideAnchorTargets(key)
+            if overrides then
+                for i = 1, #overrides do stack[#stack + 1] = overrides[i] end
+            end
+        end
+    end
+    return false
+end
+EllesmereUI._WouldCloseAnchorCircle = UM.WouldCloseAnchorCircle
 
 -------------------------------------------------------------------------------
 --  Menu pools. A menu keeps the rows, edit-box rows, titles and dividers it has
@@ -1603,15 +1632,6 @@ local function CreateMover(barKey)
         -- elemScale converts from bar space to UIParent (mover parent) space.
         w = (b:GetWidth() or 50) * elemScale - il - ir
         h = (b:GetHeight() or 50) * elemScale - it - ib
-        -- For action bars, compute visual size from button grid (accounts for
-        -- shape overrides, padding, and per-button scale)
-        -- Only use this as a fallback when the frame has no size yet (first load).
-        if w < 10 or h < 10 then
-            local abW, abH = GetActionBarVisualSize(bk)
-            if abW and abH then
-                w, h = abW, abH
-            end
-        end
         local isTinyAnchor = (w < 10)
         local centerYOff = 0
         if isTinyAnchor then
@@ -1993,8 +2013,8 @@ local function CreateMover(barKey)
             self._coordFS:Hide()
         end
         HideAllGuidesAndHighlight()
-        -- Re-show links after drag if still hovered
-        if self:IsMouseOver() then
+        -- Re-show links after drag if still hovered (combat is about to hide it)
+        if self:IsMouseOver() and not UM.combatSuspended then
             if self._showOverlayText then self._showOverlayText() end
         end
         -- Re-anchor toolbar in case mover moved near/away from screen top
@@ -2014,8 +2034,9 @@ local function CreateMover(barKey)
 
         -- Store position in pending table (NOT saved until user clicks Save & Exit)
 
+        -- The drop the combat suspend makes is stored even if lockdown is already on.
         local bar = UM.GetBarFrame(self._barKey)
-        if not InCombatLockdown() then
+        if UM.combatSuspended or not InCombatLockdown() then
             local uiS = UIParent:GetEffectiveScale()
 
             -- If this bar is anchored, the offset was already updated live during drag.
@@ -2349,6 +2370,9 @@ local function CreateMover(barKey)
                     local ai = GetAnchorInfo(sourceKey)
                     if ai then UM.ApplyAnchorPosition(sourceKey, ai.target, ai.side, true) end
                     EllesmereUI.PropagateWidthMatch(sourceKey)
+                    -- A linked-dimensions source changed its height too.
+                    local sEl = registeredElements[sourceKey]
+                    if sEl and sEl.linkedDimensions then EllesmereUI.PropagateHeightMatch(sourceKey) end
                     UM.PropagateAnchorChain(sourceKey)
                     return
 
@@ -2380,6 +2404,8 @@ local function CreateMover(barKey)
                     local ai = GetAnchorInfo(sourceKey)
                     if ai then UM.ApplyAnchorPosition(sourceKey, ai.target, ai.side, true) end
                     EllesmereUI.PropagateHeightMatch(sourceKey)
+                    -- A new height can change the width too (MatchH.PushMatchChain).
+                    EllesmereUI.PropagateWidthMatch(sourceKey)
                     UM.PropagateAnchorChain(sourceKey)
                     return
 
@@ -2434,43 +2460,12 @@ local function CreateMover(barKey)
                             RejectH.ShowTooltip("An element cannot anchor to itself")
                             return
                         end
-                        -- Walk primary + fallback + override edges from the
-                        -- target: reaching this element means an engaged loop
-                        -- could chase itself across cascades forever.
-                        local circular = false
-                        local seen = {}
-                        local stack = { targetKey }
-                        while #stack > 0 do
-                            local k = table.remove(stack)
-                            if k == pmKey then circular = true break end
-                            if not seen[k] then
-                                seen[k] = true
-                                local info = GetAnchorInfo(k)
-                                if info and info.target then stack[#stack + 1] = info.target end
-                                if info and info.fallback and info.fallback.target then
-                                    stack[#stack + 1] = info.fallback.target
-                                end
-                                local ovT = EllesmereUI._OverrideAnchorTargets
-                                    and EllesmereUI._OverrideAnchorTargets(k)
-                                if ovT then
-                                    for i = 1, #ovT do stack[#stack + 1] = ovT[i] end
-                                end
-                            end
-                        end
-                        if circular then
-                            CancelPickMode()
-                            FlashRedBorder(self)
-                            RejectH.ShowTooltip("This would create a circular anchor")
-                            return
-                        end
                     end
 
-                    -- Circular / ancestor checks guard PRIMARY anchor links;
-                    -- a fallback/override is a one-level positional read, so
-                    -- they use their own checks above instead.
-                    if not fbPick and not ovPick then
-                        local circular = false
-                        local visited = { [pmKey] = true }
+                    local circular = UM.WouldCloseAnchorCircle(pmKey, targetKey)
+                    if not circular and not fbPick and not ovPick then
+                        -- A target whose own main links already run in a circle.
+                        local visited = {}
                         local walk = targetKey
                         while walk do
                             if visited[walk] then circular = true; break end
@@ -2478,13 +2473,15 @@ local function CreateMover(barKey)
                             local info = GetAnchorInfo(walk)
                             walk = info and info.target or nil
                         end
-                        if circular then
-                            CancelPickMode()
-                            FlashRedBorder(self)
-                            RejectH.ShowTooltip("This would create a circular anchor")
-                            return
-                        end
+                    end
+                    if circular then
+                        CancelPickMode()
+                        FlashRedBorder(self)
+                        RejectH.ShowTooltip("This would create a circular anchor")
+                        return
+                    end
 
+                    if not fbPick and not ovPick then
                         -- Ancestor depth check: prevent anchoring to a grandparent
                         -- or higher. Only direct parent (depth 1) or unrelated
                         -- elements are valid targets.
@@ -2623,8 +2620,11 @@ local function CreateMover(barKey)
                                 return
                             end
                             -- Default grow direction to match the anchor side
-                            -- (orientation-aware: cross-axis sides map to CENTER)
-                            local isVert = false
+                            -- (orientation-aware: cross-axis sides map to CENTER).
+                            -- A growth bar is placed on centered growth first, like the
+                            -- corner rows below: a growth edge held during the placement
+                            -- would keep the bar where it stood on that axis.
+                            local isVert, growVal = false, nil
                             if pmKey:sub(1, 4) == "CDM_" then
                                 local rawCdmKey = pmKey:sub(5)
                                 local cdmAddon = EllesmereUI.Lite.GetAddon("EllesmereUICooldownManager", true)
@@ -2636,7 +2636,8 @@ local function CreateMover(barKey)
                                             local map = isVert
                                                 and { TOP = "UP", BOTTOM = "DOWN", LEFT = "CENTER", RIGHT = "CENTER" }
                                                 or  { LEFT = "LEFT", RIGHT = "RIGHT", TOP = "CENTER", BOTTOM = "CENTER" }
-                                            bar.growDirection = map[sideVal] or "CENTER"
+                                            growVal = map[sideVal]
+                                            bar.growDirection = "CENTER"
                                             break
                                         end
                                     end
@@ -2650,13 +2651,17 @@ local function CreateMover(barKey)
                                     local map = isVert
                                         and { TOP = "up", BOTTOM = "down", LEFT = "center", RIGHT = "center" }
                                         or  { LEFT = "left", RIGHT = "right", TOP = "center", BOTTOM = "center" }
-                                    abCfg.growDirection = map[sideVal] or "center"
+                                    growVal = map[sideVal]
+                                    abCfg.growDirection = isGrowBar and "center" or growVal
                                 end
                             end
                             -- Set anchor relationship
                             SetAnchorInfo(pmKey, targetKey, sideVal)
                             -- Apply the anchor position
                             UM.ApplyAnchorPosition(pmKey, targetKey, sideVal)
+                            if isGrowBar and growVal and growVal:upper() ~= "CENTER" then
+                                EllesmereUI._unlockSetGrowDirection(pmKey, growVal)
+                            end
                             -- Propagate to children after layout flushes so
                             -- they read the correct bounds from the newly-anchored parent
                             C_Timer.After(0, function() UM.PropagateAnchorChain(pmKey) end)
@@ -2789,8 +2794,8 @@ local function CreateMover(barKey)
                         end
                     end
 
-                    -- "Remove Anchor" option if already anchored
-                    if not fbPick and IsAnchored(pmKey) then
+                    -- "Remove Anchor" option if already anchored (it clears the primary anchor)
+                    if not fbPick and not ovPick and IsAnchored(pmKey) then
                         MenuPool.Div(UM.anchorDropdownFrame, ddY - 4, 1)
                         ddY = ddY - 9
 
@@ -3523,7 +3528,14 @@ local function CreateMover(barKey)
                 -- Disable if this element is width/height matched, or its size is
                 -- another tool's (sizeNote: the box shows the size, greyed).
                 local isWidth = (axis == "Width")
+                local byWidth = isWidth
                 local matchTarget = isWidth and EllesmereUI.GetWidthMatchTarget(barKey) or (not isWidth and EllesmereUI.GetHeightMatchTarget(barKey))
+                -- With linkedDimensions either box sizes both axes, so a match on
+                -- the other axis locks this box too (byWidth: the axis matched).
+                if not matchTarget and elem.linkedDimensions then
+                    byWidth = not isWidth
+                    matchTarget = EllesmereUI.GetWidthMatchTarget(barKey) or EllesmereUI.GetHeightMatchTarget(barKey)
+                end
                 if elem.sizeNote then
                     box:Disable()
                     box:SetTextColor(0.4, 0.4, 0.4, 0.7)
@@ -3536,7 +3548,7 @@ local function CreateMover(barKey)
                     box:SetTextColor(0.4, 0.4, 0.4, 0.7)
                     local targetName = UM.GetBarLabel(matchTarget) or matchTarget
                     box:SetScript("OnEnter", function()
-                        EllesmereUI.ShowWidgetTooltip(box, isWidth
+                        EllesmereUI.ShowWidgetTooltip(box, byWidth
                             and EllesmereUI.Lf("Width matched to %1$s. Unmatch to edit.", EllesmereUI.L(targetName))
                             or EllesmereUI.Lf("Height matched to %1$s. Unmatch to edit.", EllesmereUI.L(targetName)))
                     end)
@@ -3551,15 +3563,16 @@ local function CreateMover(barKey)
                     if sb and not savedAlpha then EllesmereUI._UnlockBlankBar(sb) end
                     if axis == "Width" then
                         if elem.setWidth then elem.setWidth(barKey, val) end
-                        for childKey, targetKey in pairs(MatchH.GetWidthMatchDB() or {}) do
-                            if targetKey == barKey then MatchH.ApplyWidthMatch(childKey, barKey) end
-                        end
                     else
                         if elem.setHeight then elem.setHeight(barKey, val) end
-                        for childKey, targetKey in pairs(MatchH.GetHeightMatchDB() or {}) do
-                            if targetKey == barKey then MatchH.ApplyHeightMatch(childKey, barKey) end
-                        end
                     end
+                    -- A linked-dimensions element (square icons) resizes both
+                    -- sides from one box, and a new height can change the width
+                    -- (MatchH.PushMatchChain): re-push those match chains.
+                    if axis == "Height" or elem.linkedDimensions then
+                        EllesmereUI.PropagateHeightMatch(barKey)
+                    end
+                    EllesmereUI.PropagateWidthMatch(barKey)
                     UM.hasChanges = true
                     self:ClearFocus()
                     EllesmereUI.RecenterBarAnchor(barKey)
@@ -4275,6 +4288,7 @@ local function CreateMover(barKey)
                             if ownScreen then
                                 ownScreen.setScreenPoint(barKey,
                                     ScreenPointWith(ownScreen.getScreenPoint(barKey), e.key, not checked))
+                                UM.hasChanges = true
                             elseif not e.key then
                                 ClearScreenAnchor()
                             elseif checked then
@@ -4367,6 +4381,7 @@ local function CreateMover(barKey)
                     MakeActionItem("Fallback Anchor: Clear", function()
                         if EllesmereUI.ClearAnchorFallback then
                             EllesmereUI.ClearAnchorFallback(barKey)
+                            UM.hasChanges = true
                         end
                     end)
                 end
@@ -4594,7 +4609,9 @@ local function CreateMover(barKey)
     -- (a plain Lua upvalue write, legal from any function sharing this closure)
     -- is what makes the change stick.
     function mover:UpdateLabel()
-        label = UM.GetBarLabel(barKey)
+        local now = UM.GetBarLabel(barKey)
+        if now == label then return end
+        label = now
         RefreshAnchoredIdle()
     end
 
@@ -4636,6 +4653,11 @@ do
     local _origRegister = EllesmereUI.RegisterUnlockElements
     function EllesmereUI:RegisterUnlockElements(elements, folder)
         _origRegister(self, elements, folder)
+        -- A key can come back under another name (a rename, a deleted bar's index, another profile).
+        for _, elem in ipairs(elements) do
+            local m = movers[elem.key]
+            if m then m:UpdateLabel() end
+        end
         if not UM.isUnlocked then return end
         -- Unlock mode is open -- spawn movers for any newly registered keys,
         -- and hide existing movers whose element is now intentionally hidden.

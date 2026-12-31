@@ -43,14 +43,9 @@ local wipe                   = wipe
 local pcall                  = pcall
 local type                   = type
 local tonumber               = tonumber
-local RAID_CLASS_COLORS      = RAID_CLASS_COLORS
 local C_Container            = C_Container
 local GetInventoryItemCooldown = GetInventoryItemCooldown
 local GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
--- 12.2 ACCESS [CooldownViewer items]: the overlay, the cd-state paint and the
--- engine-edge wiring leave a Blizzard item that refuses our calls alone
--- (ns.CdmSkip, which owes the lift's refresh; the next edge after it re-runs them).
-local IS_122 = EllesmereUI.IS_122 == true
 
 -- 12.1 ONLY: engine-slot driver for aura-triggered built-in rules. Ebon Might
 -- (395296) was removed from the never-secret list in build 68824, so
@@ -305,7 +300,7 @@ ResolveSwipeColor = function(ss)
     if ss and ss.activeSwipeClassColor then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
         end
     end
@@ -321,7 +316,7 @@ end
 IconTexture = function(iconFrame, o, rule)
     local src = iconFrame.Icon or iconFrame._tex
     if src and src.GetTexture then
-        local t = src:GetTexture()
+        local t = ns.CdmArtOf(src)
         if t then
             o.icon:SetTexture(t)
             o.icon:SetTexCoord(src:GetTexCoord())
@@ -383,8 +378,6 @@ end
 --  Show / hide the overlay on a single icon frame.
 -- ---------------------------------------------------------------------------
 ApplyToFrame = function(iconFrame, rule, win)
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(iconFrame) then return end
     local o = GetOverlay(iconFrame)
     -- Bar data + per-spell settings. User rules carry their own styling entry
     -- (profile-level, travels with the spell); built-in rules (e.g. Ebon Might)
@@ -653,11 +646,8 @@ end
                         -- arm: this walk only ever runs for built-in engine-slot
                         -- rules, and a stale cached spellID on a reused custom-
                         -- bar frame must not donate srcFrame/crop/styling here.
-                        -- 12.2 ACCESS [CooldownViewer items]: a refusing item
-                        -- donates nothing; the next re-arm builds (ns.CdmSkip).
                         if fc and fc.barKey and NATIVE_VIEWER_BARKEYS[fc.barKey]
-                           and KeyMatches(rule.spellID, fc.spellID)
-                           and (not IS_122 or not ns.CdmSkip(f)) then
+                           and KeyMatches(rule.spellID, fc.spellID) then
                             local barKey = fc.barKey
                             bd = barKey and ns.barDataByKey and ns.barDataByKey[barKey]
                             ss = rule.cas
@@ -1239,6 +1229,11 @@ end
 -- tail guard, and comparing a secret raises a Lua error inside the poll ticker.
 local function ReadItemCD(itemID)
     local start, dur
+    -- WoW Forever's bandages wait on a debuff (EUI_CDM_ForeverBandage.lua).
+    if ns.CdmItemWait then
+        start, dur = ns.CdmItemWait(itemID)
+        if start then return start, dur end
+    end
     if C_Container and C_Container.GetItemCooldown then start, dur = C_Container.GetItemCooldown(itemID) end
     if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then start, dur = nil, nil end
     if not (start and dur and dur > 1.5) and C_Item and C_Item.GetItemCooldown then
@@ -1367,8 +1362,6 @@ end
 -- on its own: the hide runs on hideCD (the form alone, or unusable counting as
 -- unavailable; ready for Hidden (CD Ready)), the glow on the plain onCD.
 ApplyCdState = function(frame, fc, cas, hide, glow, hideCD, onCD, ready)
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(frame) then return end
     local fd = ns._hookFrameData and ns._hookFrameData[frame]
     if fd then fd._presetCdTouched = true end
     if hide == "hiddenOnCD" or hide == "hiddenReady"
@@ -1459,9 +1452,7 @@ RestoreAllCdState = function()
         for i = 1, #list do
             local f = list[i]
             local fd = ns._hookFrameData and ns._hookFrameData[f]
-            -- 12.2 ACCESS [CooldownViewer items]: a refusing item stays touched
-            -- for the next restore (ns.CdmSkip).
-            if fd and fd._presetCdTouched and (not IS_122 or not ns.CdmSkip(f)) then
+            if fd and fd._presetCdTouched then
                 local fc = FCt[f]
                 f:SetAlpha(FrameBaseAlpha(fc))
                 if fc then
@@ -1516,8 +1507,6 @@ local function WireCdStateFrame(f)
     -- a natively tracked racial's icon is Blizzard's own pooled viewer frame.
     local wfd = ns._hookFrameData and ns._hookFrameData[f]
     if not wfd or wfd._cdsWired then return end
-    -- 12.2 ACCESS [CooldownViewer items]: wired on the first pass after the lift.
-    if IS_122 and ns.CdmSkip(f) then return end
     local cd = f.cd or f.Cooldown
     if not cd then return end
     wfd._cdsWired = true
@@ -1736,6 +1725,16 @@ function ns.FakeActive_RankChanged(sid)
     QueueCdStateEval()
 end
 
+-- A talent change can replace a spell: its cast rules map the live override
+-- too. Entries are only added and open windows stay untouched, since a hero
+-- talent proc reaches this in combat as well.
+function ns.FakeActive_MapOverrides()
+    for i = 1, #_rules do
+        local rule = _rules[i]
+        if rule.trigger == "cast" and rule.spellID > 0 then MapCast(rule) end
+    end
+end
+
 local function AddRule(rule)
     _rules[#_rules + 1] = rule
     local tr = rule.trigger
@@ -1760,8 +1759,6 @@ end
 -- mask + geometry + swipe) and forces a fresh border raise. No-op unless an
 -- overlay is currently shown on this icon.
 function ns.FakeActive_OnIconRestyled(iconFrame)
-    -- 12.2 ACCESS [CooldownViewer items] (see the file's top)
-    if IS_122 and ns.CdmSkip(iconFrame) then return end
     local o = _overlays[iconFrame]
     if not o or not o._rule then return end           -- no overlay / no open window
     local st121 = FA121 and FA121.byRule[o._rule]

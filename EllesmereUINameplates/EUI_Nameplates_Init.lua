@@ -121,7 +121,8 @@ function npAddon:OnEnable()
     ns.NP_RefreshSlotClassFlags()
     ns.NP_RefreshThreatPctFlag()
     ns.NP_RefreshThreatColorFlag()
-    -- PreSeedSpecProfile may have changed the type scales.
+    -- PreSeedSpecProfile may have changed the opacity settings and the type scales.
+    ns.NT_RefreshSetting()
     if ns.NP_RefreshTypeScaleSetting then ns.NP_RefreshTypeScaleSetting() end
     if ns.RangeText_Apply then ns.RangeText_Apply() end
     -- Debuff coloring last: it reads the final profile, and Color Border reads
@@ -350,22 +351,27 @@ end
 --  Hide Enemy Nameplates Out of Combat (EXTRAS): drives nameplateShowEnemies,
 --  the same CVar behind Blizzard's combat-legal "Show Enemy Name Plates"
 --  keybind, so plates flip cleanly at the combat edges. The combat events are
---  registered only while the setting is on (zero cost off); disabling the
---  setting restores plates ON only if this feature ever hid them. All state
---  lives on ns -- this chunk is at the 200-local cap.
+--  registered only while the setting is on (zero cost off). With the setting
+--  off, plates go back ON once if the last value this feature wrote is "0",
+--  read from the parent's saved CVar record, so it also works when the setting
+--  went off through a reload. The hiding writes are read-guarded: a "0" the
+--  player set is never recorded as ours. All state lives on ns -- this chunk
+--  is at the 200-local cap.
 -------------------------------------------------------------------------------
 ns._oocPlatesCtl = CreateFrame("Frame")
-ns.ApplyOOCPlates = function()
+-- loading: the login window of a session, where the lockdown can still be off
+-- in the middle of a fight and no PLAYER_REGEN_DISABLED follows, so the player
+-- is asked as well.
+ns.ApplyOOCPlates = function(loading)
     local ctl = ns._oocPlatesCtl
     local on = p and p.hideEnemyPlatesOOC == true
     if on then
         ctl:RegisterEvent("PLAYER_REGEN_DISABLED")
         ctl:RegisterEvent("PLAYER_REGEN_ENABLED")
         ctl:RegisterEvent("PLAYER_ENTERING_WORLD")
-        ns._oocPlatesOwned = true
         -- Read-guarded: RefreshAllSettings calls this on every nameplate settings
         -- change, and a redundant SetCVar broadcasts CVAR_UPDATE to the whole UI.
-        local want = InCombatLockdown() and "1" or "0"
+        local want = (InCombatLockdown() or (loading and UnitAffectingCombat("player"))) and "1" or "0"
         if GetCVar("nameplateShowEnemies") ~= want then
             EllesmereUI.SetCVar("nameplateShowEnemies", want, "EllesmereUINameplates")
         end
@@ -373,21 +379,24 @@ ns.ApplyOOCPlates = function()
         ctl:UnregisterEvent("PLAYER_REGEN_DISABLED")
         ctl:UnregisterEvent("PLAYER_REGEN_ENABLED")
         ctl:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        if ns._oocPlatesOwned then
-            ns._oocPlatesOwned = nil
+        -- Also with the plates already shown: the write records "1", so a later
+        -- "0" of the player's own is never taken for ours.
+        if EllesmereUI.CVarLastSet("nameplateShowEnemies", "EllesmereUINameplates") == "0" then
             EllesmereUI.SetCVar("nameplateShowEnemies", "1", "EllesmereUINameplates")
         end
     end
 end
-ns._oocPlatesCtl:SetScript("OnEvent", function(self, event)
+ns._oocPlatesCtl:SetScript("OnEvent", function(self, event, isLogin, isReload)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent("PLAYER_LOGIN")
-        ns.ApplyOOCPlates()
+        ns.ApplyOOCPlates(true)
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
         EllesmereUI.SetCVar("nameplateShowEnemies", "1", "EllesmereUINameplates")
-    elseif not InCombatLockdown() then
+    elseif event == "PLAYER_ENTERING_WORLD" and (isLogin or isReload) then
+        ns.ApplyOOCPlates(true)
+    elseif not InCombatLockdown() and GetCVar("nameplateShowEnemies") ~= "0" then
         -- REGEN_ENABLED, or a world entry that lands out of combat.
         EllesmereUI.SetCVar("nameplateShowEnemies", "0", "EllesmereUINameplates")
     end

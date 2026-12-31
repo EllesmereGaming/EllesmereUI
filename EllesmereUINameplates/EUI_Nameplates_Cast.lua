@@ -19,13 +19,9 @@ local UnitClassification = UnitClassification
 local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
 local GetTime = GetTime
 local Enum = Enum
--- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: the kick marker
--- takes its values from EllesmereUI.KickMarkerValues / KickRemaining. The sites
--- in UpdateKickTick and RefreshKickTick are tagged the same.
-local IS_122 = EllesmereUI.IS_122 == true
 local ComputeCastBarTint = ns.ComputeCastBarTint
 
-local defaults, GetCastBarHeight, GetCastScale = I.defaults, I.GetCastBarHeight, I.GetCastScale
+local defaults, GetCastScale = I.defaults, I.GetCastScale
 local GetKickTickColor, GetKickTickEnabled = I.GetKickTickColor, I.GetKickTickEnabled
 local GetShowClassPower, GetTargetScale = I.GetShowClassPower, I.GetTargetScale
 local PANDEMIC_GLOW_STYLES, GetActiveKickSpell = I.PANDEMIC_GLOW_STYLES, I.GetActiveKickSpell
@@ -399,6 +395,12 @@ function NameplateFrame:UpdateCastTargetGlow()
     if not cfg.castTargetGlow or not PlayerIsSpellTarget then
         self:ClearCastTargetGlow(); return
     end
+    -- 12.2 UNTAGGED [PlayerIsSpellTarget]: no glow while no setter takes the
+    -- answer. Once tagged, drop this branch.
+    if EllesmereUI.IS_122 == true
+       and not EllesmereUI.SecretTakes("PlayerIsSpellTarget", "Toggle", PlayerIsSpellTarget(self.unit)) then
+        self:ClearCastTargetGlow(); return
+    end
     local ov = EnsureCastGlowOverlay(self, "_castTargetOverlay", 6)
     SeatCastGlowOverlay(self, ov, 6)
     StartCastGlow(self, ov, cfg, TGT_GLOW_KEYS, CastArt.targeted)
@@ -526,7 +528,11 @@ function NameplateFrame:UpdateCast()
             -- Texture genuinely absent (rare): fall back to THIS cast's spell icon. pcall
             -- guards an invalid/0/unknown spellID; iconID feeds SetTexture, never branched on.
             local okInfo, info = pcall(C_Spell.GetSpellInfo, castSpellID)
-            if okInfo and type(info) == "table" then
+            -- 12.2 CHANGE [SetTexture asks for the Asset capability]: the spell's
+            -- texture carries it, the info table's icon does not.
+            if EllesmereUI.IS_122 == true then
+                self.castIcon:SetTexture((C_Spell.GetSpellTexture(castSpellID)))
+            elseif okInfo and type(info) == "table" then
                 self.castIcon:SetTexture(info.iconID)
             else
                 self.castIcon:SetTexture(nil)
@@ -637,6 +643,13 @@ function NameplateFrame:UpdateCast()
         self:UpdateKickTick(self._kickProtected, self._kickIsChannel, self._kickIsEmpowered)
     end
 end
+-- The class power pips are fitted to whole pixels at the scale they were painted at:
+-- a plate coming to rest at another scale fits them again.
+local function RefitClassPower(plate)
+    if plate._cpOnePx and plate._cpOnePx ~= EllesmereUI.PP.perfect / plate:GetEffectiveScale() then
+        UpdateClassPowerOnPlate(plate)
+    end
+end
 -- Smooth scale transitions: one shared OnUpdate eases every plate whose displayed scale
 -- (_curScale) differs from its destination (_destScale). Driver hides itself the instant no
 -- plate is animating, so idle costs nothing; at target/cast scale 100 dest stays 1 and
@@ -663,6 +676,7 @@ do
             plate:SetScale(nv)
             -- The held "Interrupted" flash keeps the bar visible after isCasting clears; it must ride the shrink-back too.
             if (plate.isCasting or plate._interrupted) and ns.RefreshCastOverlay then ns.RefreshCastOverlay(plate) end
+            if nv == dest then RefitClassPower(plate) end
         end
         if not next(anim) then driver:Hide() end
     end)
@@ -683,11 +697,12 @@ function NameplateFrame:ApplyScale()
     if self.isCasting and cs ~= 1 then dest = base * cs end
     self._destScale = dest
     local cur = self._curScale
-    if cur == nil or (dest - cur < 0.004 and cur - dest < 0.004) then
-        -- Fresh/recycled plate, or already at the destination: snap instantly.
+    if cur == nil or (p and p.animateScale == false) or (dest - cur < 0.004 and cur - dest < 0.004) then
+        -- Fresh/recycled plate, already at the destination, or Animate Scale Changes is off: snap instantly.
         self._curScale = dest
         ns._scaleAnim[self] = nil
         self:SetScale(dest)
+        RefitClassPower(self)
     else
         -- Ease toward the new destination via the shared OnUpdate driver.
         ns._scaleAnim[self] = true
@@ -840,20 +855,7 @@ function NameplateFrame:UpdateKickTick(kickProtected, isChannel, isEmpowered)
             return
         end
         -- Size the StatusBars to match the cast bar (positioner uses SetPoint("CENTER"), not SetAllPoints)
-        local castH = GetCastBarHeight()
-        local barW = self.cast:GetWidth()
-        local kElapsed, kRemain
-        -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once
-        -- tagged, drop this block and the IS_122 branch below.
-        if IS_122 then
-            local total
-            total, kElapsed, kRemain = EllesmereUI.KickMarkerValues(castDuration, interruptCD, GetActiveKickSpell())
-            if not total then
-                self:HideKickTick()
-                return
-            end
-            totalDur = total
-        end
+        local barW, castH = self.cast:GetWidth(), self.cast:GetHeight()
         self.kickPositioner:SetSize(barW, castH)
         self.kickPositioner:SetMinMaxValues(0, totalDur)
         self.kickMarker:SetMinMaxValues(0, totalDur)
@@ -863,14 +865,8 @@ function NameplateFrame:UpdateKickTick(kickProtected, isChannel, isEmpowered)
         -- both are sampled at the same instant. RefreshKickTick re-pins the pair on every
         -- cooldown event. NEVER update one without the other -- a marker-only refresh drifts
         -- the tick left.
-        -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]
-        if IS_122 then
-            self.kickPositioner:SetValue(kElapsed)
-            self.kickMarker:SetValue(kRemain)
-        else
-            self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-            self.kickMarker:SetValue(interruptCD:GetRemainingDuration())
-        end
+        self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
+        self.kickMarker:SetValue(interruptCD:GetRemainingDuration())
         -- Apply color
         local kr, kg, kb = GetKickTickColor()
         self.kickTick:SetColorTexture(kr, kg, kb, 1)
@@ -1018,29 +1014,9 @@ function NameplateFrame:RefreshKickTick()
             -- Transient read miss (see above): skip, do not hide.
             return
         end
-        -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
-        if IS_122 then
-            local total, elapsed = EllesmereUI.KickMarkerValues(castDuration, icd, GetActiveKickSpell())
-            if not total then
-                self:HideKickTick()
-                return
-            end
-            self.kickPositioner:SetValue(elapsed)
-        else
-            self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
-        end
+        self.kickPositioner:SetValue(castDuration:GetElapsedDuration())
     end
-    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once tagged, drop this branch.
-    if IS_122 then
-        local remain = EllesmereUI.KickRemaining(icd, GetActiveKickSpell())
-        if remain == nil then
-            self:HideKickTick()
-            return
-        end
-        self.kickMarker:SetValue(remain)
-    else
-        self.kickMarker:SetValue(icd:GetRemainingDuration())
-    end
+    self.kickMarker:SetValue(icd:GetRemainingDuration())
     if icd.IsZero and C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean then
         local interruptible = C_CurveUtil.EvaluateColorValueFromBoolean(self._kickProtected, 0, 1)
         local alpha = C_CurveUtil.EvaluateColorValueFromBoolean(icd:IsZero(), 0, interruptible)
@@ -1182,6 +1158,11 @@ function NameplateFrame:ShowCastLockout()
     end)
 end
 function NameplateFrame:UNIT_HEALTH()
+    -- Resurrected on the same nameplate: the bar HideOnCorpse hid is back.
+    if self._corpseHidden and self.unit and not UnitIsDeadOrGhost(self.unit) then
+        self._corpseHidden = nil
+        self:Show()
+    end
     -- If the mob dies while the "Interrupted" flash is held up, Blizzard's death animation
     -- scales the still-shown cast bar and it looks warped, so tear the flash down on death.
     -- Gated on _interrupted first, so UnitIsDeadOrGhost only runs during the flash window.
@@ -1237,12 +1218,16 @@ end
 function NameplateFrame:UNIT_NAME_UPDATE()
     self:UpdateName()
     -- A unit first seen this session reads "normal" until its data arrives, the
-    -- same moment its name resolves: re-read the elite/rare badge with the name.
+    -- same moment its name resolves: re-read the elite/rare badge and the bar's enemy
+    -- type color with the name.
     self:UpdateClassification()
+    self:UpdateHealthColor()
     if ns._typeScaleOn and self:UpdateTypeScale() then self:ApplyScale() end
 end
 function NameplateFrame:UNIT_CLASSIFICATION_CHANGED()
     self:UpdateClassification()
+    self:UpdateHealthColor()
+    self:PaintCustomTexts("classification")
     if ns._typeScaleOn and self:UpdateTypeScale() then self:ApplyScale() end
     if self._aurasWait then self:CheckWaitingAuras() end
 end
@@ -1255,11 +1240,18 @@ function NameplateFrame:UNIT_THREAT_LIST_UPDATE()
     -- Out of Combat Opacity: UNIT_FLAGS alone misses some pulls.
     if ns._oocAlpha < 1 then ns.NT_Apply(self) end
 end
--- Registered while Out of Combat Opacity is on (the only signal when an evading mob
--- drops combat after the player has) or while a minor enemy waits for its auras.
+-- The only signal when an evading mob drops combat after the player has: the bar's color
+-- is chosen again once its unit's combat state is no longer the one it was painted by. A
+-- death keeps the color the mob died in. Also Out of Combat Opacity, and a minor enemy
+-- waiting for its auras.
 function NameplateFrame:UNIT_FLAGS()
     if self._aurasWait then self:CheckWaitingAuras() end
     if ns._oocAlpha < 1 then ns.NT_Apply(self) end
+    local was = self._colorCombat
+    if issecretvalue(was) or was == nil then return end
+    local now = UnitAffectingCombat(self.unit)
+    if issecretvalue(now) or now == was or UnitIsDeadOrGhost(self.unit) then return end
+    self:UpdateHealthColor()
 end
 -- Faction badge: faction and PvP flag changes. The tap-state repaint rides the
 -- shared UNIT_FACTION handler (factionFrame), not this one.

@@ -21,8 +21,11 @@ EllesmereUI.IS_FOREVER = (EUI_CLIENT_FOREVER == true)
 -- code they ran before. At 12.2's live launch the flag and its gates go.
 -- Every gate carries one of three tags naming what it waits on (grep the tag;
 -- the index is .tools/patch-audit/122/FINDINGS.md, "12.2 guard index"):
---   -- 12.2 UNTAGGED [value]: a stopgap while that value is an untagged secret.
---      When a PTR build tags it Quantity, drop the 12.2 branch (live path stays).
+--   -- 12.2 UNTAGGED [value]: a stopgap while that value is a secret without
+--      the capability the call it goes to asks for (Scalar for a bar, Index for
+--      a sprite sheet cell, Color for an alpha or a color, Format for a number
+--      formatter). When a PTR build grants it, drop the 12.2 branch (live path
+--      stays).
 --   -- 12.2 ACCESS [object]: that Blizzard object refuses our calls while its
 --      data is secret. Keep while the restriction stands.
 --   -- 12.2 CHANGE [what]: a real 12.2 change; at launch the 12.2 side stays.
@@ -30,84 +33,70 @@ do
     local toc = select(4, GetBuildInfo())
     EllesmereUI.IS_122 = type(toc) == "number" and toc >= 120200 and not EllesmereUI.IS_FOREVER
 end
--- 12.2 ACCESS [CooldownViewer items, ActionButtonSpellAlertTemplate]:
--- true while our code may call obj's methods. 12.2 puts access
--- restrictions on the Cooldown Manager's items and the spell alerts on action
--- buttons: they refuse every call from addon code while the cooldowns or auras
--- they show are secret. Defined and called only behind the IS_122 gate, so no
--- stale-parent guard lists it (an older parent has no IS_122 either).
+-- Shared helpers for 12.2 alone, each caller behind the same gate, so no
+-- stale-parent guard lists them (an older parent has no IS_122 either).
 if EllesmereUI.IS_122 == true then
-    function EllesmereUI.CanAccessObject(obj)
-        local ok = obj:CanBeAccessedInContext()
-        if issecretvalue(ok) then return false end
-        return ok == true
+    -- 12.2 CHANGE [SetAlpha asks for the Color capability]: an alpha of 0 below
+    -- `from` and 1 from it up. SetAlpha takes a secret only when it carries that
+    -- capability, and counts and durations carry Scalar and Format alone; a color
+    -- curve takes a Scalar secret and answers a color, whose alpha SetAlpha takes.
+    -- v: a charge count or a duration's total, secret or plain, never compared.
+    -- Every caller is behind the same gate.
+    local stepCurves = {}
+    function EllesmereUI.StepAlpha(v, from)
+        local c = stepCurves[from]
+        if not c then
+            c = C_CurveUtil.CreateColorCurve()
+            c:SetType(Enum.LuaCurveType.Step)
+            c:AddPoint(0, CreateColor(1, 1, 1, 0))
+            c:AddPoint(from, CreateColor(1, 1, 1, 1))
+            stepCurves[from] = c
+        end
+        return c:Evaluate(v).a
     end
 
-    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times]: once both
-    -- are tagged, drop these two helpers and their callers' 12.2 branches.
-    -- A kick marker's values (the cast's total and elapsed time, the
-    -- interrupt's remaining cooldown) as a bar takes them, or nil when the tick
-    -- must hide. A bar takes a secret only when it is a tagged quantity (unit
-    -- health and power), and cast and cooldown times are not: a secret remaining
-    -- time reads 0 while the interrupt is ready (its plain cooldown flags), and
-    -- the tick hides while it cools down or while the cast's times are secret.
-    -- Read by the Unit Frames, Nameplates and Mythic+ Tools cast bars, each
-    -- behind the same gate.
-    function EllesmereUI.KickRemaining(interruptCD, kickSpellID)
-        local remain = interruptCD:GetRemainingDuration()
-        if not issecretvalue(remain) then return remain end
-        local ci = C_Spell.GetSpellCooldown(kickSpellID)
-        if ci and ci.isActive and not ci.isOnGCD then return nil end
-        return 0
+    -- 12.2 CHANGE [SetAlpha asks for the Color capability]: shows a count from 1 up.
+    function EllesmereUI.CountAlpha(count) return EllesmereUI.StepAlpha(count, 1) end
+
+    -- 12.2 CHANGE [ColorCurve:Evaluate takes a Scalar secret]: the color of a
+    -- stagger the game keeps secret (green, yellow from 30% of maximum health, red
+    -- from 60%), for the Nameplates and Unit Frames bars. maxHP is plain.
+    local staggerCurve, staggerMax
+    function EllesmereUI.StaggerColor(stagger, maxHP)
+        if staggerMax ~= maxHP then
+            staggerMax = maxHP
+            staggerCurve = C_CurveUtil.CreateColorCurve()
+            staggerCurve:SetType(Enum.LuaCurveType.Step)
+            staggerCurve:AddPoint(0, CreateColor(0.2, 0.8, 0.2, 1))
+            staggerCurve:AddPoint(maxHP * 0.3, CreateColor(1.0, 0.85, 0.2, 1))
+            staggerCurve:AddPoint(maxHP * 0.6, CreateColor(1.0, 0.2, 0.2, 1))
+        end
+        return staggerCurve:Evaluate(stagger)
     end
 
-    -- 12.2 UNTAGGED [cast / spell cooldown DurationObject times] (see above)
-    function EllesmereUI.KickMarkerValues(castDuration, interruptCD, kickSpellID)
-        local total, elapsed = castDuration:GetTotalDuration(), castDuration:GetElapsedDuration()
-        if issecretvalue(total) or issecretvalue(elapsed) then return nil end
-        local remain = EllesmereUI.KickRemaining(interruptCD, kickSpellID)
-        if remain == nil then return nil end
-        return total, elapsed, remain
-    end
-
-    -- 12.2 UNTAGGED [GetRaidTargetIndex]: once the raid target index is tagged,
-    -- drop this helper and its callers' 12.2 branches (Blizzard's
-    -- SetRaidTargetIconTexture works again). Paints a raid marker for a raid
-    -- target index, which addon code always gets secret. On 12.2 no texture
-    -- setter takes it: SetSpriteSheetCell (Blizzard's helper) and SetTexCoord
-    -- take only tagged secrets from addon code, and SetTexture refuses a secret
-    -- path. So the marker is drawn as an inline texture in a font string of ours
-    -- (SetFormattedText formats the secret on the C side), centered on the
-    -- marker texture, at a font size of the marker's size. The texture stays the
-    -- box: its anchors, size and Show / Hide (mirrored onto the glyph) are the
-    -- caller's as before; its own art is held at alpha 0. size: the marker's
-    -- size, passed by every nameplate caller (a plate region is never measured);
-    -- elsewhere nil reads the texture's own height. Called by the Unit Frames,
-    -- Nameplates, Raid & Party Frames and Mythic+ Tools markers, each behind the
-    -- same gate.
-    local MARKER_GLYPH = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:0|t"
-    local markerGlyph = setmetatable({}, { __mode = "k" })
-    function EllesmereUI.SetRaidMarkerTexture(tex, index, size)
-        local fs = markerGlyph[tex]
-        if not fs then
-            fs = tex:GetParent():CreateFontString(nil, "OVERLAY", nil, 7)
-            fs:SetPoint("CENTER", tex, "CENTER", 0, 0)
-            fs:SetShown(tex:IsShown())
-            hooksecurefunc(tex, "Show", function() fs:Show() end)
-            hooksecurefunc(tex, "Hide", function() fs:Hide() end)
-            hooksecurefunc(tex, "SetShown", function(_, shown) fs:SetShown(shown) end)
-            tex:SetAlpha(0)
-            markerGlyph[tex] = fs
+    -- Whether v may go where the capability `cap` ("Scalar" or "Toggle") is asked
+    -- for: true for a plain value; a secret one is tried once per session and
+    -- source (the name of the call it came from) on a setter of a hidden bar of
+    -- ours, under pcall. The client's own hasallsecretcaps takes no secret from
+    -- addon code. A source Blizzard opens in a later build works again by itself.
+    local probe
+    local takes = {}
+    function EllesmereUI.SecretTakes(source, cap, v)
+        if not issecretvalue(v) then return true end
+        local ok = takes[source]
+        if ok == nil then
+            if not probe then
+                probe = CreateFrame("StatusBar")
+                probe:Hide()
+            end
+            if cap == "Toggle" then
+                ok = pcall(probe.SetAlphaFromBoolean, probe, v, 1, 0)
+            else
+                ok = pcall(probe.SetValue, probe, v)
+            end
+            takes[source] = ok
         end
-        if not size then
-            size = tex:GetHeight()
-            if issecretvalue(size) or size <= 0 then size = 16 end
-        end
-        if fs._euiSize ~= size then
-            fs._euiSize = size
-            fs:SetFont(STANDARD_TEXT_FONT, size, "")
-        end
-        fs:SetFormattedText(MARKER_GLYPH, index)
+        return ok
     end
 end
 -- Global cooldown reference spell: Forever reports nothing on 61304 and uses
@@ -358,7 +347,11 @@ function EUILite.NewDB(svName, defaults, defaultToCharKey)
         EllesmereUIDB.profiles[profileName] = {}
     end
     local profileData = EllesmereUIDB.profiles[profileName]
-    if not profileData.addons then profileData.addons = {} end
+    if not profileData.addons then
+        -- No module ever stored anything in it: a new profile
+        profileData.addons = {}
+        EllesmereUI.StampNewProfile(profileData)
+    end
     if type(profileData.addons[folder]) ~= "table" then
         profileData.addons[folder] = {}
     end
@@ -440,8 +433,9 @@ local preLogoutCallbacks = {}
 
 --- Register a function to run before StripDefaults on logout.
 --- Used by the profile system to save a complete snapshot.
-function EUILite.RegisterPreLogout(fn)
-    tinsert(preLogoutCallbacks, fn)
+--- first: before every function registered so far (one that puts db.profile back).
+function EUILite.RegisterPreLogout(fn, first)
+    tinsert(preLogoutCallbacks, first and 1 or #preLogoutCallbacks + 1, fn)
 end
 
 local logoutFrame = CreateFrame("Frame")
@@ -516,7 +510,11 @@ local function RerootPreSVDBs()
         EllesmereUIDB.profiles[profileName] = {}
     end
     local profileData = EllesmereUIDB.profiles[profileName]
-    if not profileData.addons then profileData.addons = {} end
+    if not profileData.addons then
+        -- No module ever stored anything in it: a new profile
+        profileData.addons = {}
+        EllesmereUI.StampNewProfile(profileData)
+    end
     for _, db in ipairs(_preSVDBs) do
         if type(profileData.addons[db.folder]) ~= "table" then
             profileData.addons[db.folder] = {}
@@ -581,6 +579,96 @@ function EUILite.StoreFromBeforeLoad()
     return db ~= nil and db.sv == EllesmereUIDB
 end
 
+-- STANDALONE BUILDS ONLY (all of it nil or unused in the suite): what one addon
+-- needs to load the way the suite's many do.
+local _RunLateFiles, _RunFreshStarts, _DecideFresh
+if IS_STANDALONE then
+    -- Late files. In the suite a module's files run after the parent's saved
+    -- data loaded; here every file runs first. The builder wraps the module
+    -- files that read saved data while they load in RunLate(function(...)
+    -- <file> end, ...): they run in the order given once the store is real,
+    -- its migrations are done and early dbs are re-rooted, before any
+    -- OnInitialize.
+    local late, lateDone = {}, false
+    function EUILite.RunLate(fn, ...)
+        if lateDone then return safecall(fn, ...) end
+        late[#late + 1] = { fn = fn, n = select("#", ...), ... }
+    end
+    function _RunLateFiles()
+        lateDone = true
+        for i = 1, #late do
+            local f = late[i]
+            safecall(f.fn, unpack(f, 1, f.n))
+        end
+        wipe(late)
+    end
+
+    -- Fresh starts: a brand-new account of this standalone starts with the look
+    -- the setup wizard gives a new suite user (the wizard is not bundled).
+    -- Judged from the saved data alone, before anything here touches it: no
+    -- saved data; or no profile holding any module's settings and no login on
+    -- record (Reset ALL's wipe; lastLoginVersion is stamped at every login, so
+    -- a module that keeps nothing in a profile is not new each time).
+    local fresh, starts, startsRun = nil, {}, false
+    function _DecideFresh()
+        local db = EllesmereUIDB
+        fresh = true
+        if type(db) ~= "table" or EUILite.StoreFromBeforeLoad() then return end
+        if db.lastLoginVersion ~= nil then fresh = false; return end
+        if type(db.profiles) == "table" then
+            for _, prof in pairs(db.profiles) do
+                if type(prof) == "table" and type(prof.addons) == "table" and next(prof.addons) then
+                    fresh = false
+                    return
+                end
+            end
+        end
+    end
+
+    -- The active profile's table for a module (sub: one of its sub-tables), each
+    -- made when missing: it is there also for a module that opens its db later.
+    local function Module(folder, sub)
+        if type(EllesmereUIDB) ~= "table" then EllesmereUIDB = {} end
+        local db = EllesmereUIDB
+        if type(db.profiles) ~= "table" then db.profiles = {} end
+        local name = db.activeProfile or "Default"
+        if type(db.profiles[name]) ~= "table" then db.profiles[name] = {} end
+        local prof = db.profiles[name]
+        if type(prof.addons) ~= "table" then
+            prof.addons = {}
+            EllesmereUI.StampNewProfile(prof)
+        end
+        local t = prof.addons[folder]
+        if type(t) ~= "table" then t = {}; prof.addons[folder] = t end
+        if sub == nil then return t end
+        if type(t[sub]) ~= "table" then t[sub] = {} end
+        return t[sub]
+    end
+
+    --- fn(Module) runs once in a brand-new account's first session, after every
+    --- OnInitialize and before any OnEnable (this addon's ADDON_LOADED), so the
+    --- module's db is open and nothing is built yet; never for an account that
+    --- has a session behind it. Module(folder, sub) is the kit above. Call it
+    --- from a file that loads with the addon, under EllesmereUI._IS_STANDALONE.
+    function EllesmereUI.OnFreshStandalone(fn)
+        if startsRun then
+            if fresh then safecall(fn, Module) end
+            return
+        end
+        starts[#starts + 1] = fn
+    end
+    --- True in a brand-new standalone account's first session (false before the
+    --- saved data loaded).
+    function EllesmereUI.IsFreshStandalone() return fresh == true end
+    function _RunFreshStarts()
+        startsRun = true
+        if fresh then
+            for i = 1, #starts do safecall(starts[i], Module) end
+        end
+        wipe(starts)
+    end
+end
+
 local lifecycleFrame = CreateFrame("Frame")
 lifecycleFrame:RegisterEvent("ADDON_LOADED")
 lifecycleFrame:RegisterEvent("PLAYER_LOGIN")
@@ -588,9 +676,13 @@ lifecycleFrame:SetScript("OnEvent", function(self, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON_NAME then
             _parentDBRef = EllesmereUIDB
+            if IS_STANDALONE then _DecideFresh() end
             for i = 1, #_svLoadedHooks do safecall(_svLoadedHooks[i]) end
             wipe(_svLoadedHooks)
             if IS_STANDALONE then
+                -- Before the re-root and every OnInitialize merge defaults: a
+                -- migration tells old data by the key it lacks.
+                safecall(EllesmereUI._RunStandaloneMigrations)
                 _svLoaded = true
                 RerootPreSVDBs()
                 -- Runtime files can cache default fonts before this addon's
@@ -598,6 +690,7 @@ lifecycleFrame:SetScript("OnEvent", function(self, event, arg1)
                 if EllesmereUI.InvalidateFontCache then
                     EllesmereUI.InvalidateFontCache()
                 end
+                _RunLateFiles()
             end
         elseif _dbGuardArmed and _parentDBRef and EllesmereUIDB ~= _parentDBRef then
             -- A stale SavedVariables copy from a child's WTF file replaced the central
@@ -615,6 +708,7 @@ lifecycleFrame:SetScript("OnEvent", function(self, event, arg1)
         safecall(addon.OnInitialize, addon)
         tinsert(enableQueue, addon)
     end
+    if IS_STANDALONE and event == "ADDON_LOADED" and arg1 == ADDON_NAME then _RunFreshStarts() end
 
     -- Process the enable (OnEnable) queue once logged in. WHEN we run it
     -- depends on which event delivered us here, and both cases matter:

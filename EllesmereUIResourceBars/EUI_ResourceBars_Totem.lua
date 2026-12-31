@@ -39,6 +39,7 @@ local function ActiveForClass(tb)
     local _, classFile = UnitClass("player")
     return (classFile and ec[classFile]) and true or false
 end
+ns.ERB_TotemForClass = ActiveForClass
 
 -- Effective totem-bar grow direction, clamped to the CURRENT orientation. Horizontal:
 -- RIGHT (default, left-anchored/grows-right) / LEFT (fixed right edge, grows left) /

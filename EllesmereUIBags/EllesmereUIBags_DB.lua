@@ -10,7 +10,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local _, ns = ...
 
 -- The groups and order a fresh profile starts with: the one-time seed below,
--- and the customization panel's Categories reset. Fresh tables each call.
+-- the customization panel's Categories reset and the module reset. Fresh tables each call.
 function ns.BagSeedCategories()
     return {
         ["Weapons / Trinkets"] = { groupName = "The Armory", groupNameCustom = true },
@@ -77,7 +77,9 @@ local BAGS_DEFAULTS = {
         bagPinnedInOneBag     = true,
         bagHidePinnedInCategories = true,
         bagDimPinnedInOneBag  = false,   -- Dim Items in OneBag/MultiBag (the Pinned Items cog)
+        bagHidePinnedHideLink = false,   -- no "Hide" link on the Pinned Items header (Grid)
         bagRecentInOneBag     = false,
+        bagHideRecentHideLink = false,   -- no "Hide" link on the Recent Items header (Grid)
         bagShowRecentClear    = false,
         bagRecentNewOnly      = false,   -- Recent Items: only items not carried before (gear, mail, trade always)
         bagRecentShowGained   = false,   -- Recent Items: one entry per stackable with the amount picked up
@@ -87,6 +89,7 @@ local BAGS_DEFAULTS = {
         bagShowQuickIcon      = false,   -- Quick Actions: dim all but items a spell works on; click or Alt-click casts it
         bagShowProtectIcon    = false,   -- Protected Items, the whole feature; click (in its mode) or Ctrl-right-click protects an item
         bagShowSortIcon       = true,
+        bagShowSortLockIcon   = false,   -- Lock Item Positions, the whole feature; click (in its mode) or Shift + middle-click locks an item in its slot (EllesmereUIBags_SortLock.lua)
         bagShowKeyringIcon    = true,    -- WoW Forever only: opens the keyring above the icon
         bagShowKeyring        = false,   -- WoW Forever only: the Keyring category in the bags
         bagShardTrim          = false,   -- WoW Forever warlocks: Delete Extra Soul Shards (EUI_Bags_Shards.lua)
@@ -106,16 +109,19 @@ local BAGS_DEFAULTS = {
         bagDefaultBagType     = (EllesmereUI.IS_FOREVER == true) and "multibag" or "all",
         bagDefaultOneBag      = false,   -- legacy; migrated to bagDefaultBagType
         bagNestByExpansion    = false,
-        bankNestByExpansion   = false,
-        bankGroupByCategory   = false,
         bankCategorySidebar   = false,
         bankHideTabsInSidebar = false,
-        bankHideEmptyWhenNested = false,
         bankHoldLayout        = false,
         bankListView          = false,  -- reload to apply
         bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
-        bagCompactArmorySlotGroups = false,
+        bagCompactSubSections = false,       -- Compact Sub-Sections (ns.GetCompactSubSections)
+        bagCompactArmorySlotGroups = false,  -- the same for equip slots alone
+        bagFillRowPads        = true,   -- Fill Rows With Empty Slots
+        bagSplitGroupsByCategory = false,
+        bagCategoryHeaders    = "above",  -- a split group's names: "above" or "beside" the items
+        bagHeaderCounts       = "both",  -- "both", "group", "category" or "none"
+        bagHeaderIcons        = "none",  -- the same choices
         bagHideAddCategory    = false,
         bagBgOpacity          = 100,     -- background opacity for bags and bank (bagBgColor / bagSlotBgColor: nil = default)
         bagWindowLocked       = false,   -- footer lock icon: no resizing or moving
@@ -156,18 +162,6 @@ initFrame:SetScript("OnEvent", function(self)
 
     if not EllesmereUIDB then EllesmereUIDB = {} end
     local p = db.profile
-
-    -- The bank grouping dropdowns were replaced by two toggles. Convert the
-    -- short-lived string keys once, then drop them.
-    if p.bankGroupBy ~= nil then
-        if p.bankGroupBy == "category" then
-            p.bankGroupByCategory = true
-        elseif p.bankGroupBy == "expansion" then
-            p.bankNestByExpansion = true
-        end
-        p.bankGroupBy = nil
-        p.bankSubGroupBy = nil
-    end
 
     -- Default disabled categories: Housing and Quest Items off by default
     if EllesmereUIDB.bagDisabledCategoriesSeeded == nil then

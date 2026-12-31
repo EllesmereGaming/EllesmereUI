@@ -244,7 +244,8 @@ local function BuildColorPickerPopup()
 
     local function FireCallbacks()
         if swatchFunc then swatchFunc() end
-        if hasOpacity and opacityFunc then opacityFunc() end
+        -- A session that gives one function for both runs it once.
+        if hasOpacity and opacityFunc and opacityFunc ~= swatchFunc then opacityFunc() end
     end
 
     local function UpdateAllControls()
@@ -261,6 +262,24 @@ local function BuildColorPickerPopup()
         if newPreviewTex then newPreviewTex:SetColorTexture(r, g, b, currentA) end
         if UpdateResetBar then UpdateResetBar() end
         updating = false
+    end
+
+    -- A held pad writes every frame: Compare Profiles counts once, at the release. A
+    -- flag of its own, since more than that waits on _sliderDragging.
+    local function Held(on)
+        if on == (EllesmereUI._colorDragging or false) then return end
+        EllesmereUI._colorDragging = on or nil
+        if not on and EllesmereUI.CompareWrite then EllesmereUI.CompareWrite() end
+    end
+
+    -- One frame of a held pad: nothing while the cursor rests, and no callback for a
+    -- move that leaves the color as it is (the hue of a gray).
+    local function DragTo(h, s, v, a)
+        if h == currentH and s == currentS and v == currentV and a == currentA then return end
+        local r, g, b, oldA = outR, outG, outB, outA
+        currentH, currentS, currentV, currentA = h, s, v, a
+        UpdateAllControls()
+        if outR ~= r or outG ~= g or outB ~= b or outA ~= oldA then FireCallbacks() end
     end
 
     local svPad = CreateFrame("Frame", nil, popup)
@@ -310,7 +329,6 @@ local function BuildColorPickerPopup()
         chR:ClearAllPoints(); chR:SetPoint("LEFT", svPad, "TOPLEFT", x + 2, y)
     end
 
-    local svDragging = false
     local function SVFromCursor()
         local cx, cy = GetCursorPosition()
         local scale = svPad:GetEffectiveScale()
@@ -322,17 +340,17 @@ local function BuildColorPickerPopup()
     end
     svPad:SetScript("OnMouseDown", function(self, btn)
         if btn == "LeftButton" then
-            svDragging = true
+            Held(true)
             currentS, currentV = SVFromCursor()
             UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then svDragging = false; self:SetScript("OnUpdate", nil); return end
-                currentS, currentV = SVFromCursor()
-                UpdateAllControls(); FireCallbacks()
+                if not IsMouseButtonDown("LeftButton") then Held(false); self:SetScript("OnUpdate", nil); return end
+                local s, v = SVFromCursor()
+                DragTo(currentH, s, v, currentA)
             end)
         end
     end)
-    svPad:SetScript("OnMouseUp", function(self) svDragging = false; self:SetScript("OnUpdate", nil) end)
+    svPad:SetScript("OnMouseUp", function(self) Held(false); self:SetScript("OnUpdate", nil) end)
 
     local hueBar = CreateFrame("Frame", nil, popup)
     hueBar:SetSize(BAR_W, SV_SIZE)
@@ -370,7 +388,6 @@ local function BuildColorPickerPopup()
         hueInd:SetPoint("CENTER", hueBar, "TOPLEFT", BAR_W/2, -(h/360)*padH)
     end
 
-    local hueDragging = false
     local function HueFromCursor()
         local _, cy = GetCursorPosition()
         cy = cy / hueBar:GetEffectiveScale()
@@ -378,14 +395,14 @@ local function BuildColorPickerPopup()
     end
     hueBar:SetScript("OnMouseDown", function(self, btn)
         if btn == "LeftButton" then
-            hueDragging = true; currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
+            Held(true); currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then hueDragging = false; self:SetScript("OnUpdate", nil); return end
-                currentH = HueFromCursor(); UpdateAllControls(); FireCallbacks()
+                if not IsMouseButtonDown("LeftButton") then Held(false); self:SetScript("OnUpdate", nil); return end
+                DragTo(HueFromCursor(), currentS, currentV, currentA)
             end)
         end
     end)
-    hueBar:SetScript("OnMouseUp", function(self) hueDragging = false; self:SetScript("OnUpdate", nil) end)
+    hueBar:SetScript("OnMouseUp", function(self) Held(false); self:SetScript("OnUpdate", nil) end)
 
     local alphaBar = CreateFrame("Frame", nil, popup)
     alphaBar:SetSize(BAR_W, SV_SIZE)
@@ -430,7 +447,6 @@ local function BuildColorPickerPopup()
         alphaInd:SetPoint("CENTER", alphaBar, "TOPLEFT", BAR_W/2, -(1-a)*padH)
     end
 
-    local alphaDragging = false
     local function AlphaFromCursor()
         local _, cy = GetCursorPosition()
         cy = cy / alphaBar:GetEffectiveScale()
@@ -438,14 +454,14 @@ local function BuildColorPickerPopup()
     end
     alphaBar:SetScript("OnMouseDown", function(self, btn)
         if btn == "LeftButton" then
-            alphaDragging = true; currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
+            Held(true); currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
             self:SetScript("OnUpdate", function()
-                if not IsMouseButtonDown("LeftButton") then alphaDragging = false; self:SetScript("OnUpdate", nil); return end
-                currentA = AlphaFromCursor(); UpdateAllControls(); FireCallbacks()
+                if not IsMouseButtonDown("LeftButton") then Held(false); self:SetScript("OnUpdate", nil); return end
+                DragTo(currentH, currentS, currentV, AlphaFromCursor())
             end)
         end
     end)
-    alphaBar:SetScript("OnMouseUp", function(self) alphaDragging = false; self:SetScript("OnUpdate", nil) end)
+    alphaBar:SetScript("OnMouseUp", function(self) Held(false); self:SetScript("OnUpdate", nil) end)
 
     -- Controller cursor: the three pads read the pointer position, which its presses
     -- do not move, so they are skipped (Hex#, Opacity and the swatches set colors);
@@ -500,7 +516,8 @@ local function BuildColorPickerPopup()
     local hexBox = CreateFrame("EditBox", nil, rightCol)
     hexBox:SetSize(RIGHT_W, 24); hexBox:SetPoint("TOPLEFT", hexLbl, "BOTTOMLEFT", 0, -4)
     hexBox:SetFont(EXPRESSWAY, 10, ""); hexBox:SetTextColor(TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, TEXT_DIM_A)
-    hexBox:SetMaxLetters(6); hexBox:SetAutoFocus(false); hexBox:EnableMouse(true)
+    hexBox:SetMaxLetters(7)  -- six digits and the "#" of a pasted code
+    hexBox:SetAutoFocus(false); hexBox:EnableMouse(true)
     hexBox:SetJustifyH("CENTER")
     local hbg = hexBox:CreateTexture(nil, "BACKGROUND")
     hbg:SetAllPoints(); hbg:SetColorTexture(0.213, 0.204, 0.196, 0.5)
@@ -516,8 +533,9 @@ local function BuildColorPickerPopup()
         local hex = string.format("%02X%02X%02X", ri, gi, bi)
         lastValidHex = hex; hexBox:SetText(hex)
     end
+    local function HexDigits() return (hexBox:GetText():upper():gsub("[^%dA-F]", "")) end
     local function CommitHex()
-        local txt = hexBox:GetText():upper():gsub("[^%dA-F]", "")
+        local txt = HexDigits()
         if #txt == 6 then
             local ri, gi, bi = tonumber(txt:sub(1,2),16)/255, tonumber(txt:sub(3,4),16)/255, tonumber(txt:sub(5,6),16)/255
             currentH, currentS, currentV = RGBtoHSV(ri, gi, bi)
@@ -535,7 +553,12 @@ local function BuildColorPickerPopup()
         popup:Hide()
     end)
     hexBox:SetScript("OnEditFocusLost", function()
-        if not hexEscaping then CommitHex() end
+        if hexEscaping then return end
+        -- Typed text was applied as it was typed. The box also loses its focus
+        -- as the popup hides, where a commit would write over a Cancel.
+        if HexDigits() == lastValidHex then
+            hexBox:SetText(lastValidHex); UpdateAllControls()
+        else CommitHex() end
     end)
     hexBox:SetScript("OnEditFocusGained", function()
         -- Locked: no typing (the focus goes, nothing is committed).
@@ -547,8 +570,12 @@ local function BuildColorPickerPopup()
     end)
     hexBox:SetScript("OnTextChanged", function(self, userInput)
         if not self:HasFocus() then return end
-        local txt = self:GetText():upper():gsub("[^%dA-F]", "")
-        if #txt == 6 then
+        local txt = HexDigits()
+        if #txt == 7 then
+            -- No "#" in it: the digit just entered goes again.
+            local at = math.max(self:GetCursorPosition(), 1)
+            self:SetText(txt:sub(1, at - 1) .. txt:sub(at + 1)); self:SetCursorPosition(at - 1)
+        elseif #txt == 6 then
             local ri, gi, bi = tonumber(txt:sub(1,2),16)/255, tonumber(txt:sub(3,4),16)/255, tonumber(txt:sub(5,6),16)/255
             currentH, currentS, currentV = RGBtoHSV(ri, gi, bi)
             lastValidHex = txt; UpdateAllControls(); FireCallbacks()
@@ -583,6 +610,12 @@ local function BuildColorPickerPopup()
         local n = tonumber(opacityBox:GetText())
         if n then
             n = math.max(0, math.min(100, math.floor(n + 0.5)))
+            -- Losing its focus after typing: applied already, as for Hex#.
+            if commit and n == lastOpacityPct and not opacityBox:HasFocus() then
+                opacityBox:SetText(tostring(n))
+                UpdateAllControls()
+                return true
+            end
             currentA = n / 100
             lastOpacityPct = n
             UpdateAllControls(); FireCallbacks()
@@ -812,7 +845,7 @@ local function BuildColorPickerPopup()
         EllesmereUI._colorPickerOpen = false
         if not _confirmed and cancelFunc then cancelFunc() end
         _confirmed = false
-        svDragging = false; hueDragging = false; alphaDragging = false
+        Held(false)
         svPad:SetScript("OnUpdate", nil)
         hueBar:SetScript("OnUpdate", nil)
         alphaBar:SetScript("OnUpdate", nil)
@@ -1040,6 +1073,40 @@ WI.ColorPickerPopup = function()
     return EllesmereUI._colorPickerPopup or BuildColorPickerPopup()
 end
 
+-- EllesmereUI._PickerKeys(t, after, key, ...)
+-- For a setter that stores over keys its swatch reads another setting for while
+-- they are unset: called right before it writes them. A color picker's first
+-- write takes note of the ones t itself has unset, and its Cancel unsets those
+-- again, then runs after (optional: the repaint an unset key needs, where the
+-- setter did more than store the color). Does nothing outside that first write.
+local unsetKeys
+function EllesmereUI._PickerKeys(t, after, ...)
+    if not unsetKeys then return end
+    local noted
+    for i = 1, select("#", ...) do
+        local key = select(i, ...)
+        if rawget(t, key) == nil then
+            noted = { t = t, key = key }
+            unsetKeys[#unsetKeys + 1] = noted
+        end
+    end
+    if noted then noted.after = after end
+end
+
+-- Compare Profiles' row pass: the setting a swatch adds to its slot (the
+-- capture at the end of BuildColorSwatch), also for a swatch built by hand
+-- inside a _prebuilding guard, which calls this in its place. Only on a slot
+-- the pass already holds (a sunk stand-in region); a no-op outside the pass.
+-- text (optional): the swatch's name on Compare's card line. used (optional):
+-- EllesmereUI.CompareColorUsed's fn.
+local function PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha, text, used)
+    local cap = EllesmereUI._PrebuildCapture
+    if not (cap and EllesmereUI._prebuilding and type(parentFrame) == "table") then return end
+    if rawget(parentFrame, "_captureCfg") == nil then return end
+    cap(parentFrame, { type = "colorpicker", hasAlpha = hasAlpha, getValue = getValue, setValue = setValue, text = text, cmpUsed = used })
+end
+EllesmereUI.PrebuildSwatchCapture = PrebuildSwatchCapture
+
 -- Shared color swatch: border + fill + UpdateSwatch + OnClick. Returns swatch (Button), UpdateSwatch (function), caller positions it. Border textures are deferred until first show to keep page builds light.
 -- reset (optional): { color = fn() -> r, g, b (the default), reset = fn() }: the
 -- color picker offers Reset to Default above itself while the color differs from
@@ -1047,7 +1114,10 @@ end
 local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasAlpha, overrideSize, bindPicker, reset)
     -- Search prebuild on an absorber row: the swatch indexes nothing, so none is built.
     local standIn = PrebuildStandIn(parentFrame)
-    if standIn then return standIn, standIn end
+    if standIn then
+        PrebuildSwatchCapture(parentFrame, getValue, setValue, hasAlpha)
+        return standIn, standIn
+    end
     -- Spec Overrides auto-capture (see BuildToggleControl): fires for direct swatch writes and every color-picker change routed through it. The slot is read before the setter runs: a setter that rebuilds the page may dress the frames again for another slot.
     local userSet = setValue   -- the caller's own setter, for picker writes made after a rebuild (OnClick)
     do
@@ -1111,10 +1181,31 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
         -- since (dressed again for another slot, or left on a parked row).
         local openSlot = EllesmereUI._SOAttribution(parentFrame, {})
         local undoGroup = {}   -- one undo step per opening (Cancel writes it back to the start)
-        -- A bound picker owns the record and its rollback for this opening.
-        local writeColor, restoreColor = userSet
+        -- A bound picker owns the record and its rollback for this opening; one
+        -- that hands no setter brings the rollback alone (a KeySnapshot).
+        local writeColor, restoreColor
         if bindPicker then writeColor, restoreColor = bindPicker() end
+        writeColor = writeColor or userSet
         local changed
+        local unset   -- the keys the first write found unset (_PickerKeys)
+        local function WriteColor(cr, cg, cb, ca)
+            if unset then return writeColor(cr, cg, cb, ca) end
+            unset = {}
+            unsetKeys = unset
+            local result = writeColor(cr, cg, cb, ca)
+            unsetKeys = nil
+            return result
+        end
+        -- Cancel without a bound restorer: the opening color through the same
+        -- setter, then the keys that had none are unset again.
+        local function PutBack(cr, cg, cb, ca)
+            local result = writeColor(cr, cg, cb, ca)
+            for i = 1, #unset do rawset(unset[i].t, unset[i].key, nil) end
+            for i = 1, #unset do
+                if unset[i].after then unset[i].after() end
+            end
+            return result
+        end
         -- Writes the setting the picker was opened for, naming that slot, and
         -- returns true while the swatch is still that dress (the caller then
         -- paints it); once it is not, nothing is painted and the frame is not
@@ -1140,19 +1231,21 @@ local function BuildColorSwatch(parentFrame, baseLevel, getValue, setValue, hasA
             local cr, cg, cb = popup:GetColorRGB()
             local ca = hasAlpha and popup:GetColorAlpha() or 1
             if not bindPicker and SameDress() then sFill:SetColorTexture(cr, cg, cb, ca) end
-            local applied, refreshed = Write(writeColor, cr, cg, cb, ca)
+            local applied, refreshed = Write(WriteColor, cr, cg, cb, ca)
             if applied then changed = true end
             if refreshed then UpdateSwatch() end
         end
         local info = {
-            swatchFunc = function() OnColorChanged() end,
+            swatchFunc = OnColorChanged,
             hasOpacity = hasAlpha,
-            opacityFunc = function() OnColorChanged() end,
+            opacityFunc = OnColorChanged,
             opacity = a,
             cancelFunc = function()
-                if bindPicker and not changed then return end
+                -- A look writes nothing: a color shown for an unset setting must
+                -- not become a picked one.
+                if not changed then return end
                 changed = false
-                local _, refreshed = Write(restoreColor or writeColor, snapR, snapG, snapB, snapA)
+                local _, refreshed = Write(restoreColor or PutBack, snapR, snapG, snapB, snapA)
                 if refreshed then UpdateSwatch() end
             end,
             r = r, g = g, b = b,

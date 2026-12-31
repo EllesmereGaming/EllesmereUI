@@ -104,9 +104,7 @@ local function CostText(index, info, bundles, iconSize)
     local parts = costParts
     wipe(parts)
     if info.price > 0 then
-        local amount = info.price * bundles
-        parts[#parts + 1] = iconSize and C_CurrencyInfo.GetCoinTextureString(amount, iconSize)
-            or C_CurrencyInfo.GetCoinTextureString(amount)
+        parts[#parts + 1] = EllesmereUI.CoinString(info.price * bundles, iconSize)
     end
     for i = 1, MAX_COSTS do
         local texture, value = GetMerchantItemCostItem(index, i)
@@ -233,6 +231,7 @@ local function DoBuy()
             message     = msg,
             confirmText = "Buy",
             cancelText  = "Cancel",
+            outsidePanel = true,
             onConfirm   = start,
             onCancel    = function() confirm = nil; SyncEvents() end,
         })
@@ -412,12 +411,14 @@ end
 local refreshSoon = WSkin.Debounce(Validate)
 
 -- A shift-click on an item sold one at a time, unless it went into a focused
--- edit box (not the window's own) as a link.
+-- edit box as a link. The window's own box and the search boxes of the vendor
+-- and the bags take no link, and a click with Shift held leaves the cursor in.
 local function SingleBuyClick(index)
     local focus = GetCurrentKeyBoardFocus()
     return (MerchantFrame.selectedTab or 1) == 1 and IsModifiedClick("SPLITSTACK")
         and GetMerchantItemMaxStack(index) == 1
-        and (not focus or (dialog ~= nil and focus == dialog._eb))
+        and (not focus or (dialog ~= nil and focus == dialog._eb)
+            or focus == ns.MerchantSearchBox or focus == _G.EUI_BagSearchBox)
         and not EUI.PadGamepadUI()
 end
 

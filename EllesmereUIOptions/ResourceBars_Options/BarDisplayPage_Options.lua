@@ -213,21 +213,24 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
 
     -- Smooth Bars checkbox dropdown. Each item enables native StatusBar interpolation
     -- on its bar; off = a plain SetValue with zero added cost. Defaults all off.
+    local smoothItems = {
+        { key = "secondary", label = "Class Resource Bar" },
+        { key = "primary",   label = "Power Bar" },
+        { key = "health",    label = "Health Bar" },
+    }
+    local function SmoothOn(k)
+        local p = DB(); if not p then return false end
+        return (p[k] and p[k].smoothBars) or false
+    end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(visRow._rightRegion, "Smooth Bars", smoothItems, SmoothOn)
     if not EllesmereUI._prebuilding then
         local rightRgn = visRow._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
-        local smoothItems = {
-            { key = "secondary", label = "Class Resource Bar" },
-            { key = "primary",   label = "Power Bar" },
-            { key = "health",    label = "Health Bar" },
-        }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 210, rightRgn:GetFrameLevel() + 2,
             smoothItems,
-            function(k)
-                local p = DB(); if not p then return false end
-                return (p[k] and p[k].smoothBars) or false
-            end,
+            SmoothOn,
             function(k, v)
                 local p = DB(); if not p then return end
                 if p[k] then p[k].smoothBars = v end
@@ -269,7 +272,9 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
               -- Full rebuild so the Background label re-renders
               EllesmereUI:RefreshPage(true)
           end },
+        -- undoDeep: the row, its color and its cog write several bars, each with its own background.
         { type = "slider", text = bgLabel, min = 0, max = 100, step = 1, trackWidth = 120,
+          undoDeep = true, undoAfter = SmoothRefresh,
           getValue = function()
               local p = DB(); if not p then return 75 end
               if p.splitBg == true then
@@ -298,7 +303,21 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
     -- end at the Background opacity), pre "bg" on Health and Power, "barBg" on the
     -- class resource (its full-bar backdrop); off by default, painted by
     -- ns.ERB_PaintBarBg. targets() lists { table, pre } pairs, the first the one
-    -- read; Start is that bar's Background color.
+    -- read; Start is that bar's Background color. BgSnapshot(targets) is a picker's
+    -- Cancel over them: each bar's own background color and Gradient again.
+    local function BgSnapshot(targets)
+        local list = targets(); if not list then return nil end
+        local restores = {}
+        for i = 1, #list do
+            local t, pre = list[i][1], list[i][2]
+            restores[i] = EllesmereUI.KeySnapshot(t, nil, pre .. "GradientEnabled", pre .. "GradientDir",
+                pre .. "GradientColor", pre .. "R", pre .. "G", pre .. "B")
+        end
+        return function()
+            for i = 1, #restores do restores[i]() end
+            SmoothRefresh()
+        end
+    end
     local function BgGradientSwatch(targets, o)
         local function First()
             local list = targets()
@@ -348,19 +367,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                     Each(function(t, pre) t[pre .. "R"], t[pre .. "G"], t[pre .. "B"] = r, g, b end)
                     SmoothRefresh()
                 end,
-                snapshot = function()
-                    local list = targets(); if not list then return nil end
-                    local restores = {}
-                    for i = 1, #list do
-                        local t, pre = list[i][1], list[i][2]
-                        restores[i] = EllesmereUI.KeySnapshot(t, nil, pre .. "GradientEnabled", pre .. "GradientDir",
-                            pre .. "GradientColor", pre .. "R", pre .. "G", pre .. "B")
-                    end
-                    return function()
-                        for i = 1, #restores do restores[i]() end
-                        SmoothRefresh()
-                    end
-                end,
+                snapshot = function() return BgSnapshot(targets) end,
             } }
     end
 
@@ -429,12 +436,13 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         })
 
         local function Split() local p = DB(); return p and p.splitBg == true end
+        local function Targets()
+            local p = DB(); if not p then return nil end
+            if p.splitBg == true then return { { p.secondary, "barBg" } } end
+            return { { p.health, "bg" }, { p.primary, "bg" }, { p.secondary, "barBg" } }
+        end
         EllesmereUI.BuildInlineSwatches(rgn, {
-            BgGradientSwatch(function()
-                local p = DB(); if not p then return nil end
-                if p.splitBg == true then return { { p.secondary, "barBg" } } end
-                return { { p.health, "bg" }, { p.primary, "bg" }, { p.secondary, "barBg" } }
-            end, {
+            BgGradientSwatch(Targets, {
                 -- Split, this row is the class resource's alone, whose backdrop Dark Mode keeps flat.
                 disabled = function()
                     local p = DB()
@@ -463,6 +471,11 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                   end
                   SmoothRefresh()
                   EllesmereUI:RefreshPage()
+              end,
+              -- The swatch shows Health's color; Power and the class resource can have others.
+              bindPicker = function()
+                  local restore = BgSnapshot(Targets)
+                  return nil, restore and function() restore(); EllesmereUI:RefreshPage() end
               end },
         })
     end
@@ -1025,7 +1038,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         local classAlts = SPEC_POWER_ALTS[playerClass]
         -- Retail only: WoW Forever has no specs (see the druid row below).
         if classAlts and not EllesmereUI.IS_FOREVER then
-            local spec = GetSpecialization and GetSpecialization()
+            local spec = C_SpecializationInfo.GetSpecialization()
             local data = spec and classAlts[spec]
             if data then
                 local ptValues = { ["default"] = data[1], ["alt"] = data[2], ["always"] = data[3] }
@@ -1041,7 +1054,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       -- Augmentation, which want three different power types).
                       -- classAlts stays index-keyed, it is already per class.
                       getValue = function()
-                          local s = GetSpecialization and GetSpecialization()
+                          local s = C_SpecializationInfo.GetSpecialization()
                           if not s or not classAlts[s] then return "default" end
                           local sid = C_SpecializationInfo
                               and C_SpecializationInfo.GetSpecializationInfo(s)
@@ -1053,7 +1066,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                           return "default"
                       end,
                       setValue = function(v)
-                          local s = GetSpecialization and GetSpecialization()
+                          local s = C_SpecializationInfo.GetSpecialization()
                           if not s then return end
                           local sid = C_SpecializationInfo
                               and C_SpecializationInfo.GetSpecializationInfo(s)
@@ -1073,7 +1086,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                     { type="label", text="" }); y = y - h
 
                 local function UpdatePowerTypeRow()
-                    local s = GetSpecialization and GetSpecialization()
+                    local s = C_SpecializationInfo.GetSpecialization()
                     if s and classAlts[s] then
                         powerTypeRow:Show()
                     else
@@ -1121,7 +1134,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
             -- Spell Cost Color, left of the toggle: dimmed and blocked
             -- while Spell Cost Prediction is off.
             local function CostSwatch(rgn)
-                if EllesmereUI._prebuilding then return end
+                if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
                 EllesmereUI.BuildInlineSwatches(rgn, {
                     { tooltip = "Spell Cost Color",
                       getValue = function()
@@ -1131,6 +1144,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                       end,
                       setValue = function(r, g, b)
                           local p = DB(); if not p then return end
+                          EllesmereUI._PickerKeys(p.primary, nil, "powerCostColor")
                           p.primary.powerCostColor = { r = r, g = g, b = b }
                       end },
                 }, { disabled = function()
@@ -1306,53 +1320,51 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
                               end },
                         },
                     })
-                    if not EllesmereUI._prebuilding then
-                        -- Text color, left of the text cog: custom color or the
-                        -- mana color, like the Power Text swatches.
-                        EllesmereUI.BuildInlineSwatches(fdmRow._rightRegion, {
-                            { tooltip = "Custom Colored",
-                              hasAlpha = true,
-                              getValue = function()
-                                  local t = FdmCfg()
-                                  if not t then return 1, 1, 1, 1 end
-                                  return t.textFillR or 1, t.textFillG or 1, t.textFillB or 1, t.textFillA or 1
-                              end,
-                              setValue = function(r, g, b, a)
-                                  local t = FdmCfg(); if not t then return end
-                                  t.textFillR, t.textFillG, t.textFillB, t.textFillA = r, g, b, a
-                                  RefreshFDM()
-                              end,
-                              onClick = function(self)
-                                  local t = FdmCfg(); if not t then return end
-                                  if t.textCustomColored == false then
-                                      t.textCustomColored = true; RefreshFDM()
-                                      EllesmereUI:RefreshPage()
-                                      return
-                                  end
-                                  if self._eabOrigClick then self._eabOrigClick(self) end
-                              end,
-                              refreshAlpha = function()
-                                  local t = FdmCfg()
-                                  return (t and t.textCustomColored == false) and 0.3 or 1
-                              end },
-                            { tooltip = "Mana Colored",
-                              getValue = function()
-                                  local pc = _G._ERB_PowerColors and _G._ERB_PowerColors.MANA
-                                  if pc then return pc[1], pc[2], pc[3], 1 end
-                                  return 0x23/255, 0x8F/255, 0xE7/255, 1
-                              end,
-                              setValue = function() end,
-                              onClick = function()
-                                  local t = FdmCfg(); if not t then return end
-                                  t.textCustomColored = false; RefreshFDM()
+                    -- Text color, left of the text cog: custom color or the
+                    -- mana color, like the Power Text swatches.
+                    EllesmereUI.BuildInlineSwatches(fdmRow._rightRegion, {
+                        { tooltip = "Custom Colored",
+                          hasAlpha = true,
+                          getValue = function()
+                              local t = FdmCfg()
+                              if not t then return 1, 1, 1, 1 end
+                              return t.textFillR or 1, t.textFillG or 1, t.textFillB or 1, t.textFillA or 1
+                          end,
+                          setValue = function(r, g, b, a)
+                              local t = FdmCfg(); if not t then return end
+                              t.textFillR, t.textFillG, t.textFillB, t.textFillA = r, g, b, a
+                              RefreshFDM()
+                          end,
+                          onClick = function(self)
+                              local t = FdmCfg(); if not t then return end
+                              if t.textCustomColored == false then
+                                  t.textCustomColored = true; RefreshFDM()
                                   EllesmereUI:RefreshPage()
-                              end,
-                              refreshAlpha = function()
-                                  local t = FdmCfg()
-                                  return (t and t.textCustomColored == false) and 1 or 0.3
-                              end },
-                        }, { disabled = FdmTextDis, disabledTooltip = FdmTextDisTip })
-                    end
+                                  return
+                              end
+                              if self._eabOrigClick then self._eabOrigClick(self) end
+                          end,
+                          refreshAlpha = function()
+                              local t = FdmCfg()
+                              return (t and t.textCustomColored == false) and 0.3 or 1
+                          end },
+                        { tooltip = "Mana Colored",
+                          getValue = function()
+                              local pc = _G._ERB_PowerColors and _G._ERB_PowerColors.MANA
+                              if pc then return pc[1], pc[2], pc[3], 1 end
+                              return 0x23/255, 0x8F/255, 0xE7/255, 1
+                          end,
+                          setValue = function() end,
+                          onClick = function()
+                              local t = FdmCfg(); if not t then return end
+                              t.textCustomColored = false; RefreshFDM()
+                              EllesmereUI:RefreshPage()
+                          end,
+                          refreshAlpha = function()
+                              local t = FdmCfg()
+                              return (t and t.textCustomColored == false) and 1 or 0.3
+                          end },
+                    }, { disabled = FdmTextDis, disabledTooltip = FdmTextDisTip })
                 end
                 if SCP then
                     local costRow

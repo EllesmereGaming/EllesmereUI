@@ -404,6 +404,18 @@ function ns.RF_TintMatchedPowerBorder(host, r, g, b, a)
     end
 end
 
+-- The plain power border: a line along the top (line) or all four edges. The
+-- edges a line leaves out are flags the border's own snap reads: a one-time
+-- alpha would come back with the next re-snap (a new scale, a loading screen).
+function ns.RF_PaintPowerBorder(host, line, size, r, g, b, a)
+    local edges = PP.GetBorders(host)
+    if edges then
+        line = line or nil
+        edges._hideBottom, edges._hideLeft, edges._hideRight = line, line, line
+    end
+    PP.UpdateBorder(host, size, r, g, b, a)
+end
+
 function ns.RF_ClearPowerBorderArt(host)
     if not host or not host._powerArtKey then return end
     if host._powerArtTex then host._powerArtTex:Hide() end
@@ -1234,15 +1246,8 @@ local function StyleButton(button)
         local style = s.powerBorderStyle or "eui"
         if style == "eui" then
             -- EUI style: 1px divider, white at 20% opacity
-            PP.UpdateBorder(d.powerBorderFrame, 1, 1, 1, 1, 0.2)
+            ns.RF_PaintPowerBorder(d.powerBorderFrame, true, 1, 1, 1, 1, 0.2)
             d.powerBorderFrame:Show()
-            local ppC = PP.GetBorders(d.powerBorderFrame)
-            if ppC then
-                if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                if ppC._left then ppC._left:SetAlpha(0) end
-                if ppC._right then ppC._right:SetAlpha(0) end
-                if ppC._top then ppC._top:SetAlpha(0.2) end
-            end
             return
         end
         local bs = s.powerBorderSize or 1
@@ -1251,23 +1256,9 @@ local function StyleButton(button)
             return
         end
         local bc = s.powerBorderColor
-        local ba = s.powerBorderAlpha or 1
-        PP.UpdateBorder(d.powerBorderFrame, bs, bc.r, bc.g, bc.b, ba)
+        ns.RF_PaintPowerBorder(d.powerBorderFrame, style == "divider", bs, bc.r, bc.g, bc.b,
+            s.powerBorderAlpha or 1)
         d.powerBorderFrame:Show()
-        local ppC = PP.GetBorders(d.powerBorderFrame)
-        if ppC then
-            if style == "divider" then
-                if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                if ppC._left then ppC._left:SetAlpha(0) end
-                if ppC._right then ppC._right:SetAlpha(0) end
-                if ppC._top then ppC._top:SetAlpha(ba) end
-            else -- "border"
-                if ppC._top then ppC._top:SetAlpha(ba) end
-                if ppC._bottom then ppC._bottom:SetAlpha(ba) end
-                if ppC._left then ppC._left:SetAlpha(ba) end
-                if ppC._right then ppC._right:SetAlpha(ba) end
-            end
-        end
     end
     UpdatePowerBorder()
     d.UpdatePowerBorder = UpdatePowerBorder

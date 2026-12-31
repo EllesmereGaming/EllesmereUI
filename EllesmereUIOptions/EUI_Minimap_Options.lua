@@ -553,6 +553,7 @@ initFrame:SetScript("OnEvent", function(self)
                     setStart = function(r, g, b, a)
                         local m = MinimapDB(); if not m then return end
                         local switched = MapBorderMode(m) ~= "custom"
+                        EllesmereUI._PickerKeys(m, nil, "borderColor", "borderA")
                         m.borderColor = { r = r, g = g, b = b }
                         m.borderA = a
                         if switched then
@@ -604,7 +605,36 @@ initFrame:SetScript("OnEvent", function(self)
                             "borderUseClassColor", "useClassColor")
                     end,
                 }) }
-
+        -- Corner Radius cog on Border Size (borderCornerRadius, 0 to 16, unset =
+        -- square, and borderCornerSides): Square and Rectangular under the
+        -- EllesmereUI look, with a border style that rounds. The map takes the
+        -- same corners (EBS._MapRound).
+        do
+            local function StockLook()
+                return EllesmereUI.BlizzStyle.Get("minimap") or ns.MinimapFvSquare()
+            end
+            local radiusCog = EllesmereUI.AuraRadiusCogCfg(
+                function() local m = MinimapDB(); return m and m.borderTexture end,
+                function() local m = MinimapDB(); return m and m.borderCornerRadius or 0 end,
+                function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.borderCornerRadius = v
+                    RefreshMinimap()
+                end,
+                function() return StockLook() or not ShapeUsesRectLayout() end,
+                function()
+                    return StockLook() and EllesmereUI.BlizzStyle.Label("minimap") or "Square or Rectangular Shape"
+                end,
+                function() return StockLook() and "disabled" or "enabled" end)
+            EllesmereUI.RoundedCornerRows(radiusCog.rows,
+                function() local m = MinimapDB(); return m and m.borderCornerSides end,
+                function(v)
+                    local m = MinimapDB(); if not m then return end
+                    m.borderCornerSides = v
+                    RefreshMinimap()
+                end)
+            EllesmereUI.BuildInlineCog(borderRow._rightRegion, radiusCog)
+        end
         -- Inline accent + class + custom color swatches on the Border Size
         -- slider, left of them the Gradient. Modes are mutually exclusive:
         -- class > accent > custom. Dimmed while the Gradient is on; a click then
@@ -628,6 +658,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end,
                   setValue = function(r, g, b, a)
                       local m = MinimapDB(); if not m then return end
+                      EllesmereUI._PickerKeys(m, nil, "borderColor", "borderA")
                       m.borderColor = { r = r, g = g, b = b }
                       m.borderA = a
                       RefreshMinimap()
@@ -783,6 +814,31 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -- Replace placeholder dropdown with checkbox dropdown
+        local function Ungrouped(k)
+            local m = MinimapDB(); if not m then return false end
+            return ns.MinimapUngroupedEntry(m.ungroupedButtons, k) and true or false
+        end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(ungroupRow._leftRegion, "Ungroup Minimap Buttons", function()
+            local items = {}
+            for _, btn in ipairs(_G._EBS_CachedAddonButtons or {}) do
+                local name = btn:GetName()
+                if name then items[#items + 1] = { key = name, label = (ns.MinimapButtonLabel(btn)) } end
+            end
+            return items
+        end, Ungrouped, function()
+            -- the drag order: numbered entries; legacy true entries follow
+            local m, keys = MinimapDB(), {}
+            for k, v in pairs(m and m.ungroupedButtons or {}) do
+                if type(v) == "number" then keys[#keys + 1] = k end
+            end
+            table.sort(keys, function(a, b)
+                local oa, ob = m.ungroupedButtons[a], m.ungroupedButtons[b]
+                if oa ~= ob then return oa < ob end
+                return a < b
+            end)
+            return keys
+        end)
         if not EllesmereUI._prebuilding then
             local leftRgn = ungroupRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
@@ -824,10 +880,7 @@ initFrame:SetScript("OnEvent", function(self)
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                 GetUngroupItems(),
-                function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    return ns.MinimapUngroupedEntry(m.ungroupedButtons, k) and true or false
-                end,
+                Ungrouped,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     if not m.ungroupedButtons then m.ungroupedButtons = {} end
@@ -888,56 +941,60 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v) local m = MinimapDB(); if m then m.mouseoverExtraBtns = v; RefreshMinimap() end end }
         );  y = y - h
 
+        -- Checked = shown (stored inverted in hideExtraBtns, so existing
+        -- profiles carry over with no migration). Movable rows follow the saved
+        -- extraBtnOrder; the Group Button anchors the row and is checkbox-only.
+        local EXTRA_BTN_LABELS = {
+            greatVault    = "Great Vault",
+            friendsOnline = "Friends Online",
+            portals       = "M+ Portals",
+        }
+        local EXTRA_BTN_DEFAULT_ORDER = { "greatVault", "friendsOnline", "portals" }
+        -- WoW Forever has no Great Vault and no keystone portals: the module
+        -- never builds those two buttons there, so the list offers Friends
+        -- Online only (a saved order still carrying the keys is skipped below).
+        if EllesmereUI.IS_FOREVER then
+            EXTRA_BTN_LABELS.greatVault, EXTRA_BTN_LABELS.portals = nil, nil
+            EXTRA_BTN_DEFAULT_ORDER = { "friendsOnline" }
+        end
+        local function GetExtraBtnItems()
+            local m = MinimapDB()
+            local order = m and m.extraBtnOrder
+            local items, added = {}, {}
+            if type(order) == "table" then
+                for _, k in ipairs(order) do
+                    if EXTRA_BTN_LABELS[k] and not added[k] then
+                        added[k] = true
+                        items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
+                    end
+                end
+            end
+            for _, k in ipairs(EXTRA_BTN_DEFAULT_ORDER) do
+                if not added[k] then
+                    items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
+                end
+            end
+            items[#items + 1] = { key = "groupButton", label = "Group Button", fixed = true }
+            return items
+        end
+
+        -- Compare Profiles reads the boxes and the order, frameless pass included.
+        local function ExtraShown(k)
+            local m = MinimapDB(); local heb = m and m.hideExtraBtns
+            return not (heb and heb[k])
+        end
+        EllesmereUI.CompareCheckItems(extraBtnRow._leftRegion, "Show Extra Buttons", GetExtraBtnItems, ExtraShown,
+            function() return {} end)
+
         -- Replace placeholder with checkbox dropdown
         if not EllesmereUI._prebuilding then
             local leftRgn = extraBtnRow._leftRegion
             if leftRgn._control then leftRgn._control:Hide() end
 
-            -- Checked = shown (stored inverted in hideExtraBtns, so existing
-            -- profiles carry over with no migration). Movable rows follow the saved
-            -- extraBtnOrder; the Group Button anchors the row and is checkbox-only.
-            local EXTRA_BTN_LABELS = {
-                greatVault    = "Great Vault",
-                friendsOnline = "Friends Online",
-                portals       = "M+ Portals",
-            }
-            local EXTRA_BTN_DEFAULT_ORDER = { "greatVault", "friendsOnline", "portals" }
-            -- WoW Forever has no Great Vault and no keystone portals: the module
-            -- never builds those two buttons there, so the list offers Friends
-            -- Online only (a saved order still carrying the keys is skipped below).
-            if EllesmereUI.IS_FOREVER then
-                EXTRA_BTN_LABELS.greatVault, EXTRA_BTN_LABELS.portals = nil, nil
-                EXTRA_BTN_DEFAULT_ORDER = { "friendsOnline" }
-            end
-            local function GetExtraBtnItems()
-                local m = MinimapDB()
-                local order = m and m.extraBtnOrder
-                local items, added = {}, {}
-                if type(order) == "table" then
-                    for _, k in ipairs(order) do
-                        if EXTRA_BTN_LABELS[k] and not added[k] then
-                            added[k] = true
-                            items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
-                        end
-                    end
-                end
-                for _, k in ipairs(EXTRA_BTN_DEFAULT_ORDER) do
-                    if not added[k] then
-                        items[#items + 1] = { key = k, label = EXTRA_BTN_LABELS[k] }
-                    end
-                end
-                items[#items + 1] = { key = "groupButton", label = "Group Button", fixed = true }
-                return items
-            end
-
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                 GetExtraBtnItems(),
-                function(k)
-                    local m = MinimapDB(); if not m then return true end
-                    local heb = m.hideExtraBtns
-                    return not (heb and heb[k])
-                end,
+                ExtraShown,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     if not m.hideExtraBtns then m.hideExtraBtns = {} end
@@ -1072,6 +1129,12 @@ initFrame:SetScript("OnEvent", function(self)
             local m = MinimapDB(); return (m and m.elementRowPosition) or "tlDown"
         end
 
+        -- Emptied in place: an undo step holds the table itself.
+        local function ClearBtnPositions()
+            local m = MinimapDB()
+            if m and m.btnPositions then wipe(m.btnPositions) end
+        end
+
         -- Button Row Position (+ spacing cog) | Free Move Buttons (+ cog: Button Backgrounds; "Reset" link)
         local btnRowRow
         btnRowRow, h = W:DualRow(parent, y,
@@ -1089,13 +1152,18 @@ initFrame:SetScript("OnEvent", function(self)
               end },
             { type="toggle", text="Free Move Buttons",
               tooltip="Shift+Click a button to drag it.",
+              -- Off erases the positions, so its undo brings them back. An undo or
+              -- redo that ends off leaves none behind, as the setter does.
+              undoDeep=true,
+              undoAfter=function()
+                local m = MinimapDB()
+                if m and not m.freeMoveBtns then ClearBtnPositions() end
+              end,
               getValue=function() local m = MinimapDB(); return m and m.freeMoveBtns end,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end
                 m.freeMoveBtns = v
-                if not v then
-                    m.btnPositions = {}
-                end
+                if not v then ClearBtnPositions() end
                 RefreshMinimap()
                 EllesmereUI:RefreshPage()
               end }
@@ -1165,8 +1233,12 @@ initFrame:SetScript("OnEvent", function(self)
                 hitBtn:SetScript("OnEnter", function() resetFS:SetTextColor(1, 0.3, 0.3, 1) end)
                 hitBtn:SetScript("OnLeave", function() resetFS:SetTextColor(1, 1, 1, 0.8) end)
                 hitBtn:SetScript("OnClick", function()
-                    local m = MinimapDB(); if not m then return end
-                    m.btnPositions = {}
+                    -- A transaction, not a plain step: when a button was dragged again
+                    -- since, undo stops here instead of going on to an older change.
+                    local ok = EllesmereUI._UndoCommitTransaction(rgn, nil, EllesmereUI.L("Reset"),
+                        MinimapDB, RefreshMinimap, ClearBtnPositions)
+                    -- Not recording (an override session): the reset runs without a step.
+                    if not ok then ClearBtnPositions() end
                     RefreshMinimap()
                 end)
                 local function UpdateResetVis()
@@ -1318,22 +1390,25 @@ initFrame:SetScript("OnEvent", function(self)
                 m.scrollZoom = v
                 RefreshMinimap()
               end }); y = y - h
+        local function BlizzShown(k)
+            local m = MinimapDB(); if not m then return false end
+            for _, el in ipairs(blizzElements) do
+                if el.key == k then
+                    if el.direct then return m[el.hideKey] or false
+                    else return not m[el.hideKey] end
+                end
+            end
+            return false
+        end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(blizzRow._leftRegion, "Show Blizzard Elements", blizzElements, BlizzShown)
         if not EllesmereUI._prebuilding then
             local rgn = blizzRow._leftRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 blizzElements,
-                function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    for _, el in ipairs(blizzElements) do
-                        if el.key == k then
-                            if el.direct then return m[el.hideKey] or false
-                            else return not m[el.hideKey] end
-                        end
-                    end
-                    return false
-                end,
+                BlizzShown,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     for _, el in ipairs(blizzElements) do
@@ -1961,24 +2036,27 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function() end },
             { type="label", text="" }
         );  y = y - h
+        local function AccentOn(k)
+            local m = MinimapDB(); if not m then return false end
+            if k == "clock" then return m.fpsColorClockAMPM or false end
+            if k == "fpsms" then
+                local v = m.fpsColorSuffix
+                if v == nil then return true end
+                return v
+            end
+            if k == "difficulty" then return m.diffTextAccent or false end
+            if k == "difficultyReactive" then return m.diffTextReactive or false end
+            return false
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(accentRow._leftRegion, "Accented Text", accentItems, AccentOn)
         if not EllesmereUI._prebuilding then
             local rgn = accentRow._leftRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 accentItems,
-                function(k)
-                    local m = MinimapDB(); if not m then return false end
-                    if k == "clock" then return m.fpsColorClockAMPM or false end
-                    if k == "fpsms" then
-                        local v = m.fpsColorSuffix
-                        if v == nil then return true end
-                        return v
-                    end
-                    if k == "difficulty" then return m.diffTextAccent or false end
-                    if k == "difficultyReactive" then return m.diffTextReactive or false end
-                    return false
-                end,
+                AccentOn,
                 function(k, v)
                     local m = MinimapDB(); if not m then return end
                     if k == "clock" then m.fpsColorClockAMPM = v
@@ -1996,12 +2074,13 @@ initFrame:SetScript("OnEvent", function(self)
             rgn._control = cbDD
             rgn._lastInline = nil
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
-
+        end
+        do
             local function UseAccent()
                 local m = MinimapDB()
                 return m and m.fpsUseAccent
             end
-            EllesmereUI.BuildInlineSwatches(rgn, {
+            EllesmereUI.BuildInlineSwatches(accentRow._leftRegion, {
                 -- Custom swatch (to the left of accent): stored custom color.
                 { tooltip = "Custom Color", hasAlpha = false,
                   getValue = function()
@@ -2012,6 +2091,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end,
                   setValue = function(r, g, b)
                       local m = MinimapDB(); if not m then return end
+                      EllesmereUI._PickerKeys(m, nil, "fpsColor")
                       m.fpsColor = { r = r, g = g, b = b }
                       RefreshMinimap()
                   end,
@@ -2061,7 +2141,9 @@ initFrame:SetScript("OnEvent", function(self)
                 _G._EMM_DB:ResetProfile()
             end
             EllesmereUI:InvalidatePageCache()
-            if _G._EMM_ApplyMinimap then _G._EMM_ApplyMinimap() end
+            -- Blizzard's size and spot, saved before the logout reads the profile
+            -- (Profile Sync, Spec Overrides); the reload applies the rest.
+            ns.CaptureBlizzardMinimap()
         end,
     })
 

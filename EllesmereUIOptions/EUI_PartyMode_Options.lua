@@ -185,15 +185,23 @@ do
                 { key = "raidFrames",  label = "Raid Frames" },
                 { key = "waypointArrow", label = "Waypoint Arrow" },
             }
+            -- A standalone build lists its own module's targets, or no such row.
+            if EllesmereUI._IS_STANDALONE then
+                for i = #SPIN_ITEMS, 1, -1 do
+                    if not EllesmereUI._Offers("spin", SPIN_ITEMS[i].key) then table.remove(SPIN_ITEMS, i) end
+                end
+            end
             local spinRow
-            spinRow, h = W:DualRow(parent, y,
-                { type="dropdown", text="Spinning",
-                  values={ ["_placeholder"]="..." }, order={ "_placeholder" },
-                  getValue=function() return "_placeholder" end,
-                  setValue=function() end },
-                nil
-            );  y = y - h
-            do
+            if #SPIN_ITEMS > 0 then
+                spinRow, h = W:DualRow(parent, y,
+                    { type="dropdown", text="Spinning",
+                      values={ ["_placeholder"]="..." }, order={ "_placeholder" },
+                      getValue=function() return "_placeholder" end,
+                      setValue=function() end },
+                    nil
+                );  y = y - h
+            end
+            if spinRow then
                 local rgn = spinRow._leftRegion
                 if not EllesmereUI._prebuilding then
                     if rgn._control then rgn._control:Hide() end
@@ -739,6 +747,7 @@ do
     --  Register the module
     ---------------------------------------------------------------------------
     EllesmereUI:RegisterModule("EllesmereUIPartyMode", {
+        accountWide = true,   -- Compare Profiles has nothing to compare here
         title       = "Party Mode",
         description = "Disco lights overlay for celebrations.",
         pages       = { PAGE_PARTY, PAGE_HOROSCOPE, PAGE_AFK },
@@ -778,6 +787,8 @@ do
                 EllesmereUIDB.partyModeTriggerRandom = nil
                 EllesmereUIDB.partyModeRandomCooldown = nil
                 EllesmereUIDB.partyModeDimLights = nil
+                EllesmereUIDB.partyModeSpinBars = nil
+                EllesmereUIDB.partyModeSpinSpeed = nil
                 EllesmereUIDB.partyModeSoundKey = nil
                 EllesmereUIDB.partyModeAfk = nil
                 EllesmereUIDB.partyModeAfkSpeed = nil

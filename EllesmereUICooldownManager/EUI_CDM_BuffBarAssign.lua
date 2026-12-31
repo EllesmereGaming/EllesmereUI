@@ -785,9 +785,7 @@ function ns.GetTrackedBarSpells(includeUntalented)
     local viewer = _G["BuffBarCooldownViewer"]
     if viewer and viewer.itemFramePool then
         for frame in viewer.itemFramePool:EnumerateActive() do
-            -- 12.2 ACCESS [CooldownViewer items]: a bar item refuses our calls while
-            -- auras are secret (ns.CdmSkip); its cooldownInfo still answers.
-            if ((EllesmereUI.IS_122 ~= true or not ns.CdmSkip(frame)) and frame:IsShown()) or frame.cooldownInfo then
+            if frame:IsShown() or frame.cooldownInfo then
                 local sid = GetCanonical and GetCanonical(frame)
                 if sid and sid > 0 and not seen[sid] then
                     seen[sid] = true
@@ -821,7 +819,7 @@ function ns.GetTrackedBarSpells(includeUntalented)
                     seen[ce.sid] = true
                     local nm = ResolveName(ce.sid)
                     if nm then
-                        local known = (IsPlayerSpell and IsPlayerSpell(ce.sid)) and true or false
+                        local known = C_SpellBook.IsSpellKnown(ce.sid)
                         local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(ce.sid)
                         extra = extra + 1
                         result[#result + 1] = {
@@ -899,8 +897,7 @@ local function AutoAddTrackedToGroup(tbb, gid, ignoreSeen)
         local GetCanonical = ns.GetCanonicalSpellIDForFrame
         if viewer and viewer.itemFramePool and GetCanonical then
             for frame in viewer.itemFramePool:EnumerateActive() do
-                -- 12.2 ACCESS [CooldownViewer items]: as in ns.GetTrackedBarSpells.
-                if (((EllesmereUI.IS_122 ~= true or not ns.CdmSkip(frame)) and frame:IsShown()) or frame.cooldownInfo)
+                if (frame:IsShown() or frame.cooldownInfo)
                     and not GetCanonical(frame) then
                     return 0
                 end

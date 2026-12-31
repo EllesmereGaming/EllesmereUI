@@ -36,6 +36,7 @@ local CreateFrame = CreateFrame
 local SUPPORTED = {
     enUS = true, deDE = true, esES = true, esMX = true, frFR = true,
     itIT = true, ptBR = true, ruRU = true, koKR = true, zhCN = true, zhTW = true,
+    ukUA = true,   -- not a client language: picked in EUI Options Language
 }
 
 -- Per-locale translation tables, keyed by locale code. Filled by the
@@ -162,7 +163,7 @@ local function GlyphFont(locale)
     if locale == "zhCN" then return "Fonts\\ARKai_T.ttf"
     elseif locale == "zhTW" then return "Fonts\\bLEI00D.ttf"
     elseif locale == "koKR" then return "Fonts\\2002.TTF"
-    elseif locale == "ruRU" then return "Fonts\\FRIZQT___CYR.TTF" end
+    elseif locale == "ruRU" or locale == "ukUA" then return "Fonts\\FRIZQT___CYR.TTF" end
     return nil
 end
 
@@ -171,7 +172,7 @@ end
 -- (see EllesmereUI.FONT_CYRILLIC), while no bundled face has CJK coverage at all.
 local function GlyphScript(locale)
     if locale == "zhCN" or locale == "zhTW" or locale == "koKR" then return "cjk" end
-    if locale == "ruRU" then return "cyrillic" end
+    if locale == "ruRU" or locale == "ukUA" then return "cyrillic" end
     return nil
 end
 -- Per-locale glyph font for callers that pin a font to a locale other than the

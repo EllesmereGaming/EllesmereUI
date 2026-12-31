@@ -210,9 +210,15 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
     --   overlay = backfill into the filled health from the HP edge (default)
     --   right   = full bar, fill from the frame's right edge
     --   left    = full bar, fill from the frame's left edge
-    local s = settingsOverride or GetSettingsForUnit(frame._euiUnit)
-    local absorbMode = (s and s.absorbEdgeMode) or "overlay"
-    local healMode = (s and s.healAbsorbEdgeMode) or "overlay"
+    -- Boss frames are told by their own unit: Boss Preview shows the player on them.
+    local isBoss = IS_BOSS_UNIT[frame._euiBaseUnit]
+    local s = settingsOverride or GetSettingsForUnit(isBoss and frame._euiBaseUnit or frame._euiUnit)
+    -- Boss frames take the placement from the Target block, as the Override
+    -- paints them; the fill direction and axis stay the boss block's.
+    local ps = s
+    if isBoss then ps = db.profile.target or s end
+    local absorbMode = (ps and ps.absorbEdgeMode) or "overlay"
+    local healMode = (ps and ps.healAbsorbEdgeMode) or "overlay"
     -- Overshield "From Left" (overlay placement only): the excess grows from
     -- the bar's ORIGIN edge (left; right when reverse-filled; bottom/top on
     -- the vertical axis) instead of hanging off the fill edge. Mechanism:
@@ -221,8 +227,8 @@ local function UpdateAbsorbBarReverseFill(frame, isReversed, settingsOverride)
     -- edge, so the clip shows exactly the absorb exceeding missing health,
     -- emerging from the frame's origin edge. nil overshieldMode falls back
     -- to the legacy showOvershield boolean (saved toggles keep meaning).
-    local osm = s and s.overshieldMode
-    if osm == nil then osm = (s and s.showOvershield == false) and "never" or "always" end
+    local osm = ps and ps.overshieldMode
+    if osm == nil then osm = (ps and ps.showOvershield == false) and "never" or "always" end
     local osFromLeft = osm == "fromleft"
     -- Overlay Reverse (Full): Overlay Reverse, plus the forward bar filling
     -- from the bar's ORIGIN edge, so the missing-health clip shows the absorb
@@ -1323,9 +1329,10 @@ local function CreateAbsorbBar(frame, unit, settings)
             local s = GetSettingsForUnit(updUnit)
             -- Boss frames have no absorb settings of their own: render with the TARGET
             -- frame's styling (donor convention), behind "Show on Boss Frames" in the
-            -- absorb cog (nil = enabled).
+            -- absorb cog (nil = enabled). Told by the frame's own unit: Boss Preview
+            -- shows the player on them.
             local bossAbsorbOff
-            if updUnit and IS_BOSS_UNIT[updUnit] then
+            if IS_BOSS_UNIT[self._euiBaseUnit] then
                 bossAbsorbOff = db.profile.boss and db.profile.boss.showAbsorbs == false
                 s = db.profile.target or s
             end

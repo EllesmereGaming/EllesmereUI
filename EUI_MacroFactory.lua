@@ -171,7 +171,8 @@ local GENERAL_DEFS = {
             if db.ping then
                 -- Numeric alias (3 = On My Way): the word forms resolve through
                 -- localized PING_TYPE_* globals and only match on English clients.
-                lines[#lines + 1] = "/ping [@focus] 3"
+                -- The command itself is localized too: esES and koKR have no "/ping".
+                lines[#lines + 1] = (SLASH_PING1 or "/ping") .. " [@focus] 3"
             end
             if db.announce then
                 -- %f is the built-in chat substitution for the focus unit's
@@ -199,7 +200,7 @@ if EllesmereUI.IS_FOREVER == true then
     local function Options(list)
         local cbs = {}
         for i, e in ipairs(list) do
-            cbs[i] = { key = "opt" .. i, label = e[2], items = type(e[1]) == "table" and e[1] or { e[1] }, nameItem = e[3] }
+            cbs[i] = { key = "opt" .. i, label = e[2], items = type(e[1]) == "table" and e[1] or { e[1] }, nameItem = e[3], off = e.off }
         end
         return cbs
     end
@@ -256,6 +257,10 @@ if EllesmereUI.IS_FOREVER == true then
             checkboxes = Options({
                 {13446, "Major Healing Potion"}, {3928, "Superior Healing Potion"}, {1710, "Greater Healing Potion"},
                 {929, "Healing Potion"}, {858, "Lesser Healing Potion"}, {118, "Minor Healing Potion"},
+                -- They leave a damage effect behind, so they start unticked.
+                {241650, "Major Discolored Healing Potion", off = true}, {247242, "Superior Discolored Healing Potion", off = true},
+                {247241, "Greater Discolored Healing Potion", off = true}, {247240, "Discolored Healing Potion", off = true},
+                {247239, "Lesser Discolored Healing Potion", off = true}, {4596, "Minor Discolored Healing Potion", off = true},
             }),
         },
         {
@@ -264,6 +269,30 @@ if EllesmereUI.IS_FOREVER == true then
             checkboxes = Options({
                 {13444, "Major Mana Potion"}, {13443, "Superior Mana Potion"}, {6149, "Greater Mana Potion"},
                 {3827, "Mana Potion"}, {3385, "Lesser Mana Potion"}, {2455, "Minor Mana Potion"},
+            }),
+        },
+        {
+            name = "EUI_Spellblast", icon = 463929, label = "Spellblasting",
+            ownedOnly = true,
+            checkboxes = Options({
+                {250937, "Major Spellblasting Potion"}, {250936, "Superior Spellblasting Potion"}, {250935, "Greater Spellblasting Potion"},
+                {250934, "Spellblasting Potion"}, {250933, "Lesser Spellblasting Potion"}, {250932, "Minor Spellblasting Potion"},
+            }),
+        },
+        {
+            name = "EUI_Frenzy", icon = 463931, label = "Frenzy Potion",
+            ownedOnly = true,
+            checkboxes = Options({
+                {250943, "Major Frenzy Potion"}, {250942, "Superior Frenzy Potion"}, {250941, "Greater Frenzy Potion"},
+                {250940, "Frenzy Potion"}, {250939, "Lesser Frenzy Potion"}, {250938, "Minor Frenzy Potion"},
+            }),
+        },
+        {
+            name = "EUI_Menders", icon = 463927, label = "Mender's Potion",
+            ownedOnly = true,
+            checkboxes = Options({
+                {250949, "Major Mender's Potion"}, {250948, "Superior Mender's Potion"}, {250947, "Greater Mender's Potion"},
+                {250946, "Mender's Potion"}, {250945, "Lesser Mender's Potion"}, {250944, "Minor Mender's Potion"},
             }),
         },
         trinkets[1],
@@ -328,6 +357,14 @@ local function GetMacroDB(macroName)
     return EllesmereUIDB.macroFactory[macroName]
 end
 
+-- Whether an option is ticked: the saved tick, else on, or off for an option that starts
+-- unticked (off).
+local function OptionOn(cb, db)
+    local v = db[cb.key]
+    if v == nil then return not cb.off end
+    return v ~= false
+end
+
 -- Priority order for a checkbox macro. Keeps a saved db.order and appends any option
 -- added since it was saved (so a new option never wipes a user's custom order); builds
 -- the default 1..n order when none is saved. A saved order already n long is returned as is.
@@ -357,7 +394,7 @@ local function GetFirstAvailableItemID(def, db)
     local order = EnsureOrder(db, #cbs)
     for _, idx in ipairs(order) do
         local cb = cbs[idx]
-        if cb and db[cb.key] ~= false then
+        if cb and OptionOn(cb, db) then
             for _, itemID in ipairs(cb.items) do
                 if (C_Item.GetItemCount(itemID, false) or 0) > 0 then
                     return itemID
@@ -384,7 +421,7 @@ local function GetUsableItemIDs(def, db)
     local cbs = def.checkboxes
     for _, idx in ipairs(EnsureOrder(db, #cbs)) do
         local cb = cbs[idx]
-        if cb and db[cb.key] ~= false then
+        if cb and OptionOn(cb, db) then
             for _, itemID in ipairs(cb.items) do
                 firstEnabled = firstEnabled or itemID
                 if IsItemUsable(itemID) then usable[#usable + 1] = itemID end
@@ -472,7 +509,7 @@ local function BuildMacroBody(def, db)
         local firstItemID
         for _, idx in ipairs(order) do
             local cb = cbs[idx]
-            if cb and db[cb.key] ~= false then
+            if cb and OptionOn(cb, db) then
                 for _, itemID in ipairs(cb.items) do
                     if not firstItemID then firstItemID = itemID end
                     availItems[#availItems + 1] = itemID
@@ -641,6 +678,14 @@ itemUpkeep:SetScript("OnEvent", function(self, event, arg1)
 end)
 itemUpkeep:RegisterEvent("PLAYER_ENTERING_WORLD")
 itemUpkeep:RegisterEvent("UPDATE_MACROS")
+
+-- Whether another account macro fits; says so in chat when none does.
+local function HasFreeMacroSlot()
+    if GetNumMacros() < Constants.MacroConsts.MAX_ACCOUNT_MACROS then return true end
+    EllesmereUI.Print(EllesmereUI.COLOR_CODES.BRAND .. "EllesmereUI:|r "
+        .. EllesmereUI.L("All account macro slots are in use. Delete one to create the macro."))
+    return false
+end
 
 function EllesmereUI.BuildMacroFactory(parent, startY, PP)
     -- The options frame pool: this file is resident, and the options addon
@@ -1165,7 +1210,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                     local order = EnsureOrder(db, #cbs)
                     for _, idx in ipairs(order) do
                         local cb = cbs[idx]
-                        if cb and db[cb.key] ~= false and cb.items and cb.items[1] then
+                        if cb and OptionOn(cb, db) and cb.items and cb.items[1] then
                             icon = C_Item.GetItemIconByID(cb.items[1])
                             if icon then break end
                         end
@@ -1196,6 +1241,9 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 -- Popups that hang outside the menu's own rect but still count as
                 -- "inside" for the click-outside-to-close test below.
                 local menuChildren = {}
+                -- The left button went down on a priority row and is still held: the
+                -- cursor may leave the menu with it, which is no click outside.
+                local rowHeld = false
 
                 local menuH = 4 + MH + MH + 4
                 if xRows > 0 then
@@ -1240,6 +1288,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local db = GetDB()
                         local body = BuildMacroBody(def, db)
                         if body == nil then return end -- spell data not cached yet
+                        if not HasFreeMacroSlot() then return end
                         CreateMacro(def.name, ResolveMacroIcon(def), body, nil)
                         lastAvailableItems[def.name] = GetMacroInventoryKey(def, db)
                         if def.checkboxes then ArmItemUpkeep() end
@@ -1464,9 +1513,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local rHL = row:CreateTexture(nil, "ARTWORK"); rHL:SetAllPoints(); rHL:SetColorTexture(1, 1, 1, 0)
 
                         local function UC()
-                            local db = GetDB()
-                            local key = row._cb.key
-                            if db[key] ~= false then rCk:Show(); rBrd:SetColor(EG.r, EG.g, EG.b, 0.8)
+                            if OptionOn(row._cb, GetDB()) then rCk:Show(); rBrd:SetColor(EG.r, EG.g, EG.b, 0.8)
                             else rCk:Hide(); rBrd:SetColor(0.4, 0.4, 0.4, 0.6) end
                         end
                         UC(); row._updateCheck = UC; row._lbl = rl
@@ -1482,9 +1529,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         row:SetScript("OnClick", function()
                             if isDragging then return end
                             local db = GetDB()
-                            local key = row._cb.key
-                            if db[key] ~= false then db[key] = false
-                            else db[key] = true end
+                            db[row._cb.key] = not OptionOn(row._cb, db)
                             UC()
                             UpdateMacro(def, db)
                             RefreshIcon()
@@ -1494,11 +1539,11 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                         local dsY, dgO
                         row:SetScript("OnMouseDown", function(_, b)
                             if b ~= "LeftButton" then return end
-                            local _, cy = GetCursorPosition(); dsY = cy
+                            local _, cy = GetCursorPosition(); dsY = cy; rowHeld = true
                         end)
                         row:SetScript("OnMouseUp", function(self, b)
                             if b ~= "LeftButton" then return end
-                            dsY = nil
+                            dsY = nil; rowHeld = false
                             if not isDragging then return end
                             isDragging = false; insLine:Hide()
                             self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
@@ -1572,6 +1617,19 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                             insLine:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -8, lnY)
                             insLine:Show()
                         end)
+                        -- A row hidden while held gets no OnMouseUp: cancel its press
+                        -- or drag, so the next open starts with the row in its place.
+                        row:SetScript("OnHide", function(self)
+                            if not dsY then return end
+                            dsY = nil; rowHeld = false
+                            if not isDragging then return end
+                            isDragging = false; insLine:Hide()
+                            rl:SetTextColor(0.75, 0.75, 0.75, 1); rHL:SetColorTexture(1, 1, 1, 0)
+                            self:SetFrameLevel(menuFrame:GetFrameLevel() + 2); self:SetAlpha(1)
+                            self:ClearAllPoints()
+                            self:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, self._baseY)
+                            self:SetPoint("TOPRIGHT", menuFrame, "TOPRIGHT", -1, self._baseY)
+                        end)
 
                         rowFrames[ci] = row; mY = mY - MH
                     end
@@ -1591,7 +1649,10 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 -- Close on click outside. A dropped-out list extends past the menu's
                 -- own rect, so clicking one would otherwise read as "outside".
                 menuFrame:SetScript("OnUpdate", function(self)
-                    if self:IsMouseOver() or btn:IsMouseOver() or not IsMouseButtonDown("LeftButton") then return end
+                    -- A release can go missing (another window took the focus), so the
+                    -- button being up ends a row's hold here too.
+                    if not IsMouseButtonDown("LeftButton") then rowHeld = false; return end
+                    if rowHeld or self:IsMouseOver() or btn:IsMouseOver() then return end
                     for _, child in ipairs(menuChildren) do
                         if child:IsShown() and child:IsMouseOver() then return end
                     end
@@ -1602,7 +1663,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
             btn._showMenu = function()
                 BuildMenu()
                 for _, mb in ipairs(allMacroButtons) do
-                    if mb._cogPopup and mb._cogPopup:IsShown() then mb._cogPopup:Hide() end
+                    if mb ~= btn and mb._cogPopup and mb._cogPopup:IsShown() then mb._cogPopup:Hide() end
                 end
                 if menuFrame:IsShown() then menuFrame:Hide(); return end
                 local bs = btn:GetEffectiveScale(); local us = UIParent:GetEffectiveScale()
@@ -1612,6 +1673,8 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 menuFrame:Show(); btn._cogPopup = menuFrame
                 if keep then MF.openMenu = menuFrame end
             end
+            -- The menu is a child of UIParent: it closes with its icon (the window, a page switch).
+            btn:SetScript("OnHide", function() if menuFrame then menuFrame:Hide() end end)
 
             btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             btn:SetScript("OnEnter", function(self)
@@ -1634,6 +1697,7 @@ function EllesmereUI.BuildMacroFactory(parent, startY, PP)
                 local db = GetDB()
                 local body = BuildMacroBody(def, db)
                 if body == nil then return end -- spell data not cached yet
+                if not HasFreeMacroSlot() then return end
                 CreateMacro(def.name, ResolveMacroIcon(def), body, nil)
                 lastAvailableItems[def.name] = GetMacroInventoryKey(def, db)
                 if def.checkboxes then ArmItemUpkeep() end

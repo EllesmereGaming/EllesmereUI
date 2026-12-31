@@ -227,7 +227,7 @@ local function RefreshPreview()
 
     -- Pets (Show Pets on the Raid tab) go before the first or after the last group. The overlay
     -- grows to hold them; at the real position the groups stay put and the pets hang off them.
-    local petSpec = ns.PF_PreviewSpec(false, s, bw, bh, cs, groupW, groupH)
+    local petSpec = ns.PF_PreviewSpec(false, s, bw, bh, cs, groupW, groupH, nil, ov)
     -- The bounds of the groups drawn (and the pets): past or under four groups
     -- they differ from the mover box, and the overlay frames what it shows.
     local left, top, right, bottom
