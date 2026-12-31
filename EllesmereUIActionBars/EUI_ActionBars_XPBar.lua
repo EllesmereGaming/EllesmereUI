@@ -1411,9 +1411,11 @@ end
 
 -- The XP of every quest in the log that is ready to hand in (the quest
 -- texts), then the Quest XP Overlay's completed and incomplete XP, filtered
--- by Completed Quests Only (s.questOverlayCompleted) and Current Zone Only
--- (s.questOverlayZone). Hidden log entries (tracking entries the quest log
--- never lists) count for nothing; a bonus objective in progress counts.
+-- by Completed Quests Only (s.questOverlayCompleted), Current Zone Only
+-- (s.questOverlayZone) and Tracked Quests Only (s.questOverlayTracked: the
+-- quests ticked in the quest log). Hidden log entries (tracking entries the
+-- quest log never lists) count for nothing; a bonus objective in progress
+-- counts, but not as a tracked quest.
 local GetQuestLogRewardXP = GetQuestLogRewardXP  -- missing on a client: reads 0
 -- Whether a quest's log entry is hidden, read once per quest ID: GetInfo makes
 -- a table per call, and a quest's hidden flag does not change.
@@ -1423,6 +1425,7 @@ local function XPQuestXP(s)
     local QL = C_QuestLog
     local ov = s.questOverlay
     local all, onlyZone = ov and not s.questOverlayCompleted, ov and s.questOverlayZone
+    local onlyTracked = ov and s.questOverlayTracked
     local total, done, inc = 0, 0, 0
     for i = 1, QL.GetNumQuestLogEntries() do
         local q = QL.GetQuestIDForLogIndex(i)
@@ -1441,7 +1444,8 @@ local function XPQuestXP(s)
                 if complete or all then
                     local xp = GetQuestLogRewardXP(q) or 0
                     if complete then total = total + xp end
-                    if ov and (not onlyZone or QL.IsOnMap(q)) then
+                    if ov and (not onlyZone or QL.IsOnMap(q))
+                       and (not onlyTracked or QL.GetQuestWatchType(q) ~= nil) then
                         if complete then done = done + xp else inc = inc + xp end
                     end
                 end
@@ -1497,11 +1501,18 @@ local function XPSyncQuestEvents(frame, vis)
         else
             xpQuestEv:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
         end
+        -- Tracked Quests Only: so does tracking or untracking one.
+        if frame._xpQuestTracked then
+            xpQuestEv:RegisterEvent("QUEST_WATCH_LIST_CHANGED")
+        else
+            xpQuestEv:UnregisterEvent("QUEST_WATCH_LIST_CHANGED")
+        end
         if not frame._xpQuestOK then xpQuestEv:Show() end
     elseif frame._xpQuestOn then
         frame._xpQuestOn, frame._xpQuestOK = nil, nil
         xpQuestEv:UnregisterEvent("QUEST_LOG_UPDATE")
         xpQuestEv:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
+        xpQuestEv:UnregisterEvent("QUEST_WATCH_LIST_CHANGED")
         xpQuestEv:Hide()
     end
 end
@@ -1742,8 +1753,10 @@ function ns.XPBarTextSlots(frame, s)
     local wasRate, wasLevel = frame._xpNeedRate, frame._xpNeedLevelTime
     frame._xpNeedQuest = quest and true or false
     frame._xpQuestZone = (quest and s.questOverlay and s.questOverlayZone) and true or nil
+    frame._xpQuestTracked = (quest and s.questOverlay and s.questOverlayTracked) and true or nil
     -- An overlay filter change rescans.
     local sig = (s.questOverlay and 1 or 0) + (s.questOverlayCompleted and 2 or 0) + (s.questOverlayZone and 4 or 0)
+        + (s.questOverlayTracked and 8 or 0)
     if sig ~= frame._xpQuestSig then frame._xpQuestSig, frame._xpQuestOK = sig, nil end
     frame._xpNeedRate = rate and true or false
     frame._xpNeedLevelTime = levelTime
