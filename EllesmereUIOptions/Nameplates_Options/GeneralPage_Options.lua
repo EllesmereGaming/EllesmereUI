@@ -358,8 +358,9 @@ local function BuildGeneralPage(pageName, parent, yOffset)
 
     _, h = W:DualRow(parent, y,
         { type="slider", text="Max Buffs", min=1, max=12, step=1,
-          tooltip="The most buffs shown on an enemy nameplate. Dispellable buffs get the first slots.",
-          getValue=function() return ns.NPC_MaxBuffs() end,
+          tooltip="The most buffs shown, shared between dispellable buffs and the others.",
+          -- The saved number first: Spec Overrides marks a row by the key its getter reads.
+          getValue=function() return DBVal("maxBuffs") or ns.NPC_MaxBuffs() end,
           setValue=function(v)
             DB().maxBuffs = v
             RefreshAllAuras()

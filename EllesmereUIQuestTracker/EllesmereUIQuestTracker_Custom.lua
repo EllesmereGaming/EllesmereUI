@@ -261,20 +261,21 @@ local function SignBox(fs)
     return w, math.floor((w - wm) / 2 + 0.5), wm
 end
 
--- A zone header's sign (owner 2026-11-27: "-" while the zone is open, "+"
--- while folded, right after its name, in place of the "+ " mark before a
--- folded zone's name): the header sign's font and size in its own box,
--- ZONE_SIGN_GAP after the name's end on its first line. The name wraps
--- short of the sign, so the sign stays inside the row and clicks as it.
--- Returns the name's width.
-local ZONE_SIGN_GAP = 5
-local function ZoneSign(l, width)
+-- A zone header's sign ("-" while the zone is open, "+" while folded): the
+-- header sign's font and size in its own box. A section of its own (an "@" id:
+-- Achievements, Professions) has it at the far right as the tracker's header
+-- does (owner 2026-12-30), ZONE_SIGN_OUT past the row's end, right up to the
+-- scrollbar's track; a group inside the quests (Campaign, a zone) right after
+-- its name, 5 off. The name wraps 5 short of the sign. Returns its width.
+local ZONE_SIGN_OUT = BAR_GAP - BAR_W
+local function ZoneSign(l, width, id)
     local s = l.sign
     if not s then
         s = l:CreateFontString(nil, "OVERLAY")
         s:SetJustifyH("CENTER")
         l.sign = s
     end
+    l.signOut = id:sub(1, 1) == "@" and ZONE_SIGN_OUT or nil
     if not l.signW then
         StyleText(s, Cfg("headerFontSize") or 13)
         local w = SignBox(s)
@@ -285,19 +286,23 @@ local function ZoneSign(l, width)
     end
     s:Show()
     if not l.signW then return width end
-    return width - l.signW - ZONE_SIGN_GAP
+    return width + (l.signOut or 0) - l.signW - 5
 end
--- Places the sign after the name as it now reads (the row's measuring pass).
+-- Places the sign, centred on the name's first line (the row's measuring pass;
+-- a pooled row that turns from one kind to the other has another name width).
 local function PlaceZoneSign(l, nameW)
     if not l.signW then return end
     local fs = l.text
-    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
-    if type(w) ~= "number" then w = nameW end
-    -- centred on the name's first line
     local lines = tonumber(fs.GetNumLines and fs:GetNumLines()) or 1
     local lineH = l.lastH / math.max(1, lines)
     l.sign:ClearAllPoints()
-    l.sign:SetPoint("LEFT", fs, "TOPLEFT", math.min(math.ceil(w), nameW) + ZONE_SIGN_GAP, -lineH / 2)
+    if l.signOut then
+        l.sign:SetPoint("RIGHT", l, "TOPRIGHT", l.signOut, -lineH / 2)
+        return
+    end
+    local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+    if type(w) ~= "number" then w = nameW end
+    l.sign:SetPoint("LEFT", fs, "TOPLEFT", math.min(math.ceil(w), nameW) + 5, -lineH / 2)
 end
 
 -- A row hidden under its quest card (released by a render, or hidden with the
@@ -336,10 +341,10 @@ local function AcquireLine(kind, id, text, x, y, width, key)
         l:SetMouseClickEnabled(true)
         if l.popBand then l.popBand:Hide(); l.popIcon:Hide() end
     end
-    -- A zone header's sign after its name; the name wraps short of it.
+    -- A zone header's sign; the name wraps short of it.
     local nameW = width
     if kind == "zone" then
-        nameW = ZoneSign(l, width)
+        nameW = ZoneSign(l, width, id)
     elseif l.sign then
         l.sign:Hide()
     end
@@ -1321,9 +1326,9 @@ local function AddRecipeList(list, isRecraft, y, width, titleX, objX)
 end
 
 -- Frames other addons attach to Blizzard's (muted) Professions header: moved
--- onto a holder at the right end of ours. Secure frames stay put, and so does
--- every frame Blizzard's own code keeps on the header under a key (its
--- minimize button today, any button a later build adds).
+-- onto a holder at the right end of ours, left of its sign. Secure frames stay
+-- put, and so does every frame Blizzard's own code keeps on the header under a
+-- key (its minimize button today, any button a later build adds).
 do
     local dock, seen, held, drawn
     -- The chain is laid again from the holder's own frames, so a frame its
@@ -1365,7 +1370,7 @@ do
         drawn = true
         if not dock then return end
         dock:ClearAllPoints()
-        dock:SetPoint("RIGHT", l, "RIGHT", 0, 0)
+        dock:SetPoint("RIGHT", l, "RIGHT", l.signW and ZONE_SIGN_OUT - l.signW - 4 or 0, 0)
         dock:Show()
     end
     -- Render's start and end: the holder hides only when the header was not drawn.
@@ -1587,7 +1592,7 @@ end
 -- The list moved in combat: its find-group buttons cannot follow, so they are clear
 -- while it stands off the spot they were placed for. Item buttons stay in sight.
 function EDGE.Strand()
-    local off = math.abs((frame:GetLeft() or 0) - (EDGE.left or 0)) > 0.5
+    local off = math.abs((frame:GetRight() or 0) - (EDGE.right or 0)) > 0.5
         or math.abs((frame:GetTop() or 0) - (EDGE.top or 0)) > 0.5
     for _, b in ipairs(EDGE.pool) do b:SetAlpha(off and 0 or 1) end
 end
@@ -1757,11 +1762,12 @@ end
 function SyncItems()
     if not itemLayer or (#items == 0 and #EDGE.pool == 0 and itemN == 0) then return end
     if InCombatLockdown() then
+        EDGE.Strand()
         ns.CombatQueue.Defer("EQT_CustomItems", SyncItems)
         return
     end
     local n, g = 0, 0
-    EDGE.left, EDGE.top = frame:GetLeft(), frame:GetTop()
+    EDGE.right, EDGE.top = frame:GetRight(), frame:GetTop()
     local top, bottom = scroll:GetTop(), scroll:GetBottom()
     if frame:IsVisible() and top then
         for i = 1, itemN do
@@ -2267,10 +2273,10 @@ local function Render()
     -- A fold rolling up over the rows dropped here keeps them until its end.
     if not (M and KeepRows()) then for i = used + 1, #lines do lines[i]:Hide() end end
     -- Rows no quest or recipe spanned this render (zone headers, a reused row)
-    -- take plain insets again.
+    -- take plain insets again; a section header's reach to the end of its sign.
     for i = 1, used do
         local l = lines[i]
-        if not l.spanned then SetInsets(l, 0, 0, 0) end
+        if not l.spanned then SetInsets(l, 0, l.kind == "zone" and l.signOut and -l.signOut or 0, 0) end
     end
 
     -- Retail: the quests its log lists, counted by the snapshot (EQT.logListed).
@@ -2396,6 +2402,9 @@ EllesmereUI.RefreshQuestTrackerRows = Queue
 -- through the secure overlay below, whose code edits the watch list.
 -------------------------------------------------------------------------------
 local function Untrack(questID)
+    -- Every quest is listed whatever its mark: one set here would drop the pin
+    -- now and hide the quest once Show All Quests goes off.
+    if Cfg("customShowAllQuests") then return end
     local db = CharDB()
     db.ctUntracked[questID] = true
     db.ctPinned[questID] = nil
@@ -2984,7 +2993,6 @@ local function Place()
     -- Linked to another element in Unlock Mode: back onto that link (which
     -- takes the move under retail's kept frames itself, _Kept.lua).
     if not EQT.Following() then EllesmereUI.ReapplyOwnAnchor(UNLOCK_KEY) end
-    if InCombatLockdown() then EDGE.Strand() end
     SyncItems()
 end
 

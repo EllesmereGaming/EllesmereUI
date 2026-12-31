@@ -962,6 +962,7 @@ local function QuickHeader(hdr, kind, dbKey)
         anchor = GetHeaderHideButton(hdr)
         anchor._dbKey = dbKey
         anchor._tooltip = kind == "pinned" and "Hides Pinned Items. Re-show in settings." or "Hides Recent Items. Re-show in settings."
+        ns.FitHeaderLink(anchor, 30)
         anchor:ClearAllPoints()
         anchor:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
         anchor:Show()

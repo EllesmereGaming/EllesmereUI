@@ -196,7 +196,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
         local function HBGet(k) return settingsTable[hbKeyMap[k]] and true or false end
         -- Compare Profiles reads the boxes here; the dropdown lends its setter.
         if isBoss then EllesmereUI.CompareCheckItems(barTexRow._rightRegion, "Hover Borders", hbItems, HBGet) end
-        -- Boss Hover / Target border colours: the swatches' accessors
+        -- Boss Hover / Target border colors: the swatches' accessors
         local bossHoverColorGet = function()
             local c = settingsTable.bossHoverBorderColor or { r = 1, g = 1, b = 1 }
             return c.r, c.g, c.b, settingsTable.bossHoverBorderAlpha or 1

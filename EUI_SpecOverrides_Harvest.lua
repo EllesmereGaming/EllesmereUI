@@ -1098,7 +1098,7 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid, defaul
                            and m[fkey] ~= nil then
                             local g = EllesmereUI.SpecOverrides_OwningGroupFor(specID)
                             specSrc = (g and (g.name or g.label))
-                                or L("Spec Override")
+                                or EllesmereUI.IS_FOREVER and EllesmereUI.L("Class Override") or L("Spec Override")
                         end
                     end
                 end
@@ -1267,7 +1267,7 @@ do
     --- than the owning one (a custom manager's, SpecOverrides_ManagerGroup).
     function EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, section, group)
         local sid = _activeSpec or CurrentSpecID()
-        if not sid then return "nospec", L("No spec known yet") end
+        if not sid then return "nospec", EllesmereUI.IS_FOREVER and EllesmereUI.L("No class known yet") or L("No spec known yet") end
         local g = group or EllesmereUI.SpecOverrides_OwningGroupFor(sid)
         if not g then return "nogroup" end
         fkey = WholeColor(fkey) or fkey

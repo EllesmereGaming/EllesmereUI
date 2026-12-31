@@ -936,7 +936,7 @@ initFrame:SetScript("OnEvent", function(self)
                 "Fill Rows With Empty Slots", "Change Icon", "Duplicate", "Color", "Sort By", "Hide When Empty", "Show When Empty",
                 "Hide on This Character", "Whitelist", "Blacklist", "Rules", "Must Match All", "Match Any Of", "Must Not Match",
                 "Equipment Slot", "In an Equipment Set", "Not Collected Yet", "Vendor Price", "Priority",
-                "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button",
+                "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button", "Hide 'Hide' Button",
                 "Split Set Gear by Set", "Separate Sets in Bags", "Categorize Reagent Bag Items",
                 -- other names for them
                 "Enabled Categories", "Hide Categories with 0 Items", "Enabled Currencies", "Show Pinned Items", "Show Recent Items",

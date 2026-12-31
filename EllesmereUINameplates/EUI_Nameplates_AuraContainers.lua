@@ -1266,6 +1266,14 @@ function NPB.Apply(container)
     end
 end
 
+-- The dispel split ends in restricted content, where group "np" gets more of Max
+-- Buffs and its buttons refuse the glow: dressed here, before the split's lower cap.
+function NPB.WarmGlow(container)
+    local total = PVal("maxBuffs")
+    if not (total and NPB.Split()) then return end
+    EllesmereUI.AuraKit.SetGroupCap(container, "np", math.ceil(total / (BuffFilterPlain() and 2 or 1)))
+end
+
 local function AddBundleBuffs(b)
     -- Glow group(s) + plain remainder (BuffMode doctrine above): the
     -- dispellable set carries the dispel glow style (split by dispel type
@@ -1292,6 +1300,8 @@ local function AddBundleBuffs(b)
         layout = { elementWidth = 24, elementHeight = 24, elementSpacing = 4, lineSpacing = 4, layoutIndex = 3 },
     }
     b.containers.buffs = BundleContainer(b, "buffs", specs)
+    NPB.WarmGlow(b.containers.buffs)
+    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", specs[1].maxFrameCount)
     if #specs > 2 then b.containers.buffs._npbSplit = true end
 end
 
@@ -2785,6 +2795,7 @@ function ns.NPC_ReloadAll()
                 end
                 if b.containers.buffs.SetAuraGroupMaxFrameCount then
                     local glow1, glow2, plainCap = BuffCaps()
+                    NPB.WarmGlow(b.containers.buffs)
                     EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", glow1)
                     if b.containers.buffs._npbSplit then
                         EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np2", glow2)

@@ -1070,11 +1070,6 @@ initFrame:SetScript("OnEvent", function(self)
             local autoCfg = { type="toggle", text="Auto Track Zone Quests",
                   getValue=function() return Cfg("autoTrackZone") or false end,
                   setValue=function(v) Set("autoTrackZone", v); ApplyWatches() end }
-            local showAllCfg = { type="toggle", text="Show All Quests",
-                  tooltip="Lists every quest in your quest log. Filters still apply.",
-                  disabled=Off, disabledTooltip=OFF_TIP,
-                  getValue=function() return Cfg("customShowAllQuests") or false end,
-                  setValue=function(v) Set("customShowAllQuests", v); ApplyWatches() end }
             local function SortCog(rgn)
                 EllesmereUI.BuildInlineCog(rgn, {
                     disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
@@ -1102,21 +1097,33 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
             local function FilterCog(rgn)
+                -- The header button turns Filter Quests on and off, so the filters
+                -- count as in use while it shows.
+                local function NoFilters() return not Cfg("filterEnabled") and not Cfg("filterHeaderToggle") end
+                local rows = {
+                    FilterRow("filterZone", "Current Zone Only"),
+                    FilterRow("filterCompleted", "Hide Completed Quests"),
+                    FilterRow("filterTrivial", "Hide Low Level Quests"),
+                    FilterRow("filterRepeatable", "Hide Daily & Weekly Quests"),
+                }
+                for _, r in ipairs(rows) do r.disabled, r.disabledTooltip = NoFilters, "Filter Quests" end
+                rows[#rows + 1] = FilterRow("filterHeaderToggle", "Show Toggle on Quests Header")
+                -- Show All Quests is the EUI tracker's own and needs no filter: the
+                -- cog stays open for it.
+                if EUI_TAB then
+                    local all = FilterRow("customShowAllQuests", "Show All Quests")
+                    all.tooltip = "Lists every quest in your quest log. Filters still apply."
+                    all.disabled, all.disabledTooltip = Off, OFF_TIP
+                    table.insert(rows, 1, all)
+                end
                 EllesmereUI.BuildInlineCog(rgn, {
-                    -- Open while the header button shows too: it turns Filter Quests
-                    -- off, and its own row is in here.
                     disabled = function()
-                        return (EUI_ONLY and Off()) or (not Cfg("filterEnabled") and not Cfg("filterHeaderToggle"))
+                        if EUI_TAB and CUSTOM then return false end
+                        return (EUI_ONLY and Off()) or NoFilters()
                     end,
                     disabledTooltip = function() return (EUI_ONLY and Off()) and OFF_TIP or "Filter Quests" end,
                     title = "Filter Settings",
-                    rows = {
-                        FilterRow("filterZone", "Current Zone Only"),
-                        FilterRow("filterCompleted", "Hide Completed Quests"),
-                        FilterRow("filterTrivial", "Hide Low Level Quests"),
-                        FilterRow("filterRepeatable", "Hide Daily & Weekly Quests"),
-                        FilterRow("filterHeaderToggle", "Show Toggle on Quests Header"),
-                    },
+                    rows = rows,
                 })
             end
 
@@ -1131,11 +1138,9 @@ initFrame:SetScript("OnEvent", function(self)
                 SortCog(row._leftRegion)
                 FilterCog(row._rightRegion)
                 y = y - h
-                -- Show All Quests | Auto Track Zone Quests
-                _, h = W:DualRow(parent, y, showAllCfg, autoCfg);  y = y - h
-                -- Announce Progress | Objective Complete Sound, then Quest Complete Sound
-                _, h = W:DualRow(parent, y, announceCfg, objSoundCfg);  y = y - h
-                _, h = W:DualRow(parent, y, questSoundCfg, BLANK());  y = y - h
+                -- Auto Track Zone Quests | Announce Progress, then the two sounds.
+                _, h = W:DualRow(parent, y, autoCfg, announceCfg);  y = y - h
+                _, h = W:DualRow(parent, y, objSoundCfg, questSoundCfg);  y = y - h
             else
                 local expRgn  -- the row region, for the confirm's undo step
                 local expCfg = { type="toggle", text="Experimental Quest Tools",

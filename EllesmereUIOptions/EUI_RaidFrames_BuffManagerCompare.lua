@@ -27,7 +27,7 @@ function ns.BM_CompareVariants()
     local buckets = {}
     for bk in pairs(specs) do buckets[#buckets + 1] = bk end
     table.sort(buckets, function(a, b) return tostring(a) < tostring(b) end)
-    local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
+    local names = EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
     local keys, label, short, where = {}, {}, {}, {}
     for _, bk in ipairs(buckets) do
         for _, ind in ipairs(ns.BM_RawInds(bk) or {}) do
@@ -356,7 +356,7 @@ do
         -- the indicators two views (B's on A's numbers) do not share or differ in
         diff = function(b, a)
             local out, all = {}, Buckets(a, Buckets(b, {}))
-            local names = EllesmereUI.BuildSpecBucketRoster and EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
+            local names = EllesmereUI.BuildSpecBucketRoster(ns.BM_HealerRosterLead, ns.BM2_ForeverKey) or {}
             local bl, al = b.bm2.filters and b.bm2.filters.list, a.bm2.filters and a.bm2.filters.list
             local function Add(bk, ind, kind)
                 local name = Name(ind)
