@@ -1078,6 +1078,7 @@ local TBB_STYLE_KEYS = {
     "chargeHashLines", "chargeHashLineWidth",
     "chargeHashLineR", "chargeHashLineG", "chargeHashLineB", "chargeHashLineA",
     "chargeHashShade", "chargeHashShadeAlpha",
+    "chargeHashShadeR", "chargeHashShadeG", "chargeHashShadeB",
     "texture", "textureBg", "strata",
     "fillColorMode", "fillR", "fillG", "fillB", "fillA",
     "bgR", "bgG", "bgB", "bgA",

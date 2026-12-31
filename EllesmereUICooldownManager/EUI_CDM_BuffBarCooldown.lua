@@ -80,7 +80,7 @@ local function _ensureTBBChargeHashFill(bar)
     fill:SetTexelSnappingBias(0)
     bar._chargeHashFillTexture = fill
 
-    -- Partial-charge shade: darkens the segment still recharging (the region between the
+    -- Partial-charge shade: covers the segment still recharging (the region between the
     -- full-charge edge and the live progress edge). Its anchors ride the two invisible
     -- status textures, so the region tracks secret-driven geometry with no Lua computation.
     -- The hash tick lines center on divider bars whose texture edges come from the same
@@ -320,9 +320,18 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
             and (tonumber(cfg.chargeHashShadeAlpha) or 0.5) or 0
         if shadeA > 1 then shadeA = 1 end
         if shadeA > 0 then
-            if bar._chargeHashShadeAlpha ~= shadeA then
-                shade:SetColorTexture(0, 0, 0, shadeA)
+            local shadeR = cfg.chargeHashShadeR or 0
+            local shadeG = cfg.chargeHashShadeG or 0
+            local shadeB = cfg.chargeHashShadeB or 0
+            if bar._chargeHashShadeAlpha ~= shadeA
+               or bar._chargeHashShadeR ~= shadeR
+               or bar._chargeHashShadeG ~= shadeG
+               or bar._chargeHashShadeB ~= shadeB then
+                shade:SetColorTexture(shadeR, shadeG, shadeB, shadeA)
                 bar._chargeHashShadeAlpha = shadeA
+                bar._chargeHashShadeR = shadeR
+                bar._chargeHashShadeG = shadeG
+                bar._chargeHashShadeB = shadeB
             end
             if not shade:IsShown() then shade:Show() end
         elseif shade:IsShown() then

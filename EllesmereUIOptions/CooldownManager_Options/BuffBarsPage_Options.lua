@@ -4914,7 +4914,23 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                           bd.chargeHashShade = v and true or nil
                           RefreshTBB()
                       end },
-                    { type = "slider", label = "Shade Darkness", min = 5, max = 95, step = 5,
+                    { type = "colorpicker", label = "Shade Color",
+                      disabled = function()
+                          local bd = SelectedTBB()
+                          return not bd or bd.chargeHashShade ~= true
+                      end,
+                      get = function()
+                          local bd = SelectedTBB()
+                          if not bd then return 0, 0, 0 end
+                          return bd.chargeHashShadeR or 0, bd.chargeHashShadeG or 0,
+                              bd.chargeHashShadeB or 0
+                      end,
+                      set = function(r, g, b)
+                          local bd = SelectedTBB(); if not bd then return end
+                          bd.chargeHashShadeR, bd.chargeHashShadeG, bd.chargeHashShadeB = r, g, b
+                          RefreshTBB()
+                      end },
+                    { type = "slider", label = "Shade Opacity", min = 5, max = 100, step = 5,
                       disabled = function()
                           local bd = SelectedTBB()
                           return not bd or bd.chargeHashShade ~= true
