@@ -631,6 +631,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if sb then sb:SetFrameLevel(base + 1) end
                 if wrap._gradClip and sb then wrap._gradClip:SetFrameLevel(sb:GetFrameLevel() + 1) end
                 if wrap._chargeHashFillClip and sb then wrap._chargeHashFillClip:SetFrameLevel(sb:GetFrameLevel() + 1) end
+                if wrap._chargeHashShadeHost and sb then wrap._chargeHashShadeHost:SetFrameLevel(sb:GetFrameLevel() + 2) end
                 if wrap._threshOverlays and sb then
                     for i = 1, #wrap._threshOverlays do
                         local ov = wrap._threshOverlays[i]
@@ -4917,6 +4918,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                           RefreshTBB()
                       end },
                     { type = "colorpicker", label = "Shade Color",
+                      tooltip = "Black darkens the fill color. Any other color replaces it.",
                       disabled = function()
                           local bd = SelectedTBB()
                           return not bd or bd.chargeHashShade ~= true
