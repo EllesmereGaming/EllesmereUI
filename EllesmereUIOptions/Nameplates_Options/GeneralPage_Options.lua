@@ -356,6 +356,16 @@ local function BuildGeneralPage(pageName, parent, yOffset)
         })
     end
 
+    _, h = W:DualRow(parent, y,
+        { type="slider", text="Max Buffs", min=1, max=12, step=1,
+          tooltip="The most buffs shown on an enemy nameplate. Dispellable buffs get the first slots.",
+          getValue=function() return ns.NPC_MaxBuffs() end,
+          setValue=function(v)
+            DB().maxBuffs = v
+            RefreshAllAuras()
+          end },
+        EllesmereUI.BlankRowCfg());  y = y - h
+
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
     -----------------------------------------------------------------------
