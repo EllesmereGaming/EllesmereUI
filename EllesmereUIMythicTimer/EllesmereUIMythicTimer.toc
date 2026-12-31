@@ -21,6 +21,7 @@ EUI_MythicTimer_TargetFocusBars.lua
 EUI_MythicTimer_RunSummary.lua
 EUI_MythicTimer_KickEngine.lua
 EUI_MythicTimer_KickPlates.lua
+EUI_MythicTimer_MarkerClash.lua
 EUI_MythicTimer_KickBars.lua
 
 # Options

@@ -53,6 +53,7 @@ local function Off() return not On() end
 local function PlatesOn() return On() and Get("showPlates", true) ~= false end
 local function PlatesOff() return not PlatesOn() end
 local REQ_PLATES = "Show on Nameplates"
+local function AnnounceOff() return Off() or (tonumber(Get("focusMarker", 0)) or 0) == 0 end
 local function BarsOn() return On() and Get("showBars", true) ~= false end
 local function BarsOff() return not BarsOn() end
 local REQ_BARS = "Show Bars"
@@ -283,7 +284,10 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           disabled=Off, disabledTooltip=REQ,
           values=MarkerValues(), order=MARKER_ORDER,
           getValue=function() return tostring(Get("focusMarker", 0)) end,
-          setValue=function(v) Set("focusMarker", tonumber(v) or 0) end },
+          setValue=function(v)
+              Set("focusMarker", tonumber(v) or 0)
+              EllesmereUI:RefreshPage()
+          end },
         { type="labeledButton", text="Edit Announce Text", buttonText="Edit", width=90,
           tooltip="Use {marker} where your raid marker goes.",
           disabled=Off, disabledTooltip=REQ,
@@ -306,6 +310,14 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
                 end })
         end
     end
+
+    _, h = W:DualRow(parent, y,
+        { type="toggle", text="Marker Clash Popup",
+          tooltip="Offers a free marker when someone announces yours at a ready check.",
+          disabled=AnnounceOff, disabledTooltip="Focus Announce",
+          getValue=function() return Get("clashPopup", false) == true end,
+          setValue=function(v) Set("clashPopup", v and true or false) end },
+        EllesmereUI.BlankRowCfg());  y = y - h
 
     -- The rest of the page exists only while the feature is on.
     if On() then

@@ -407,6 +407,7 @@ local DB_DEFAULTS = {
             whereToShow  = { dungeon_mythic = true, arena = true },
             focusMarker  = 0,         -- Focus Announce: the raid marker (1-8) told to the party in a Mythic dungeon; 0 = none
             -- announceText: the player's own Focus Announce line (Edit Announce Text), {marker} = the raid marker; unset = the default line
+            clashPopup   = false,     -- Marker Clash Popup: offer a free marker when a member announces yours
             showPlates   = true,      -- the nameplate icon
             aboveOverlap = true,      -- Show Above Overlapping Nameplates: the icons draw over every other nameplate (the plates' lift), never behind one
             iconStyle    = "kick",    -- "kick" | "spec" | "class": the kicker's interrupt icon, spec icon or classicon

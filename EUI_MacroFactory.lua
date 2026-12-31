@@ -687,6 +687,25 @@ local function HasFreeMacroSlot()
     return false
 end
 
+-- The Kick Tracker's Marker Clash Popup: the Set Focus macro moves to a marker
+-- (1-8). create: makes the macro, with Auto Mark on, where there is none.
+function EllesmereUI.SetFocusMacroMarker(mark, create)
+    local def
+    for i = 1, #GENERAL_DEFS do
+        if GENERAL_DEFS[i].name == "EUI_Focus" then def = GENERAL_DEFS[i] end
+    end
+    local exists = GetMacroIndexByName(def.name) ~= 0
+    if not exists and (not create or InCombatLockdown() or not HasFreeMacroSlot()) then return end
+    local db = GetMacroDB(def.name)
+    db.markIcon = mark
+    if exists then
+        UpdateMacro(def, db)
+    else
+        db.autoMark = true
+        CreateMacro(def.name, ResolveMacroIcon(def), BuildMacroBody(def, db), nil)
+    end
+end
+
 function EllesmereUI.BuildMacroFactory(parent, startY, PP)
     -- The options frame pool: this file is resident, and the options addon
     -- (whose Quality of Life page is the only caller of this builder) fills

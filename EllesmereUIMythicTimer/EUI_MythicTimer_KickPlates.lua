@@ -2549,6 +2549,7 @@ function Rails.Learn(guid, marker)
     SaveCache()
     Rails.SyncKickers()
     Rails.SyncAll()
+    ns.KT_ClashHeard(guid, marker)
 end
 
 -- A zone-in: the markers of the last visit are gone, everywhere.
@@ -3522,6 +3523,7 @@ local function MythicDungeon()
     local _, iType, diffID = GetInstanceInfo()
     return iType == "party" and tonumber(diffID) == 23
 end
+ns.KT_InMythicDungeon = MythicDungeon
 
 -- The default line with {marker} where the raid marker goes: what Edit
 -- Announce Text shows while no line of the player's own is saved.
@@ -3552,6 +3554,11 @@ local function Announce(marker)
     -- The same marker on the addon channel for the marker defaults (Rails):
     -- before the key starts, as here, it still goes through.
     SendMarker("F")
+end
+
+-- After a pick in the Marker Clash Popup: the ready check's line again.
+function ns.KT_AnnounceNow()
+    if announceMarker >= 1 then Announce(announceMarker) end
 end
 
 -- From KT_Refresh: keeps the READY_CHECK registration with the setting, and
@@ -3594,6 +3601,7 @@ function ns.KT_Refresh()
     if ns.KTB_Refresh then ns.KTB_Refresh() end
     local cfg = Cfg()
     SyncAnnounce(cfg)
+    ns.KT_ClashRefresh(cfg)
     Rails.SyncEvents(Enabled(cfg))
     if not Enabled(cfg) then
         MTWhere.Unsubscribe(WHERE_KEY)
