@@ -61,8 +61,8 @@ local function NPCNameOnlyTip()
     return Val("showFriendlyPlayers") == false and STYLE_REQ or NPC_NAMEONLY_REQ
 end
 -- Whether friendly NPCs are drawn on health bar plates: shown (Friendly NPC Style
--- off Blizzard Default, which is showFriendlyNPCs) and on the Nameplate look.
-local NPC_SHOWN_REQ = "Requires Friendly NPC Style not set to Blizzard Default"
+-- off None, which is showFriendlyNPCs) and on the Nameplate look.
+local NPC_SHOWN_REQ = "Requires Friendly NPC Style not set to None"
 local function NPCBarsOn()
     return Val("showFriendlyPlayers") ~= false and Val("showFriendlyNPCs") == true and not NPCNameOnlyStyle()
 end
@@ -1224,31 +1224,31 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         end)
 
     -- Friendly NPC Style: one dropdown over showFriendlyNPCs and friendlyNPCStyle.
-    -- Blizzard Default turns EUI's friendly NPC plates off, leaving Blizzard's own
-    -- NPC names (and keeps the saved style, unused); Match Players follows the
+    -- None turns the friendly NPC plates off, the game's own included, leaving
+    -- Blizzard's NPC names (and keeps the saved style, unused); Match Players follows the
     -- Friendly Nameplate Style (friendlyNPCStyle unset); Name Only and Nameplate
     -- give the NPCs and pets that look on either of the players' two styles, and
     -- grey while the players are on Blizzard Default. Global Search finds it by
     -- the toggle it replaced.
-    SearchWords("Friendly NPC Style", "FRIENDLY NPCS", "Show Friendly NPC Nameplates", "Blizzard Default",
+    SearchWords("Friendly NPC Style", "FRIENDLY NPCS", "Show Friendly NPC Nameplates", "None",
         "Match Players", "Name Only", "Nameplate")
     local function NPCStyleOf()
-        if npcOff() then return "blizzard" end
+        if npcOff() then return "none" end
         return NPCStylePick() or "match"
     end
     local npcRow
     npcRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Friendly NPC Style",
           tooltip="How friendly NPCs show, and the style their pets take. Match Players follows the Friendly Nameplate Style.",
-          values={ blizzard="Blizzard Default", match="Match Players", nameonly="Name Only", plate="Nameplate" },
-          order={ "blizzard", "match", "nameonly", "plate" },
+          values={ none="None", match="Match Players", nameonly="Name Only", plate="Nameplate" },
+          order={ "none", "match", "nameonly", "plate" },
           itemDisabled=function(v) return (v == "nameonly" or v == "plate") and friendlyPlayersOff() end,
           itemDisabledTooltip="This option requires Friendly Nameplate Style set to Name Only or Nameplate",
           getValue=NPCStyleOf,
           setValue=function(v)
             if v == NPCStyleOf() then return end
             local db = DB()
-            local show = v ~= "blizzard"
+            local show = v ~= "none"
             if show then db.friendlyNPCStyle = (v ~= "match") and v or nil end
             if (db.showFriendlyNPCs == true) ~= show then
                 db.showFriendlyNPCs = show
@@ -1500,7 +1500,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     local function npcHighlightsOff() return npcNameOnlyOff() or (npcOff() and petPlatesOff()) end
     local function npcHighlightsTip()
         if npcNameOnlyOff() then return NPCNameOnlyTip() end
-        return "Requires Friendly NPC Style not set to Blizzard Default, or Show Friendly Pet Nameplates to be enabled"
+        return "Requires Friendly NPC Style not set to None, or Show Friendly Pet Nameplates to be enabled"
     end
     EllesmereUI.BuildInlineCog(npcColorRow._leftRegion, {
         disabled = npcHighlightsOff,
@@ -1548,7 +1548,9 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     env.Nav.Page(env.PAGE_FRIENDLY, {
         -- (the bar's two rows are on the page only under the Nameplate style)
         playerBar     = barSizeRow and { section = playersHeader, target = barSizeRow, slotSide = "left" } or nil,
-        healthPercent = barColorRow and { section = playersHeader, target = barColorRow, slotSide = "right" } or nil,
+        -- (or the health percent in the NPCs' section, while they alone are on bars)
+        healthPercent = barColorRow and { section = playersHeader, target = barColorRow, slotSide = "right" }
+            or npcBarNameRow and { section = npcHeader, target = npcBarNameRow, slotSide = "right" } or nil,
         playerName    = playerName,
         playerGuild   = { section = playersHeader, target = levelRow, slotSide = "right" },
         npcBar        = npcBar,

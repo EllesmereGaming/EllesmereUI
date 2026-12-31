@@ -883,7 +883,7 @@ end
 -- A profile or override flip of the Friendly NPC Name Format repaints the names
 -- still showing another one (one compare each while it is unchanged).
 function ns.NP_SyncNPCNameFormat()
-    if not IsNameOnlyMode() then return end
+    if not NPCNameOnlyNow() then return end
     local mode = FP().friendlyNPCNameFormat
     for _, overlay in pairs(npcOverlays) do
         if overlay.unit and overlay.nameFormat ~= mode then PaintOverlayName(overlay, overlay.unit) end
@@ -3728,8 +3728,11 @@ function ns.UpdateFriendlyNameplateSystem()
     end
     if partyOnly or partyOnlyWas then ns.NP_SweepPartyOnlyPlates() end
 
-    -- Friendly health bars came or went (a style or zone change): the click area follows.
-    if ns.NP_FriendlyBarsShown() ~= (ns._npFriendlyBoxes == true) then ns.RefreshHitboxSize() end
+    -- Friendly health bars came or went (a style or zone change), or moved between the
+    -- players and the NPCs: the click area follows.
+    if npcStyle ~= npcStyleWas or ns.NP_FriendlyBarsShown() ~= (ns._npFriendlyBoxes == true) then
+        ns.RefreshHitboxSize()
+    end
     -- Apply friendly click-through (independent of player/NPC plate mode).
     ApplyFriendlyClickThrough()
     -- Markers In Front of Nameplates follows a style switch: Name Only plates get

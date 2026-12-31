@@ -327,8 +327,8 @@ function ns.FriendlyOthersHiddenNow(db)
 end
 
 -- Friendly NPC Style's pick, "nameonly" or "plate", or nil while friendly NPCs and
--- pets follow the friendly players. Under Blizzard Default (showFriendlyNPCs off)
--- a saved pick is kept but does nothing.
+-- pets follow the friendly players. Under None (showFriendlyNPCs off) a saved
+-- pick is kept but does nothing.
 function ns.FriendlyNPCStyle(db)
     if not db or db.showFriendlyNPCs ~= true then return nil end
     local style = db.friendlyNPCStyle
