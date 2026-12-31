@@ -48,6 +48,7 @@ local POPUP_W, POPUP_H = 940, 620
 -- Bump over the dimmer's panel scale: the popup draws at panelScale px per unit, the
 -- density of the sibling CDM popups that every size below assumes.
 local POPUP_BUMP = 1.2
+local BUILD_BUMP = 1.8 -- a build shows ranks on its nodes: as large as 1080p fits, hero panel included
 local HEADER_H, FOOTER_H = 70, 56
 local SIDE_PAD, PANEL_GAP = 16, 12
 -- One panel per tree: the class tree and the spec tree, or on WoW Forever the
@@ -486,7 +487,7 @@ local function AcquireButton(panel)
         PP.CreateBorder(btn, 0.35, 0.35, 0.35, 0.9, BORDER_PX)
         btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         btn.rank = btn:CreateFontString(nil, "OVERLAY")
-        SetTCFont(btn.rank, 9)
+        SetTCFont(btn.rank, 11)
         btn.rank:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 1, -1)
         btn:SetScript("OnEnter", ButtonOnEnter)
         btn:SetScript("OnLeave", ButtonOnLeave)
@@ -804,7 +805,7 @@ LayoutOffTree = function()
     end
     for i = n + 1, #chips do chips[i]:Hide() end
     popup:SetHeight(h)
-    popup:SetScale(EllesmereUI.PopupBump(POPUP_BUMP))
+    popup:SetScale(EllesmereUI.PopupBump(build and BUILD_BUMP or POPUP_BUMP))
     EllesmereUI.ClampPopupToScreen(popup, popupW, h)
     -- Also runs while shown (a chip removed, Clear All): refit the outline.
     popup._brd:Fit()
