@@ -186,7 +186,8 @@ function ns.BuildTrackedBuffBars()
             if prevInGroup then
                 -- Grouped: position relative to the previous member
                 local growDir = (GroupGrowOf(tbb, gid) or "DOWN"):upper()
-                local spacing = GroupSpacingOf(tbb, gid) or 2
+                -- Whole pixels, so every bar after the first stays on the grid too.
+                local spacing = EllesmereUI.PP.Snap(GroupSpacingOf(tbb, gid) or 2)
                 bar:ClearAllPoints()
                 if growDir == "UP" then
                     bar:SetPoint("BOTTOM", prevInGroup, "TOP", 0, spacing)
