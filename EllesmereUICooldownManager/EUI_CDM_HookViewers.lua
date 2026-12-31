@@ -115,6 +115,25 @@ function ns.SyncExtraBuffBarsWithViewer()
     QueueReanchor()
 end
 
+local function CheckReacquiredIconScale(itemFrame, isBuff)
+    if not itemFrame or issecretvalue(itemFrame) then return end
+    local fd = hookFrameData[itemFrame]
+    local anchor = fd and fd._cdmAnchor
+    if not anchor then return end
+    local forbidden = itemFrame:IsForbidden()
+    if issecretvalue(forbidden) or forbidden then return end
+    local scale = itemFrame:GetScale()
+    if issecretvalue(scale) then return end
+    if not scale or scale < 0.01 then scale = 1 end
+    if scale == fd._cdmIconScale then return end
+
+    -- The pool can reuse the same frames in order at a different scale.
+    -- The previous layout divided this icon's dimensions and offsets by that scale.
+    fd._cdmIconScale = scale
+    anchor[2]._prevVisibleCount = nil
+    if not isBuff then QueueReanchor() end  -- buff pool acquisition already queues it
+end
+
 -------------------------------------------------------------------------------
 --  SetupViewerHooks (mixin hooks)
 --
@@ -292,6 +311,7 @@ function ns.SetupViewerHooks()
             -- until the first buff change.
             if v.OnAcquireItemFrame then
                 hooksecurefunc(v, "OnAcquireItemFrame", function(_, itemFrame)
+                    CheckReacquiredIconScale(itemFrame, isBuff)
                     if not ns._initialReanchorDone then return end
                     -- Skip blanking bar viewer children when user wants Blizzard tracked bars
                     if isBarViewer then
