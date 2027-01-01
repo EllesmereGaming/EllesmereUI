@@ -290,7 +290,7 @@ end
 
 -- Records a key whose table object changed (identity entry): old / new are
 -- the table objects themselves (or nil), oldC / newC copies of their contents
--- on each side, written back into them by undo and redo.
+-- on each side; undo and redo write back what the step changed (SideValue).
 local function AddIdent(out, byKey, live, k, oldObj, oldC, newObj, stack, path)
     local m = byKey[live]
     local d = m and m[k]
@@ -1343,8 +1343,9 @@ function EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, keep, fallback
     return u
 end
 
-function EllesmereUI._UndoDo(frame, label, tag, deep, after, fn, keep)
+function EllesmereUI._UndoDo(frame, label, tag, deep, after, fn, keep, settle)
     local u = EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, keep)
+    if u then u.settle = settle end
     fn()
     if u then EllesmereUI._UndoEnd(u) end
 end
@@ -1432,14 +1433,15 @@ end
 --- A page's action wrapper: returns Step(label, tag, fn), which returns fn
 --- wrapped in an _UndoDo step. frameFn() returns the page frame the step
 --- belongs to (nil: the page is not built, fn runs unrecorded; with the
---- window closed a change still leaves its barrier).
-function EllesmereUI._UndoAction(frameFn, deep, after, keep)
+--- window closed a change still leaves its barrier). settle (optional) runs once
+--- undo or redo wrote the values, before after: what it writes into the root stays.
+function EllesmereUI._UndoAction(frameFn, deep, after, keep, settle)
     return function(label, tag, fn)
         return function(...)
             local frame = frameFn()
             if not frame and not WindowClosed() then return fn(...) end
             local n, a = select("#", ...), { ... }
-            EllesmereUI._UndoDo(frame, label, tag, deep, after, function() fn(unpack(a, 1, n)) end, keep)
+            EllesmereUI._UndoDo(frame, label, tag, deep, after, function() fn(unpack(a, 1, n)) end, keep, settle)
         end
     end
 end
@@ -2015,7 +2017,15 @@ local function Apply(e, side)
     -- once the replay's result is known.
     local target, preLit
     if e.deep then
-        if swatch then preLit = LitSwatch(e.fmt) else WriteSide(e, side) end
+        if swatch then
+            preLit = LitSwatch(e.fmt)
+        else
+            WriteSide(e, side)
+            if e.settle then
+                local okS, errS = pcall(e.settle)
+                if not okS then geterrorhandler()(errS) end
+            end
+        end
         target = DeepCopy(e.root)
     end
     -- The root as target. An import's setters may have put new tables in

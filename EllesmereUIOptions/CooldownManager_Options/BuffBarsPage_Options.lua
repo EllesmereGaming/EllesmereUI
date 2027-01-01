@@ -299,6 +299,37 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
     -- the spec's tracking bar data and the Unlock Mode links a delete re-keys
     -- by bar index; undo and redo rebuild the bars. TbbStep(label, tag, fn)
     -- returns fn wrapped in that step (tag: as EllesmereUI._UndoDo's).
+    -- The bars of a group share size and orientation. A delete notes them from a
+    -- bar that stays (NoteShared): undo gives the bar what the group changed since.
+    local SHARED = { "width", "height", "verticalOrientation" }
+    local _tbbShared = setmetatable({}, { __mode = "k" })   -- deleted bar -> { from = bar that stays, values }
+    local function NoteShared(b)
+        local gid = ns.TBBBarGroupID(b)
+        for _, c in ipairs(gid ~= 0 and ns.GetTrackedBuffBars().bars or {}) do
+            if c ~= b and ns.TBBBarGroupID(c) == gid then
+                local note = { from = c }
+                for _, k in ipairs(SHARED) do note[k] = c[k] or false end
+                _tbbShared[b] = note
+                return
+            end
+        end
+        _tbbShared[b] = nil
+    end
+    local function SettleShared()
+        for _, b in ipairs(ns.GetTrackedBuffBars().bars) do
+            local note = _tbbShared[b]
+            local gid = note and ns.TBBBarGroupID(b) or 0
+            if gid ~= 0 and ns.TBBBarGroupID(note.from) == gid then
+                for _, k in ipairs(SHARED) do
+                    local now = note.from[k]
+                    if (now or false) ~= note[k] then
+                        if (b[k] or false) == note[k] then b[k] = now end
+                        note[k] = now or false
+                    end
+                end
+            end
+        end
+    end
     local TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end,
         EllesmereUI._UndoUnlockRoot(function()
             local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
@@ -309,7 +340,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             -- Undo and redo skip selecting a bar the page already shows, but its index may have moved.
             _tbbReselect()
             ns.BuildTBBOnAnchors()
-        end)
+        end, nil, SettleShared)
     -- A preset apply ends its step on what the bars' rebuild and size matches
     -- would write next (a group keeps its first bar's orientation, a match its
     -- width or height): Undo skips a step whose values changed after it.
@@ -2867,6 +2898,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                                 -- in place: only the bar named here goes, found by its table.
                                 for j, c in ipairs(ns.GetTrackedBuffBars().bars) do
                                     if c == b then
+                                        NoteShared(b)
                                         ns.RemoveTrackedBuffBar(j)
                                         _tbbReselect()
                                         EllesmereUI:RefreshPage(true)
