@@ -866,45 +866,42 @@ end
 
 -- The slots one Sell Junk sweep may sell, gathered once as bag * 1000 + slot
 -- (ids holds each one's itemID): marked or grey junk worth something, outside
--- WoW Forever's special bags, equipment sets and pins, and not still
--- refundable (Blizzard's own right-click never sells those without asking, and
--- a fresh purchase of a marked item would otherwise go unasked). Returns how
--- many junk items it kept back (the summary counts them as not sold).
+-- equipment sets and pins, and not still refundable (Blizzard's own right-click
+-- never sells those without asking, and a fresh purchase of a marked item would
+-- otherwise go unasked). Returns how many junk items it kept back (the summary
+-- counts them as not sold).
 -- A bag left out of junk selling keeps its greys, uncounted: only items marked
 -- as junk by hand sell from it.
 -- greys: every grey that is junk (IsGreyJunk) instead of what the Junk Marker
 -- calls junk (Auto Sell Junk with the marker off, see EllesmereUIQoL).
 local function GatherJunkSlots(slots, ids, greys)
-    local special = ns.SpecialBags()
     local setGear = EUI_CategoryManager:GetSetGearLookup()
     local pinned = PinnedItems()
     local kept = 0
     EUI_CategoryManager:BeginFiling()
     for bag = 0, 5 do
-        if not (special and special[bag]) then
-            local markedOnly = JunkSaleOff(bag)
-            for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                local junk = info and info.itemID and (greys
-                    and info.quality == Enum.ItemQuality.Poor
-                        and EUI_CategoryManager:IsGreyJunk(info.itemID, nil, info.hyperlink, bag, slot)
-                    or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality, nil, info.hyperlink, bag, slot))
-                if junk and markedOnly then
-                    junk = not greys and EUI_CategoryManager:GetAssignment(info.itemID) == EUI_CategoryManager.JUNK_KEY
+        local markedOnly = JunkSaleOff(bag)
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local junk = info and info.itemID and (greys
+                and info.quality == Enum.ItemQuality.Poor
+                    and EUI_CategoryManager:IsGreyJunk(info.itemID, nil, info.hyperlink, bag, slot)
+                or not greys and EUI_CategoryManager:IsJunk(info.itemID, info.quality, nil, info.hyperlink, bag, slot))
+            if junk and markedOnly then
+                junk = not greys and EUI_CategoryManager:GetAssignment(info.itemID) == EUI_CategoryManager.JUNK_KEY
+            end
+            if junk then
+                local keep = info.hasNoValue or setGear[bag * 1000 + slot]
+                    or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
+                if not keep then
+                    local p = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
+                    keep = p and p.refundSeconds and p.refundSeconds > 0
                 end
-                if junk then
-                    local keep = info.hasNoValue or setGear[bag * 1000 + slot]
-                        or (pinned and IsItemPinned(pinned, info.hyperlink, info.itemID))
-                    if not keep then
-                        local p = C_Container.GetContainerItemPurchaseInfo(bag, slot, false)
-                        keep = p and p.refundSeconds and p.refundSeconds > 0
-                    end
-                    if keep then
-                        kept = kept + 1
-                    else
-                        slots[#slots + 1] = bag * 1000 + slot
-                        ids[#ids + 1] = info.itemID
-                    end
+                if keep then
+                    kept = kept + 1
+                else
+                    slots[#slots + 1] = bag * 1000 + slot
+                    ids[#ids + 1] = info.itemID
                 end
             end
         end

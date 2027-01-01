@@ -666,30 +666,23 @@ local passes = setmetatable({}, { __mode = "k" })
 local function Classified(list, bags, src, owner)
     if not catHooked then WatchCategories() end
     local rev, dis = Offline.ListRev(src or list), DisabledKey()
-    local separateReagentBag = bags and BP().bagCategorizeReagents ~= true
     -- a one-tab view reuses its wrapper for every tab, so it's keyed on the tab itself
     local key = list
     if src and src ~= list then key = list[1] end
     local pass = key and passes[key]
     if pass and pass.rev == rev and pass.cat == catGen and pass.dis == dis
-        and pass.bags == bags and pass.separateReagentBag == separateReagentBag and pass.owner == owner
+        and pass.bags == bags and pass.owner == owner
         and not pass.waiting then
         return pass.items, pass.used, pass.total
     end
     local items, used, total, wait = {}, 0, 0, false
     local mgr = _G.EUI_CategoryManager
     local cats = mgr and mgr:GetCategories()
-    -- the reagent bag once, not per item, and the settings filing reads
-    local reagent
-    for i, cat in ipairs(cats or {}) do
-        if bags and cat.isReagentBag then reagent = i end
-    end
+    -- the settings filing reads, once
     if cats then mgr:BeginFiling(not bags) end
     for pos, t in ipairs(type(list) == "table" and list or {}) do
         if type(t) == "table" then
             total = total + (t.size or 0)
-            local inReagent = pos == 6 and reagent or nil
-            local reagentShortcut = not separateReagentBag and inReagent or nil
             for slot, str in pairs(type(t.items) == "table" and t.items or {}) do
                 used = used + 1
                 local id = Offline.ItemID(str)
@@ -702,16 +695,14 @@ local function Classified(list, bags, src, owner)
                     end
                 end
                 local idx = 0
-                if separateReagentBag and inReagent then
-                    idx = inReagent
-                elseif cats then
-                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, nil, owner)
+                if cats then
+                    idx = mgr:ClassifyItem(str, id, nil, nil, q or 1, owner)
                 end
                 name = name or ""
                 local _, _, _, _, instIcon, classID = GetItemInfoInstant(id or str)
                 items[#items + 1] = {
                     str = str, id = id, name = name, lower = name:lower(), q = q or 1,
-                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx, reagent = reagentShortcut,
+                    bag = pos, slot = slot, icon = icon or instIcon, cat = idx,
                     n = (t.counts and t.counts[slot]) or 1,
                     gear = classID == ITEM_CLASS_WEAPON or classID == ITEM_CLASS_ARMOR,
                 }
@@ -721,20 +712,19 @@ local function Classified(list, bags, src, owner)
     if cats then mgr:EndFiling() end
     if key then
         passes[key] = { rev = rev, cat = catGen, dis = dis, bags = bags, owner = owner,
-            separateReagentBag = separateReagentBag, waiting = wait,
+            waiting = wait,
             items = items, used = used, total = total }
     end
     return items, used, total
 end
 
 -- the classified items, cut down to the search and the filter's categories
-local function Collect(list, bags, query, filter, reagent, src, owner)
+local function Collect(list, bags, query, filter, src, owner)
     local all, used, total = Classified(list, bags, src, owner)
-    if query == "" and not (filter or reagent) then return all, used, total end
+    if query == "" and not filter then return all, used, total end
     local items = {}
     for _, it in ipairs(all) do
-        if (query == "" or it.lower:find(query, 1, true)) and (not filter or filter[it.cat])
-            and (not reagent or it.reagent == reagent) then
+        if (query == "" or it.lower:find(query, 1, true)) and (not filter or filter[it.cat]) then
             items[#items + 1] = it
         end
     end
@@ -747,9 +737,6 @@ function ns.OfflineCounts()
     local counts, total = {}, 0
     for _, it in ipairs((Classified(c and c.bags, true, nil, RosterKey(bagsView.key)))) do
         counts[it.cat] = (counts[it.cat] or 0) + 1
-        if it.reagent and it.reagent ~= it.cat then
-            counts[it.reagent] = (counts[it.reagent] or 0) + 1
-        end
         total = total + 1
     end
     return counts, total
@@ -766,8 +753,6 @@ local function Filter(v)
         return f
     end
     if sel and sel > 0 then
-        local cat = BP().bagCategorizeReagents == true and mgr and mgr:GetCategories()[sel]
-        if cat and cat.isReagentBag then return nil, sel end
         return { [sel] = true }
     end
 end
@@ -1121,7 +1106,7 @@ local function Signature(v, list, src, query)
         tostring(p.showItemlevelInBags), tostring(p.bagQualityBorder), tostring(p.bagCatTitleSize),
         tostring(p.bankSidebarCollapsed), tostring(p.bankHideTabsInSidebar), tostring(p.bankCategorySidebar),
         tostring(p.bagOfflineBankShowEmpty), BankLayout((TabKind(v))),
-        tostring(ns.BankDefaultsToOne()), tostring(v.mode == "bags" and p.bagCategorizeReagents == true), dis, r, g, b,
+        tostring(ns.BankDefaultsToOne()), dis, r, g, b,
         tostring(CompactOn(v)), GridKey())
 end
 
@@ -1159,7 +1144,7 @@ end
 Paint = function(v, force)
     if not (v.panel and v.panel:IsShown()) then return end
     local query = Query()
-    local filter, reagent = Filter(v)
+    local filter = Filter(v)
     local list, src = Containers(v)
     -- gold on the bar, every time (cheap; it changes on every loot)
     local sig = Signature(v, list, src, query)
@@ -1187,7 +1172,7 @@ Paint = function(v, force)
     v.child:SetWidth(math.max(width, 1))
     local titleSize = BP().bagCatTitleSize or 11
 
-    local items, used, total = Collect(list, v.mode == "bags", query, filter, reagent, src, OfflineOwner(v))
+    local items, used, total = Collect(list, v.mode == "bags", query, filter, src, OfflineOwner(v))
     local y, shown, nh, nItems = -6, 0, 0, 0
     local gridUp = false
     local sel, selGroup = ns.GetSelection()

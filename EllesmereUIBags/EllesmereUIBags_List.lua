@@ -949,8 +949,7 @@ end
 -- duplicate pinned items into a Pinned section at the top), slotView ("one" =
 -- OneBag, "multi" = MultiBag: bag sections in slot order like the grid),
 -- recent (non-nil: a Recent section, EUI_Bags.IsRecentEntry), recentOnly (the
--- Recent Items tab: every item in that one section, newest first), reagentView
--- (the Reagent Bag tab's category index for categorized reagents), emptySlots
+-- Recent Items tab: every item in that one section, newest first), emptySlots
 -- (the bags' slot views: empty slots as rows; nil while searching).
 -- The bank's slot views list their items alone, in the column sort's order.
 function ns.RenderListView(win, items, opts)
@@ -1053,14 +1052,6 @@ function ns.RenderListView(win, items, opts)
             end
             if opts.recentOnly then
                 if not recentItems then Add("recent", "", d) end
-            elseif opts.reagentView then
-                -- the bag's own tab with categorized reagents: one section, its Split
-                -- by Type sub-sections and junk routed as in a category's section
-                if junkOn and cat and cat.isJunk or (not junkOn and d._lvQuality == 0) then
-                    Add("junk", "", d)
-                else
-                    Add(opts.reagentView, d._lvSub, d)
-                end
             elseif slotView then
                 -- a container in no section (the keyring) lists nowhere
                 local key = sectionOf[d.bag]
@@ -1167,11 +1158,8 @@ function ns.RenderListView(win, items, opts)
             s._line:SetPoint("RIGHT", ns.ShowRecentClearButton(s), "LEFT", -6, 0)
         end
         y = y - h
-        -- Reagent Bag sections: the Reagent Bag tab (reagentView), OneBag / MultiBag
-        -- bag sections (bag 5 only in its own) and the category
-        local reag = reagentBadgeOn and (opts.reagentView ~= nil
-            or (slotView and b.key ~= "pinned" and b.key ~= "recent")
-            or (not slotView and not view and type(b.key) == "number" and cats[b.key] and cats[b.key].isReagentBag))
+        -- Reagent Bag sections: OneBag / MultiBag bag sections (bag 5 only in its own)
+        local reag = reagentBadgeOn and slotView and b.key ~= "pinned" and b.key ~= "recent"
         table.sort(b.subList, SubCompare)
         for _, sl in ipairs(b.subList) do
             if collapsed then break end

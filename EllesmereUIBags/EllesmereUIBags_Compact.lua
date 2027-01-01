@@ -571,7 +571,7 @@ local ZONE_PIN, ZONE_ASSIGN = 1, 2
 -- One pass's groups and cells, reused across passes (entries past the counts are stale)
 local gN, cN = 0, 0
 local gLabel, gHint, gInter, gClear, gSize, gW, gLi = {}, {}, {}, {}, {}, {}, {}
-local gZone, gKey, gPlanW, gReag = {}, {}, {}, {}
+local gZone, gKey, gPlanW = {}, {}, {}
 local cData = {}
 -- The layout hold is active this pass; per group its hold key (false: none)
 -- and cells with pads, and a section's held buckets (made on first use)
@@ -597,7 +597,7 @@ local function CountLabel(g, a, b, n)
     return text
 end
 
-local function AddGroup(label, hint, interactive, clear, zone, key, reagent, holdKey)
+local function AddGroup(label, hint, interactive, clear, zone, key, holdKey)
     gN = gN + 1
     gLabel[gN] = (label and label ~= "") and label or false
     gHint[gN] = hint or false
@@ -605,7 +605,6 @@ local function AddGroup(label, hint, interactive, clear, zone, key, reagent, hol
     gClear[gN] = clear and true or false
     gZone[gN] = zone or false
     gKey[gN] = key or false
-    gReag[gN] = reagent and true or false
     if holdOn then gHKey[gN] = holdKey or false end
     gSize[gN] = 0
 end
@@ -638,13 +637,12 @@ end
 -- buckets) | "exp" (expansion buckets) | "both" | "pinned" | "recent". assignKey: the
 -- category a drop zone over the section's blocks assigns to. keepEmpty: show
 -- the name even with no cells. hint: a flat group's label tooltip line (the
--- single Pinned / Recent views). reagent: a Reagent Bag section (no Reagent
--- Bag Icon on its cells).
+-- single Pinned / Recent views).
 -- A nested section becomes one group per bucket; the first is named
 -- "<section>: <bucket>", the others by their bucket. Labels end in their
 -- item count.
 -- holdKey: the section's hold key (default ns.Hold.LABEL .. name); an emptied held one stays.
-function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey)
+function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, holdKey)
     local count = #items
     local pin = kind == "pinned"
     local zone = false
@@ -667,7 +665,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
             local bn = #bItems
             if bn > 0 or (keys and bItems == ns.Hold.NONE) then
                 AddGroup(CountLabel(gN + 1, first and name,
-                    bucket.band and bucket.band .. ": " .. bucket.label or bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
+                    bucket.band and bucket.band .. ": " .. bucket.label or bucket.label, bn), false, false, false, zone, assignKey, keys and keys[b])
                 for j = 1, bn do AddCell(bItems[j]) end
                 first = false
             end
@@ -686,7 +684,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     -- category stay as a label-only block (a drop target), as does a held one
     if count == 0 and not pin and not assignKey and not keepEmpty
         and not (hk and ns.Hold.Cells(CW.key, hk, 0) > 0) then return end
-    AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, zone, assignKey, reagent, hk)
+    AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, zone, assignKey, hk)
     for j = 1, count do AddCell(items[j]) end
 end
 
@@ -942,7 +940,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
     end
     local ci = 0
     for g = 1, n do
-        local interactive, reagent = gInter[g], gReag[g]
+        local interactive = gInter[g]
         for _ = 1, gSize[g] do
             ci = ci + 1
             slotIdx = slotIdx + 1
@@ -951,7 +949,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             local btn = GetOrCreateSlot(slotIdx)
             if btn then
                 btn:GetParent():SetParent(child)
-                RenderButton(btn, cData[ci], slotIdx, 0, 0, startX + cellX[ci], cellY[ci], columns, interactive, reagent)
+                RenderButton(btn, cData[ci], slotIdx, 0, 0, startX + cellX[ci], cellY[ci], columns, interactive)
             end
         end
     end

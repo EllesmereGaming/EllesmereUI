@@ -28,7 +28,6 @@ function ns.BagSeedCategories()
         "Gear Enhancements",
         "Trade Goods",
         "Professions",
-        "Reagent Bag",
         "Miscellaneous",
         "Quest Items",
         "Housing",
@@ -58,7 +57,6 @@ local BAGS_DEFAULTS = {
         bagShowTrackRank      = false,
         itemlevelUseCustomColor = false,
         bagHideEmptyCategories = true,
-        bagCategorizeReagents = false,
         bagSplitSetGearBySet  = false,
         bagSetSectionsSeparate = false,  -- bags: each set its own section
         bankSetSectionsSeparate = true,  -- bank: each set its own section (false = under Item Set Gear)

@@ -693,20 +693,15 @@ local function MergedStacks(bag, slot)
     if not key or KeptApart(marks, key, { bag = bag, slot = slot }) then return nil end
     -- gear (stacks of thrown weapons too) is never shown merged
     if I.IsGearItem(link) or IsGearCategory(I._slotCategories[bag * 1000 + slot] or 0) then return nil end
-    -- the reagent bag's stacks merge with the bags' only when they share a
-    -- category and show no icon of their own
+    -- Reagent Bag Icon on: reagent bag stacks merge only with each other
     local first, last = 0, 5
-    if BP().bagCategorizeReagents ~= true or REAGENT_BADGES.styles[BP().bagReagentBadge] then
+    if REAGENT_BADGES.styles[BP().bagReagentBadge] then
         if bag == 5 then first = 5 else last = 4 end
     end
     local itemID = C_Container.GetContainerItemID(bag, slot)
     local list, sum = {}, 0
-    -- WoW Forever: the special bags are a category of their own, so their stacks
-    -- merge with each other only
-    local special = ns.SpecialBags()
-    local own = special ~= nil and special[bag] ~= nil
     for b = first, last do
-        for s = 1, ((special ~= nil and special[b] ~= nil) == own) and C_Container.GetContainerNumSlots(b) or 0 do
+        for s = 1, C_Container.GetContainerNumSlots(b) do
             local info = C_Container.GetContainerItemInfo(b, s)
             if info and info.itemID == itemID and GetItemMergeKey(C_Container.GetContainerItemLink(b, s)) == key then
                 local st = { bag = b, slot = s, count = info.stackCount or 1, locked = info.isLocked }

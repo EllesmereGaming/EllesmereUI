@@ -287,8 +287,8 @@ do
 end
 -- WoW Forever: the player's bags (1-4) that hold one kind of item only --
 -- quivers, ammo pouches, soul, herb and enchanting bags, by their non-zero bag
--- family. Like the reagent bag they get their own category and sections and
--- stay out of Main Bags, the header count, OneBag's sort, Auto Split and drop
+-- family. Like the reagent bag they get their own sections and stay out of
+-- Main Bags, the header count, OneBag's sort, Auto Split and drop
 -- placement. nil on retail or with none equipped; the next call reuses the
 -- set, so read it right away. Each bag's value is its bag family (a number:
 -- every reader but the sort's special bag routing tests it for truth only).

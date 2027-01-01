@@ -937,7 +937,7 @@ initFrame:SetScript("OnEvent", function(self)
                 "Hide on This Character", "Whitelist", "Blacklist", "Rules", "Must Match All", "Match Any Of", "Must Not Match",
                 "Equipment Slot", "In an Equipment Set", "Not Collected Yet", "Vendor Price", "Priority",
                 "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button", "Hide 'Hide' Button",
-                "Split Set Gear by Set", "Separate Sets in Bags", "Categorize Reagent Bag Items",
+                "Split Set Gear by Set", "Separate Sets in Bags", "Separate Reagent Slots",
                 -- other names for them
                 "Enabled Categories", "Hide Categories with 0 Items", "Enabled Currencies", "Show Pinned Items", "Show Recent Items",
                 "Nest by Expansion", "Group by Expansion", "Group by Category", "Group Gear by Slot", "Compact Slot Groups",

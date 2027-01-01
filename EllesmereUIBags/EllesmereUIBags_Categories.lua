@@ -41,7 +41,6 @@ local IC_HOUSING       = 20                  -- Enum.ItemClass.Housing (Midnight
 local DEFAULT_CATEGORIES = {
     { name = "Pinned Items",       types = {}, isPinned = true, noGroup = true, noMove = true, icon = "friendslist-recentallies-Pin-yellow", isAtlas = true },
     { name = "Recent Items",       types = {}, isRecent = true, noGroup = true, noMove = true, icon = "auctionhouse-icon-clock", isAtlas = true },
-    { name = "Reagent Bag",        types = {}, isReagentBag = true, noGroup = true, icon = 3622222 },
     { name = "Item Set Gear",      types = { IC_ARMOR, IC_WEAPON }, isSetGear = true, icon = 4871338 },
     { name = "Quest Items",        types = { IC_QUEST },                     icon = "Crosshair_Quest_64", isAtlas = true },
     { name = "Weapons / Trinkets", types = { IC_WEAPON }, equipSlots = { "INVTYPE_TRINKET" }, icon = 3751725 },
@@ -110,14 +109,6 @@ if EUI_CLIENT_FOREVER then
             break
         end
     end
-    -- What the special bags hold (quivers, ammo pouches, soul, herb and
-    -- enchanting bags; ns.SpecialBags). Appended last (only Junk follows), also
-    -- in a profile with a saved category order: no saved category's index moves
-    -- (bagVisualOrder).
-    DEFAULT_CATEGORIES[#DEFAULT_CATEGORIES + 1] = {
-        name = "Special Bags", types = {}, isSpecialBag = true, noGroup = true,
-        appendLast = true, icon = "Interface\\Icons\\INV_Misc_Bag_EnchantedRunecloth",
-    }
     -- the keyring's keys, shown only while bagShowKeyring is on (IsCategoryOff)
     if KEYRING then
         DEFAULT_CATEGORIES[#DEFAULT_CATEGORIES + 1] = {
@@ -310,8 +301,6 @@ function CategoryManager:InitCategories()
                 excludeEquipSlots = def.excludeEquipSlots,
                 isCatchAll        = def.isCatchAll,
                 isSetGear         = def.isSetGear,
-                isReagentBag      = def.isReagentBag,
-                isSpecialBag      = def.isSpecialBag,
                 isKeyring         = def.isKeyring,
                 isJunk            = def.isJunk,
                 isPinned          = def.isPinned,
@@ -444,6 +433,7 @@ function CategoryManager:SaveState()
     -- the user's real categories on the very next save.
     local Lite = EllesmereUI and EllesmereUI.Lite
     if Lite and Lite.IsDBReady and not Lite.IsDBReady() then return end
+    self:KeepItemOrders()  -- reads the saved order, replaced below
     local cats = self._categories
     if not cats then return end
 
@@ -616,8 +606,6 @@ local ITEM_TYPE_OVERRIDES = {
     [180653] = IC_MISC,
 }
 
--- WoW Forever's special bags (ns.SpecialBags) for the running ClassifyAll pass
-local _classifySpecial
 -- Split mode is on for the running ClassifyAll pass; the rebuild is defined below
 local _splitPass = false
 local QueueSetCategoryRebuild
@@ -1223,27 +1211,15 @@ local function PriorityPick(self, cats, blk, owner)
 end
 
 -- ClassifyItem's answer for the item set last
-local function FileItem(self, cats, separateReagentBag, owner)
+local function FileItem(self, cats, owner)
     local p, itemID, bag = BP(), X.id, X.bag
     local blk = itemID and p.bagCategoryBlock
 
-    if bag == 5 and (separateReagentBag or p.bagCategorizeReagents ~= true) then
-        for i, cat in ipairs(cats) do
-            if cat.isReagentBag then return i end
-        end
-    end
     if bag == KEYRING then
         for i, cat in ipairs(cats) do
             if cat.isKeyring then return i end
         end
     end
-    -- A WoW Forever special bag's items always go to Special Bags
-    if _classifySpecial and _classifySpecial[bag] then
-        for i, cat in ipairs(cats) do
-            if cat.isSpecialBag then return i end
-        end
-    end
-
     -- User item assignments: itemID -> category _defaultName.
     -- Checked before type matching so users can override auto-classification.
     if itemID then
@@ -1297,11 +1273,11 @@ end
 -- bag/slot are needed for C_Container.GetContainerItemQuestInfo; quality is
 -- optional (resolved from the link when nil); owner: the roster key whose
 -- item assignments apply (nil: this character)
-function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, separateReagentBag, owner)
+function CategoryManager:ClassifyItem(itemLink, itemID, bag, slot, quality, owner)
     if not itemLink then return nil end
     if not inPass then ReadFiling(self) end
     SetItem(itemLink, itemID, bag, slot, quality, F.bank)
-    local idx = FileItem(self, self:GetCategories(), separateReagentBag, owner)
+    local idx = FileItem(self, self:GetCategories(), owner)
     -- a rule could not say: the window files the item again once its data is there
     if X.waits then ns.WaitForItem(itemID) end
     return idx
@@ -1335,13 +1311,11 @@ end
 -- Classify all items and return counts per category + total.
 -- Each item in the array gets a .categoryIndex field set, and ._junk while the
 -- Junk Marker is on: whether it is junk (IsJunk).
--- Physical sorting can keep the reagent bag in its own category.
 -- Reusable table for ClassifyAll (wiped each call, avoids per-refresh allocation)
 local _claCounts = {}
 
-function CategoryManager:ClassifyAll(items, separateReagentBag)
+function CategoryManager:ClassifyAll(items)
     BuildSetGearLookup()
-    _classifySpecial = ns.SpecialBags()
     local cats = self:GetCategories()
     -- Rebuild setID -> index every pass: drag-reorder and custom-category
     -- add/remove mutate cats in place without InitCategories, shifting indices.
@@ -1368,7 +1342,7 @@ function CategoryManager:ClassifyAll(items, separateReagentBag)
     for _, data in ipairs(items) do
         if data.info and data.itemLink then
             local id, quality = data.info.itemID, data.info.quality
-            local idx = self:ClassifyItem(data.itemLink, id, data.bag, data.slot, quality, separateReagentBag)
+            local idx = self:ClassifyItem(data.itemLink, id, data.bag, data.slot, quality)
             if stampNames then
                 local sid = _setGearLookup[data.bag * 1000 + data.slot]
                 data._setName = sid and _setNames[sid] or nil
@@ -1438,9 +1412,21 @@ end
 --  by "group:" .. its name. A profile without it can hold them by list index and
 --  bare group name (bagVisualOrder): read until the first change, never written.
 -------------------------------------------------------------------------------
+-- Categories by container, no longer in the list: an old order still counts them
+local GONE = { ["Reagent Bag"] = true, ["Special Bags"] = true }
+local function GoneBefore(key)
+    local n = 0
+    for _, name in ipairs(BP().bagCategoryOrder or _emptyP) do
+        if name == key then break end
+        if GONE[name] then n = n + 1 end
+    end
+    return n
+end
+
 -- Where a category of the running list stood in the list its old order was saved
 -- with: one built before the client knew the equipment sets lacks their categories
 local function OldOrderIndex(self, ci)
+    ci = ci + GoneBefore(self:GetCategories()[ci]._defaultName)
     if not BP().bagSplitSetGearBySet then return ci end
     local cats, anchor = self:GetCategories(), nil
     for i = 1, ci do
@@ -1467,7 +1453,7 @@ function CategoryManager:KeepItemOrders(create, was)
         if not create then return end
     else
         for i, cat in ipairs(was or self:GetCategories()) do
-            local list = not cat.isVirtual and old[was and i or OldOrderIndex(self, i)]
+            local list = not cat.isVirtual and old[was and i + GoneBefore(cat._defaultName) or OldOrderIndex(self, i)]
             if type(list) == "table" then orders[cat._defaultName] = CopyTable(list) end
         end
         for name, list in pairs(old) do
@@ -1902,13 +1888,13 @@ end
 -------------------------------------------------------------------------------
 -- The categories the Enabled Categories list offers and Delete may turn off
 -- or remove: every one but the catch-all, Pinned Items, Recent Items, the
--- Reagent Bag, Special Bags, the set children (the split toggle governs those)
--- and other addons' categories (their addon owns them). Delete removes a
+-- Keyring, the set children (the split toggle governs those) and other
+-- addons' categories (their addon owns them). Delete removes a
 -- user-created category and turns a default one off (bagDisabledCategories).
 function CategoryManager:CanDisableCategory(cat)
     if not cat then return false end
-    return not (cat.isCatchAll or cat.isPinned or cat.isRecent or cat.isReagentBag
-        or cat.isSpecialBag or cat.isKeyring or cat.isEquipSet or cat.isVirtual)
+    return not (cat.isCatchAll or cat.isPinned or cat.isRecent
+        or cat.isKeyring or cat.isEquipSet or cat.isVirtual)
 end
 
 -- A category that is turned off (dc: bagDisabledCategories, nil = none) shows
@@ -2314,12 +2300,12 @@ function CategoryManager:UnassignItem(itemID)
 end
 
 -- Check if a category can accept item assignments (drag targets).
--- Excludes Pinned, Recent, Reagent Bag and Special Bags (physical bags, not logical).
+-- Excludes Pinned, Recent and the Keyring.
 function CategoryManager:CanAssignToCategory(catIndex)
     local cats = self:GetCategories()
     local cat = cats[catIndex]
     if not cat then return false end
-    if cat.isPinned or cat.isRecent or cat.isReagentBag or cat.isSpecialBag or cat.isKeyring then return false end
+    if cat.isPinned or cat.isRecent or cat.isKeyring then return false end
     if cat.isEquipSet then return false end  -- membership comes from the set itself
     if cat.isVirtual then return false end   -- ... or from its provider
     return true
