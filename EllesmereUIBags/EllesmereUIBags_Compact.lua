@@ -634,8 +634,8 @@ function ns.CompactBagsBegin(hold, win)
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
 end
 
--- One grid section as compact groups. kind: "flat" | "slot" (armory slot
--- buckets) | "exp" (expansion buckets) | "both" | "pinned" | "recent". assignKey: the
+-- One grid section as compact groups. kind: "flat" | "pinned" | "recent", or how
+-- its items split (ns.BuildSubSections). assignKey: the
 -- category a drop zone over the section's blocks assigns to. keepEmpty: show
 -- the name even with no cells. hint: a flat group's label tooltip line (the
 -- single Pinned / Recent views). reagent: a Reagent Bag section (no Reagent
@@ -651,7 +651,7 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     if zonesOn then
         if pin then zone = ZONE_PIN elseif assignKey then zone = ZONE_ASSIGN end
     end
-    local nested = (kind == "slot" or kind == "exp" or kind == "both") and count > 0
+    local nested = ns.SplitsItems(kind) and count > 0
     local hk = holdOn and (holdKey or ns.Hold.LABEL .. name)
     if nested or (hk and count == 0) then
         local buckets = items  -- no items: no buckets, only held ones

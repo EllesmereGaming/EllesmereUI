@@ -182,6 +182,7 @@ function CM:ShareCategory(key)
         color = c and ("%02x%02x%02x"):format(c.r * 255 + 0.5, c.g * 255 + 0.5, c.b * 255 + 0.5) or nil,
         rules = rules, game = rules and NeedsGame(rules) and GAME or nil,
         byExpansion = Either(Own("bagNestByExpansionOverride")), bySlot = Either(Own("bagGearSlotOverride")),
+        byProperty = ns.ItemPropertyMode(Own("bagItemPropertyOverride")),
     })
     if str and #str <= STRING_MAX then return str end
     return nil, EllesmereUI.L("This category has too many rules to share.")
@@ -206,6 +207,7 @@ function CM:ReadSharedCategory(text)
     local entry = {
         name = name, icon = CleanIcon(data.icon), rules = rules,
         byExpansion = Either(data.byExpansion), bySlot = Either(data.bySlot),
+        byProperty = ns.ItemPropertyMode(data.byProperty),
     }
     if type(data.color) == "string" then
         local r, g, b = data.color:match("^(%x%x)(%x%x)(%x%x)$")
@@ -244,6 +246,7 @@ function CM:AddSharedCategory(entry)
     ns.SetKeyed("bagCategoryColor", key, entry.color and CopyTable(entry.color))
     ns.SetKeyed("bagNestByExpansionOverride", key, entry.byExpansion)
     ns.SetKeyed("bagGearSlotOverride", key, entry.bySlot)
+    ns.SetKeyed("bagItemPropertyOverride", key, entry.byProperty)
     self:SetRuleSet(key, entry.rules and CopyTable(entry.rules))
     self:FilingChanged()
     return idx, key

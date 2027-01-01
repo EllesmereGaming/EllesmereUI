@@ -937,7 +937,7 @@ end
 -- expansion names are a little lighter than the slot names under them
 local function ExpText(name) return "|cffa6a6a6" .. name .. "|r" end
 local function BucketText(bucket) return bucket.isExp and ExpText(bucket.label) or bucket.label end
--- a "both" bucket's expansion line: its name and its buckets' item count
+-- an "exp/" bucket's expansion line: its name and its buckets' item count
 local function BandText(buckets, k, last)
     local b, n = buckets[k].band, 0
     while k <= last and buckets[k].band == b do n = n + #buckets[k].items; k = k + 1 end
@@ -1736,20 +1736,20 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local drop = itemCount == 0 and not isUserCreated and not showPinAdd and not alwaysShow
             if drop and not holdOn then return end
 
-            -- how it splits: by expansion, by gear slot, slots inside expansions, or not
+            -- how it splits: by expansion, by gear slot or item property, either inside expansions, or not
             local how = "flat"
             if itemCount > 0 and not showPinAdd and not alwaysShow then
                 local cat = assignCatIdx and cats[assignCatIdx]
-                local slot = false
+                local inner
                 if cat then
                     if cat.groupName == sectionName then
-                        slot = ns.GroupByGearSlot(nil, sectionName)
+                        inner = ns.InnerGroupBy(nil, sectionName)
                     else
                         -- a set beside its anchor's merged group follows that group
-                        slot = ns.GroupByGearSlot(cat, cat.groupName, cat.setAnchor and cat.setAnchor.groupName ~= nil)
+                        inner = ns.InnerGroupBy(cat, cat.groupName, cat.setAnchor and cat.setAnchor.groupName ~= nil)
                     end
                 end
-                how = ns.SubSectionMode(slot, nestByExpansion)
+                how = ns.SubSectionMode(inner, nestByExpansion, sectionItems)
             end
 
             -- sectionName is the group's key; this is what the label shows
@@ -1873,7 +1873,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local items = byMember[mi] or {}
                     local m = {
                         cat = mc, items = items,
-                        how = ns.SubSectionMode(ns.GroupByGearSlot(mc, group), ns.NestByExpansion((mc.setAnchor or mc)._defaultName, group)),
+                        how = ns.SubSectionMode(ns.InnerGroupBy(mc, group), ns.NestByExpansion((mc.setAnchor or mc)._defaultName, group), items),
                         assign = Plus(EUI_CategoryManager:CanAssignToCategory(mi)) and mc._defaultName or nil,
                     }
                     -- an empty one shows only for its placed "+" (one it keeps when empty)
@@ -2209,8 +2209,6 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             local members = EUI_CategoryManager:GetGroupMembers(selectedGroupName)
             local headerIdx = 0
             local expSubIdx = 0
-            -- a member's own Group by Gear Slot, else the group's
-            local groupSlot = ns.GroupByGearSlot(nil, selectedGroupName)
 
             -- Separated set children are members of their own, after the anchor
             if BP().bagSplitSetGearBySet and not FoldSets() then
@@ -2258,16 +2256,16 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     local rule = memberCat and ns.CategoryEmptyRule and ns.CategoryEmptyRule(memberCat._defaultName)
                     if rule then drop = rule == "hide" else drop = hideEmpty end
                 end
-                local useSlotNest = memberCat and ns.GearSlotChoice((memberCat.setAnchor or memberCat)._defaultName)
-                if useSlotNest == nil then useSlotNest = groupSlot end
-                local memberNest = useSlotNest and #memberItems > 0
+                -- a member's own Group by, else the group's
+                local memberHow = "flat"
+                if #memberItems > 0 then memberHow = ns.SubSectionMode(ns.MemberGroupBy(memberCat, selectedGroupName), nil, memberItems) end
                 -- held: showing and nesting as at the hold's start
                 local holdKey
                 if holdOn then
                     -- a member without a category: its member index
                     holdKey = memberCat and memberCat._defaultName or ns.Hold.LABEL .. "?" .. mi
-                    local mode = ns.Hold.Mode(W.key, holdKey, not drop and (memberNest and "slot" or "flat"), #memberItems)
-                    drop, memberNest = not mode, mode == "slot"
+                    local mode = ns.Hold.Mode(W.key, holdKey, not drop and memberHow, #memberItems)
+                    drop, memberHow = not mode, mode or "flat"
                 end
                 if not drop and not EUI_CategoryManager:IsCategoryOff(memberCat, dc) then
 
@@ -2280,21 +2278,21 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 if compactOn then
                     local aKey = EUI_CategoryManager:CanAssignToCategory(mi) and memberCat and memberCat._defaultName or nil
                     ns.CompactBagsSection(memberCat and ns.TintText(memberCat.name, memberCat._defaultName) or "?", memberItems,
-                        memberNest and "slot" or "flat", aKey, nil, nil, nil, holdKey)
+                        memberHow, aKey, nil, nil, nil, holdKey)
                 else
                 headerIdx = headerIdx + 1
                 PlaceHeader(headerIdx, HeaderText(memberCat and ns.TintText(memberCat.name, memberCat._defaultName) or "?",
                     #memberItems, "category", memberCat))
 
-                if memberNest then
-                    local buckets = BuildSubSections(memberItems, "slot")
+                if memberHow ~= "flat" then
+                    local buckets = BuildSubSections(memberItems, memberHow)
                     if holdOn then HoldBuckets(buckets, holdKey) end
                     local showAssign = EUI_CategoryManager and EUI_CategoryManager:CanAssignToCategory(mi)
                     expSubIdx = RenderBuckets(buckets, expSubIdx,
                         showAssign and memberCat and memberCat._defaultName)
                 else
                     RenderSectionBlock(memberItems, holdKey, EUI_CategoryManager:CanAssignToCategory(mi) and memberCat._defaultName)
-                end -- slot nest vs flat grid
+                end -- sub-sections vs flat grid
 
                 end -- compact vs grid
 
@@ -2347,24 +2345,25 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
             end
 
             local itemCount = #displayItems
-            local useSlotNest = selCat and itemCount > 0 and ns.GroupByGearSlot(selCat, selCat.groupName)
+            local how = ns.SubSectionMode(selCat and not quick and itemCount > 0 and ns.InnerGroupBy(selCat, selCat.groupName),
+                nil, displayItems)
             -- held: nesting as at the hold's start (empty then: as now)
             local holdKey
             if holdOn then
                 holdKey = selCat and selCat._defaultName or ns.Hold.LABEL
-                useSlotNest = ns.Hold.Mode(W.key, holdKey, itemCount > 0 and (useSlotNest and "slot" or "flat"), itemCount) == "slot"
+                how = ns.Hold.Mode(W.key, holdKey, itemCount > 0 and how, itemCount) or "flat"
             end
 
             if compactOn then
                 local aKey
-                if useSlotNest and selectedCategoryIndex > 0
+                if how ~= "flat" and selectedCategoryIndex > 0
                    and EUI_CategoryManager:CanAssignToCategory(selectedCategoryIndex) then
                     aKey = selCat._defaultName
                 end
-                ns.CompactBagsSection(selCat and ns.TintText(headerName, selCat._defaultName) or headerName or "", displayItems, useSlotNest and "slot" or "flat", aKey, true, QuickHint(quick), selCat and selCat.isReagentBag, holdKey)
-            elseif useSlotNest then
+                ns.CompactBagsSection(selCat and ns.TintText(headerName, selCat._defaultName) or headerName or "", displayItems, how, aKey, true, QuickHint(quick), selCat and selCat.isReagentBag, holdKey)
+            elseif how ~= "flat" then
                 local expSubIdx = 0
-                local buckets = BuildSubSections(displayItems, "slot")
+                local buckets = BuildSubSections(displayItems, how)
                 if holdOn then HoldBuckets(buckets, holdKey) end
                 local showAssign = selectedCategoryIndex > 0
                     and EUI_CategoryManager

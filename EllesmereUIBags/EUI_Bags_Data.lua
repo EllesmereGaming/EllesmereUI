@@ -410,27 +410,124 @@ local function BuildSlotBuckets(itemList)
     return out
 end
 
--- How a section's items split: "exp", "slot", or "both" (slots inside each
--- expansion: every bucket carries its expansion as band)
+-------------------------------------------------------------------------------
+--  Group by Item Property: one item fact, in place of the equip slot
+-------------------------------------------------------------------------------
+local PROPS = { "itemtype", "armortype", "quality", "track" }
+local PROP_LAST = 1000000
+ns.PROP_LAST = PROP_LAST
+
+-- the saved choice as one this client has ("none" counts), else nil
+function ns.ItemPropertyMode(v)
+    if v == "none" then return v end
+    if v == "track" and EUI.IS_FOREVER then return nil end
+    for _, m in ipairs(PROPS) do if m == v then return v end end
+end
+
+function ns.ItemPropertyChoices()
+    local names = { itemtype = EllesmereUI.L("Item Type"), armortype = EllesmereUI.L("Armor Type"),
+        quality = EllesmereUI.L("Quality"), track = EllesmereUI.L("Upgrade Track") }
+    local out = {}
+    for _, m in ipairs(PROPS) do
+        if ns.ItemPropertyMode(m) then out[#out + 1] = { m, names[m] } end
+    end
+    return out
+end
+
+-- Sort key (ascending) and label of an item's group. An item type's key is its
+-- name: several item classes share one
+function ns.ItemPropertyBucket(mode, data)
+    local link = data.itemLink
+    if not link then return PROP_LAST, EllesmereUI.L("Other") end
+    if mode == "quality" then
+        local q = data.info and data.info.quality or C_Item.GetItemQualityByID(link)
+        if not q then return PROP_LAST, UNKNOWN or EllesmereUI.L("Unknown") end
+        return 100 - q, _G["ITEM_QUALITY" .. q .. "_DESC"] or tostring(q)
+    end
+    if mode == "track" then
+        local key = EUI.GetUpgradeTrackKey(link)
+        local rank = key and tIndexOf(ns.TRACK_ORDER, key)
+        if not rank then return PROP_LAST, EllesmereUI.L("No Track") end
+        local info = C_Item.GetItemUpgradeInfo(link)
+        return -rank, info and info.trackString or key
+    end
+    local _, _, subType, _, _, classID, subclassID = GetItemInfoInstant(link)
+    if not subType or subType == "" or (mode == "armortype" and classID ~= IC_ARMOR) then
+        return PROP_LAST, EllesmereUI.L("Other")
+    end
+    if mode == "itemtype" then return subType, subType end
+    -- Cloth to Plate first; the rest (shields, relics), then Miscellaneous
+    if subclassID == 0 then return PROP_LAST - 1, subType end
+    return subclassID <= 4 and subclassID or 100 + subclassID, subType
+end
+
+-- the same for an inner split (ns.InnerGroupBy)
+function ns.InnerBucket(mode, data)
+    if mode == "slot" then return GetArmorySlotBucket(data) end
+    return ns.ItemPropertyBucket(mode, data)
+end
+
+local function PropertyBefore(a, b)
+    a, b = a.sortKey, b.sortKey
+    if (a == PROP_LAST) ~= (b == PROP_LAST) then return b == PROP_LAST end
+    return a < b
+end
+
+local function BuildPropertyBuckets(items, mode)
+    local byKey, out = {}, {}
+    for _, data in ipairs(items) do
+        local sk, label = ns.ItemPropertyBucket(mode, data)
+        local b = byKey[sk]
+        if not b then
+            b = { sortKey = sk, label = label, items = {} }
+            byKey[sk] = b
+            out[#out + 1] = b
+        end
+        b.items[#b.items + 1] = data
+    end
+    table.sort(out, PropertyBefore)
+    return out
+end
+
+-- How a section's items split: "exp", an inner split ("slot" or an item
+-- property), or "exp/" .. that one (it inside each expansion: every bucket
+-- carries its expansion as band)
 function ns.BuildSubSections(items, how)
-    if how == "slot" then return BuildSlotBuckets(items) end
+    local inner = how:match("^exp/(.+)$")
+    local function Inner(list, mode)
+        if mode == "slot" then return BuildSlotBuckets(list) end
+        return BuildPropertyBuckets(list, mode)
+    end
+    if not inner and how ~= "exp" then return Inner(items, how) end
     local exps = BuildExpansionBuckets(items)
-    if how ~= "both" then
+    if not inner then
         for _, e in ipairs(exps) do e.isExp = true end
         return exps
     end
     local out = {}
     for _, e in ipairs(exps) do
-        for _, b in ipairs(BuildSlotBuckets(e.items)) do
+        for _, b in ipairs(Inner(e.items, inner)) do
             b.band, b.sortKey = e.label, e.sortKey .. "/" .. b.sortKey
             out[#out + 1] = b
         end
     end
     return out
 end
--- slot, exp: whether each is on
-function ns.SubSectionMode(slot, exp)
-    return slot and (exp and "both" or "slot") or exp and "exp" or "flat"
+local function AnyWithProperty(items, mode)
+    for _, data in ipairs(items) do
+        if ns.ItemPropertyBucket(mode, data) ~= PROP_LAST then return true end
+    end
+    return false
+end
+-- inner: ns.InnerGroupBy's answer, left out when none of items has that
+-- property; exp: whether Group by Expansion is on
+function ns.SubSectionMode(inner, exp, items)
+    if inner and inner ~= "slot" and not AnyWithProperty(items, inner) then inner = nil end
+    return inner and (exp and "exp/" .. inner or inner) or exp and "exp" or "flat"
+end
+-- whether a section's kind splits its items
+function ns.SplitsItems(kind)
+    return kind ~= nil and kind ~= "flat" and kind ~= "pinned" and kind ~= "recent"
 end
 
 local function ArmorySlotGroupingEnabled()

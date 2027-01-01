@@ -1513,11 +1513,11 @@ function ns.SetKeyed(field, key, v)
 end
 
 -- What a profile keeps for a group: by "group:" .. its name (icon, color, Group by
--- Expansion and Gear Slot, its folded section, Hide in All Items, its item order)
+-- Expansion, Gear Slot and Item Property, its folded section, Hide in All Items, its item order)
 -- or by its name alone (Group by Category, its folded sidebar row).
 -- It follows a rename, and goes with the group (newName nil)
 local GROUP_FIELDS = {
-    bagNestByExpansionOverride = "group:", bagGearSlotOverride = "group:", bagGroupIcon = "group:",
+    bagNestByExpansionOverride = "group:", bagGearSlotOverride = "group:", bagItemPropertyOverride = "group:", bagGroupIcon = "group:",
     bagCategoryColor = "group:", bagSectionsFolded = "group:", bagHiddenInAllItems = "group:",
     bagItemOrder = "group:", bagSplitGroupOverride = "", bagCollapsedGroups = "",
 }
@@ -1815,7 +1815,7 @@ end
 
 -- what a profile keeps by a user-created category's key, items and lists aside
 local CATEGORY_FIELDS = {
-    "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagEmptyRule",
+    "bagCategoryColor", "bagCategorySort", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagItemPropertyOverride", "bagEmptyRule",
     "bagCategoryRules", "bagCategoryRuleSets", "bagCategoryBlock", "bagCategoryPriority",
 }
 

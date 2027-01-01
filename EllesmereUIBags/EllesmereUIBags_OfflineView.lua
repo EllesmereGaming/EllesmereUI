@@ -1085,7 +1085,7 @@ local function PaintGrid(v, items, cols)
 end
 
 -- the settings the Grid pass lays out by, as one string (tables by their entries)
-local GRID_KEYS = { "bagNestByExpansion", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagSplitGroupsByCategory",
+local GRID_KEYS = { "bagNestByExpansion", "bagNestByExpansionOverride", "bagGearSlotOverride", "bagItemProperty", "bagItemPropertyOverride", "bagSplitGroupsByCategory",
     "bagSplitGroupOverride", "bagArmoryGroupBySlot", "bagCompactSubSections", "bagCompactArmorySlotGroups",
     "bagFillRowPads", "bagCategoryHeaders", "bagHeaderCounts", "bagHeaderIcons", "bagSectionsFolded", "bagHiddenInAllItems", "bagCategoryColor", "bagCategorySort", "bagGroupIcon",
     "bagMergeDuplicates", "bankViewOrder", "bankHiddenViews" }

@@ -1673,9 +1673,30 @@ local function GroupByRow(root)
     local function Note(v, label)
         if v then on[#on + 1] = label end
         e.text = EllesmereUI.L("Group By") .. Dim(#on == 0 and EllesmereUI.L("None")
-            or #on == 3 and EllesmereUI.L("All") or table.concat(on, ", "))
+            or #on == 4 and EllesmereUI.L("All") or table.concat(on, ", "))
     end
     return e, Note
+end
+
+-- Group By's Item Property: a choice of one. inherited: a group's or category's
+-- Default (nil on All Items, which has None in its place)
+local function AddItemProperty(root, inherited, Get, Set, offTip)
+    local names = { none = EllesmereUI.L("None") }
+    local choices = ns.ItemPropertyChoices()
+    for _, c in ipairs(choices) do names[c[1]] = c[2] end
+    local now = not offTip and Get() or nil
+    local e = root:CreateButton(EllesmereUI.L("Item Property") .. (now and Dim(names[now]) or ""))
+    e.openKey, e.tip = "property", EllesmereUI.L("Groups items by one thing they share, in place of Gear Slot.")
+    if offTip then e.off, e.offTip = true, offTip; return end
+    local function Is(v) return Get() == v end
+    if inherited then
+        e:CreateRadio(Tint("default", EllesmereUI.L("Default")) .. Dim(names[inherited]),
+            function() return Get() == nil end, function() Set(nil) end)
+    end
+    e:CreateRadio(names.none, Is, Set, "none")
+    for _, c in ipairs(choices) do e:CreateRadio(c[2], Is, Set, c[1]) end
+    now = now or inherited
+    return now ~= "none" and names[now] or nil
 end
 
 -- All Items' own settings: Group By, then the Grid display's Headers and Layout
@@ -1706,6 +1727,13 @@ local function AddAllItemsOptions(root)
     bySlot.off = armorOff
     bySlot.offTip = EllesmereUI.DisabledTooltip("Armor")
     Note(p.bagArmoryGroupBySlot == true and not armorOff, EllesmereUI.L("Gear Slot"))
+    local prop = AddItemProperty(by, nil, function() return ns.ItemPropertyMode(p.bagItemProperty) or "none" end,
+        function(v)
+            p.bagItemProperty = v
+            EUI_Bags:ResetLayoutWidths()
+            Refresh()
+        end)
+    Note(prop ~= nil, prop)
     if not grid then return end
 
     local above, beside = EllesmereUI.L("Above Items"), EllesmereUI.L("Beside Items")
@@ -1774,7 +1802,7 @@ local function AddGroupBy(root, label, openKey, inherited, Get, Set, offTip)
     return choice
 end
 
--- Group by Category, Expansion and Gear Slot for a group (cat nil) or a
+-- Group by Category, Expansion, Gear Slot and Item Property for a group (cat nil) or a
 -- category. The List and Compact displays draw no categories inside a group
 local function AddGroupByOptions(root, key, group, cat)
     local p = BP()
@@ -1808,6 +1836,10 @@ local function AddGroupByOptions(root, key, group, cat)
         Note(AddGroupBy(by, EllesmereUI.L("Gear Slot"), "slot", ns.GroupByGearSlot(cat, group, true),
             function() return ns.GearSlotChoice(key) end, function(v) ns.SetGearSlot(key, v) end, offTip), EllesmereUI.L("Gear Slot"))
     end
+    local propAbove = cat and group and ns.ItemPropertyChoice("group:" .. group) or ns.ItemPropertyMode(p.bagItemProperty) or "none"
+    local prop = AddItemProperty(by, propAbove, function() return ns.ItemPropertyChoice(key) end,
+        function(v) ns.SetItemProperty(key, v); Refresh() end, offTip)
+    Note(prop ~= nil, prop)
     -- drawn as part of its group's list: nothing of its own to name
     if offTip then by.text = EllesmereUI.L("Group By") end
 end
