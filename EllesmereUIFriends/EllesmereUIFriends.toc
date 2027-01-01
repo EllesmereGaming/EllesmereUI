@@ -1,7 +1,7 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## AllowLoadGameType: standard
 ## Title: |cff0cd29fEllesmereUI|r Friends (now in Blizzard Skins+)
-## Category: |cff0cd29fEllesmere|rUI
+## Category: |cff0cd29fEllesmereUI|r
 ## Group: EllesmereUI
 ## Notes: Friends List is part of EllesmereUI Blizzard Skins+ now. This folder is empty and does nothing.
 ## Author: Ellesmere
