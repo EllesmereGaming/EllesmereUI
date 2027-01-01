@@ -37,9 +37,19 @@ local made = false       -- the macro was made here and not dragged out yet
 local held = false       -- still open after a pick, for the macro step
 local declined = false   -- closed while held: picks close the window again
 
+local function Set(list)
+    local set = {}
+    for word in list:gmatch("%a+") do set[word] = true end
+    return set
+end
+-- Words that make a line the sender's own claim, and words that undo it.
+-- Lines are split at apostrophes too: "I'll" is "i", "don't" ends in "t".
+local CLAIM = Set("i im ill ive my me mine got taking")
+local NO_CLAIM = Set("t not dont cant wont you u your he she they who")
+
 -- The one raid marker a chat line names ("{rt8}", "{skull}", the client's own
 -- names), or nil: a line with several is a kill order, not a claim. In plain
--- words only a line that is nothing but the name counts ("diamond").
+-- words it must be the name alone ("diamond") or a claim ("I have moon").
 local function MarkerIn(text)
     local found
     for tag in text:gmatch("{(.-)}") do
@@ -51,8 +61,21 @@ local function MarkerIn(text)
         end
     end
     if found then return found end
-    local word = text:lower():match("^%s*(.-)[%s%.!]*$")
-    return #word > 3 and ICON_TAG_LIST[word] or nil
+    text = text:lower()
+    local name = text:match("^%s*(.-)[%s%.!]*$")
+    if #name > 3 and ICON_TAG_LIST[name] then return ICON_TAG_LIST[name] end
+    if text:find("?", 1, true) then return nil end
+    local claim
+    for word in text:gmatch("[^%s%p]+") do
+        if NO_CLAIM[word] then return nil end
+        claim = claim or CLAIM[word]
+        local mk = (#word > 3 or word == "x") and ICON_TAG_LIST[word]
+        if mk then
+            if found and found ~= mk then return nil end
+            found = mk
+        end
+    end
+    return claim and found or nil
 end
 
 -- Focus Announce's marker while it is on, else nil: a pick never turns it on.
