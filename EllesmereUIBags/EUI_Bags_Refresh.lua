@@ -533,22 +533,17 @@ local function FormatSlots(used, total, reagent, format)
     return EllesmereUI.Lf("%d / %d Slots", used, total)
 end
 
--- WoW Forever's Separate 5th Bag Slot Counter: the fifth bag's half, named by
--- the client's own word for its kind ("Herb Bag", "Soul Bag"; a plain bag
--- "5th Bag"), in the same three formats.
-local function FifthBagName()
-    local itemID = GetInventoryItemID("player", C_Container.ContainerIDToInventoryID(5))
-    if itemID then
-        local _, _, subType, _, _, _, subclassID = C_Item.GetItemInfoInstant(itemID)
-        if subType and subType ~= "" and subclassID ~= 0 then return subType end
-    end
-    return EllesmereUI.L("5th Bag")
-end
-local function FormatFifthSlots(used, total, format)
-    local name = FifthBagName()
+-- a bag type's own count, named by the client's word for it ("Herb Bag", "Soul Bag")
+local function FormatTypeSlots(name, used, total, format)
     if format == "free" then return EllesmereUI.Lf("%s: %d free", name, total - used) end
     if format == "free_total" then return EllesmereUI.Lf("%s: %d / %d free", name, total - used, total) end
     return EllesmereUI.Lf("%s: %d / %d", name, used, total)
+end
+-- the icon as the footer's currencies draw theirs
+local function FormatIconSlots(icon, used, total, format)
+    local n = format == "used_total" and used or total - used
+    return "|T" .. tostring(icon) .. ":17:17:0:1:64:64:5:59:5:59|t |cffffffff" .. n
+        .. (format == "free" and "" or " / " .. total) .. "|r"
 end
 
 -------------------------------------------------------------------------------
@@ -737,26 +732,35 @@ local function FinishRefresh(win, curY, gridContentW, sidebarW, regularUsed, reg
     if win.Header and win.Header.itemCount then
         -- Optional capacity formats count physical slots, not filtered items.
         local format = BP().bagSlotCountFormat
+        if format ~= "free" and format ~= "free_total" then format = "used_total" end
+        local isBags = win == EUI_Bags
+        local types = isBags and ns.SlotCountTypes() or {}
+        local icons = isBags and BP().bagSlotCountIcons == true
         -- Retail: Separate Reagent Slots, the reagent bag on a second line.
-        -- WoW Forever: Separate 5th Bag Slot Counter, the fifth bag on the same
-        -- line (its header keeps one).
-        local fifth = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
-        local separate = fifth or (not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true)
+        local reagentLine = not EllesmereUI.IS_FOREVER and BP().bagSeparateReagentSlots == true
+        local separate = reagentLine or types[1] ~= nil
+            or (EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true)
         local countText
         -- A virtual view shows the whole bag, so it counts slots as All Items does.
-        if not separate and format ~= "free" and format ~= "free_total"
+        if not separate and format == "used_total"
             and selectedCategoryIndex ~= 0 and selectedCategoryIndex ~= -1 and selectedCategoryIndex ~= -2
             and not EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) then
             countText = EllesmereUI.Lf("%d Items", totalCount)
-        elseif separate then
-            countText = FormatSlots(regularUsed, regularTotal, false, format)
-            if reagentTotal > 0 and fifth then
-                countText = countText .. "  |  " .. FormatFifthSlots(reagentUsed, reagentTotal, format)
-            elseif reagentTotal > 0 then
+        else
+            local apart = reagentLine and reagentTotal > 0
+            local used = regularUsed + (apart and 0 or reagentUsed)
+            local total = regularTotal + (apart and 0 or reagentTotal)
+            countText = icons and FormatIconSlots(133633, used, total, format) or FormatSlots(used, total, false, format)
+            for _, t in ipairs(types) do
+                if icons then
+                    countText = countText .. "  " .. FormatIconSlots(t.icon, t.total - t.free, t.total, format)
+                else
+                    countText = countText .. "  |  " .. FormatTypeSlots(t.label, t.total - t.free, t.total, format)
+                end
+            end
+            if apart then
                 countText = countText .. "\n" .. FormatSlots(reagentUsed, reagentTotal, true, format)
             end
-        else
-            countText = FormatSlots(regularUsed + reagentUsed, regularTotal + reagentTotal, false, format)
         end
         win:SetItemCount(countText)
     end
@@ -830,18 +834,21 @@ end
 -- the footer's bag space), "reagent" (counts apart), "special" (counts in
 -- neither) or "keyring" (its items only, no empty slots). Each window lists its
 -- own (win.Containers); the gather below reads whatever it lists.
-local _bagContainers = {}
+local _bagContainers, _apartBags = {}, {}
 function EUI_Bags.Containers()
     local special = ns.SpecialBags()
-    -- Separate 5th Bag Slot Counter: the fifth bag counts apart whatever it holds.
-    local fifthApart = EllesmereUI.IS_FOREVER and BP().bagSeparateFifthSlot == true
+    -- the types the slot count shows apart count there, not in the bag space
+    wipe(_apartBags)
+    for _, t in ipairs(ns.SlotCountTypes()) do
+        for _, b in ipairs(t.bags) do _apartBags[b] = true end
+    end
     -- the keyring after the bags while its category is on (wow forever)
     local keyring = KEYRING and BP().bagShowKeyring == true
     local n = 0
     for b = 0, keyring and 6 or 5 do
         local bag = b == 6 and KEYRING or b
-        local restricted = special and special[bag]
-        if bag == 5 and EllesmereUI.IS_FOREVER and not fifthApart then
+        local restricted = _apartBags[bag] or (special and special[bag])
+        if bag == 5 and EllesmereUI.IS_FOREVER and not restricted then
             -- The fifth slot is the reagent bag slot, so a bag that takes
             -- materials counts there: a reagent bag (family 0) and a profession
             -- bag alike. Only one that holds nothing but arrows (1), bullets (2)

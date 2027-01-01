@@ -2361,7 +2361,7 @@ end
 function Changed()
     if EUI_Bags:IsVisible() and EUI_Bags.RefreshInventory then EUI_Bags:RefreshInventory() end
     ns.RefreshOpenBank()
-    -- the panel's own boxes (the footer's layout repaints only a search, Free Slots and Currencies)
+    -- the panel's own boxes (the footer's layout repaints only a search and Currencies)
     if panel and panel:IsVisible() then Paint() end
     -- the options page, if it's open
     if EllesmereUI.RefreshPage then EllesmereUI:RefreshPage() end
@@ -2423,7 +2423,7 @@ end
 function RESETS.free(p)
     p.bagFreeSlots = nil
     p.bagSlotCountFormat, p.bagSlotCountInFooter, p.bagSeparateFifthSlot = "used_total", false, false
-    p.bagHideSlotCount = false
+    p.bagHideSlotCount, p.bagSlotCountIcons, p.bagSeparateReagentSlots = false, false, false
 end
 
 -- currencies: back to the ones the game tracks, in its order (custom ones stay listed, off)
@@ -2594,10 +2594,33 @@ function ns.PanelRowMenu(root, key)
         Switch(root, EllesmereUI.L("Show in Footer"), function() return p.bagSlotCountInFooter == true end,
             function(v) p.bagSlotCountInFooter = v and true or false end,
             EllesmereUI.L("Moves the slot count to the bottom-left of the gold bar, including separate reagent or fifth bag counts."))
+        Switch(root, EllesmereUI.L("Show Bag Icons"), function() return p.bagSlotCountIcons == true end,
+            function(v) p.bagSlotCountIcons = v and true or false end,
+            EllesmereUI.L("Shows each bag type's icon instead of its name."))
+        -- the special bags equipped now, each counted apart while on
+        local fifthKey = EllesmereUI.IS_FOREVER and "bagSeparateFifthSlot" or "bagSeparateReagentSlots"
+        local fifthTyped, split = false, false
+        for _, t in ipairs(ns.FreeSlotTypes()) do
+            if t.key ~= "1.0" then
+                if not split then split = true; root:CreateDivider() end
+                fifthTyped = fifthTyped or t.fifth
+                Switch(root, t.label, function()
+                    return (type(p.bagFreeSlots) == "table" and p.bagFreeSlots[t.key] == true)
+                        or (t.fifth == true and p[fifthKey] == true)
+                end, function(v)
+                    if type(p.bagFreeSlots) ~= "table" then p.bagFreeSlots = {} end
+                    p.bagFreeSlots[t.key] = v and true or nil
+                    if next(p.bagFreeSlots) == nil then p.bagFreeSlots = nil end
+                    if t.fifth and not v then p[fifthKey] = false end
+                end, EllesmereUI.L("Counts this bag type apart from your other bags."))
+            end
+        end
         if EllesmereUI.IS_FOREVER then
-            Switch(root, EllesmereUI.L("Separate 5th Bag Slot Counter"), function() return p.bagSeparateFifthSlot == true end,
-                function(v) p.bagSeparateFifthSlot = v and true or false end,
-                EllesmereUI.L("Counts the fifth bag apart from your other bags."))
+            if not fifthTyped then
+                Switch(root, EllesmereUI.L("Separate 5th Bag Slot Counter"), function() return p.bagSeparateFifthSlot == true end,
+                    function(v) p.bagSeparateFifthSlot = v and true or false end,
+                    EllesmereUI.L("Counts the fifth bag apart from your other bags."))
+            end
         end
     end
 end
@@ -2624,15 +2647,6 @@ function ns.ToggleSlotCount()
     local p = BP()
     p.bagHideSlotCount = p.bagHideSlotCount ~= true
     Refresh()
-end
-
--- a bag type's free slots in the footer (bagFreeSlots, by type key)
-local function ToggleFree(key)
-    local p = BP()
-    if type(p.bagFreeSlots) ~= "table" then p.bagFreeSlots = {} end
-    p.bagFreeSlots[key] = not p.bagFreeSlots[key] or nil
-    if next(p.bagFreeSlots) == nil then p.bagFreeSlots = nil end
-    Changed()
 end
 
 -- the footer's per character currency list: new ones go last
@@ -3276,21 +3290,15 @@ Paint = function()
             tip = EllesmereUI.L("Shows gold from all your characters on hover.") })
     end
 
-    -- the bags' slot count (its box shows or hides it; its menu sets the form), then
-    -- the bag types equipped now, each with its free / total slots
-    if ns.FreeSlotTypes and Section("free", EllesmereUI.L("Free Slots")) then
-        local was = nRow
+    -- the bags' slot count (its box shows or hides it; its menu sets the form and
+    -- the bag types counted apart)
+    if Section("free", EllesmereUI.L("Free Slots")) then
         local fmt = SlotCountFormat()
         for _, f in ipairs(SLOT_COUNT_FORMATS) do
             if f[1] == fmt then fmt = EllesmereUI.L(f[2]) end
         end
         Put(EllesmereUI.L("Slot Count"), "bag-main", BP().bagHideSlotCount ~= true, fmt, ns.ToggleSlotCount, nil, true, false, nil,
             { menuKey = "free:count", menuName = EllesmereUI.L("Slot Count Format") })
-        LineUnder(was)
-        local shown = BP().bagFreeSlots or NO_OPT
-        for _, t in ipairs(ns.FreeSlotTypes()) do
-            Put(t.label, t.icon, shown[t.key] == true, t.free .. " / " .. t.total, function() ToggleFree(t.key) end)
-        end
     end
 
     curSlots = nil

@@ -13,8 +13,6 @@ if not I or I.broken then return end
 I.broken = true
 
 local EUI = EllesmereUI
--- the free slots tooltip's soft grey, made once
-local SOFT_GREY = EUI.HexColor(0.7, 0.7, 0.7)
 
 local BP, CurrencyOrder, SetBagFont, FOOTER_H = I.BP, I.CurrencyOrder, I.SetBagFont, I.FOOTER_H
 
@@ -490,10 +488,11 @@ local function PaintCurrency(M, fs, icon, quantity, cID, live)
     return w
 end
 
--- the equipped bags by type: { key, label, icon, free, total }, normal bags
--- first. key is the bag item's "class.subclass" ("1.0": normal, the backpack too)
+-- the equipped bags by type: { key, label, icon, free, total, bags, fifth }, normal
+-- bags first. key is the bag item's "class.subclass" ("1.0": normal, the backpack too);
+-- with fifthApart a normal bag in the fifth slot is its own type, "5"
 local GetInstant = C_Item.GetItemInfoInstant
-function ns.FreeSlotTypes()
+function ns.FreeSlotTypes(fifthApart)
     local list, byKey = {}, {}
     local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
     for bag = 0, last do
@@ -502,27 +501,53 @@ function ns.FreeSlotTypes()
             local key, label, icon = "1.0", EllesmereUI.L("Bags"), 133633
             if bag > 0 then
                 local inv = C_Container.ContainerIDToInventoryID(bag)
-                local link = inv and GetInventoryItemLink("player", inv)
+                -- the ID, as the link can still be missing at login
+                local itemID = inv and GetInventoryItemID("player", inv)
                 local _, _, subType, _, tex, classID, subClassID
-                if link then _, _, subType, _, tex, classID, subClassID = GetInstant(link) end
+                if itemID then _, _, subType, _, tex, classID, subClassID = GetInstant(itemID) end
                 if classID and not (classID == 1 and subClassID == 0) then
                     key, label, icon = classID .. "." .. subClassID, subType, tex
+                elseif bag == 5 and fifthApart then
+                    key, label, icon = "5", EllesmereUI.L("5th Bag"), tex or icon
                 end
             end
             local t = byKey[key]
             if not t then
-                t = { key = key, label = label, icon = icon, free = 0, total = 0 }
+                t = { key = key, label = label, icon = icon, free = 0, total = 0, bags = {} }
                 byKey[key] = t
                 list[#list + 1] = t
             end
             t.free = t.free + (C_Container.GetContainerNumFreeSlots(bag) or 0)
             t.total = t.total + total
+            t.bags[#t.bags + 1] = bag
+            if bag == 5 then t.fifth = true end
         end
     end
     table.sort(list, function(a, b)
         if (a.key == "1.0") ~= (b.key == "1.0") then return a.key == "1.0" end
         return a.key < b.key
     end)
+    return list
+end
+
+-- the bag types the slot count shows apart (bagFreeSlots, by type key), and the
+-- fifth bag under its own setting. Retail's Separate Reagent Slots has its own
+-- line, so it joins only as an icon
+local NO_TYPES = {}
+function ns.SlotCountTypes()
+    local p = BP()
+    local on = type(p.bagFreeSlots) == "table" and p.bagFreeSlots or NO_TYPES
+    local fifth
+    if EllesmereUI.IS_FOREVER then
+        fifth = p.bagSeparateFifthSlot == true
+    else
+        fifth = p.bagSeparateReagentSlots == true and p.bagSlotCountIcons == true
+    end
+    if not fifth and next(on) == nil then return NO_TYPES end
+    local list = {}
+    for _, t in ipairs(ns.FreeSlotTypes(fifth)) do
+        if t.key ~= "1.0" and (on[t.key] or (fifth and t.fifth)) then list[#list + 1] = t end
+    end
     return list
 end
 
@@ -596,58 +621,25 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         if place and place:IsShown() then countX = math.max(countX, place:GetWidth() + 16) end
         count:SetWidth(math.max(1, footerWidth - countX - rightMargin))
         count:ClearAllPoints()
-        if coinBox then
+        local iconRow = BP().bagSlotCountIcons == true and count:GetNumLines() <= 1
+        if iconRow then
+            -- icons are taller than the text: placed as the currencies are
+            if coinBox then
+                count:SetPoint("LEFT", coinBox, "LEFT", countX, 0)
+            else
+                count:SetPoint("LEFT", footer, "BOTTOMLEFT", countX, ROW_MID - 1)
+            end
+        elseif coinBox then
             count:SetPoint("BOTTOMLEFT", coinBox, "LEFT", countX, -rowHeight / 2)
         else
             count:SetPoint("BOTTOMLEFT", footer, "BOTTOMLEFT", countX, bottomPad)
         end
-        countHeight = math.max(rowHeight, count:GetStringHeight())
+        countHeight = iconRow and rowHeight or math.max(rowHeight, count:GetStringHeight())
         currencyOffset = countHeight + rowGap
     end
     local currentRow = 0
     local currentX = leftOffset
     local currencyLayout = {}
-
-    -- free slots by bag type (bagFreeSlots, by type key), ahead of the
-    -- currencies. not on an alt's bags: theirs aren't known
-    local freeShown = BP().bagFreeSlots
-    local freePool = pool.free
-    if freePool then for _, d in ipairs(freePool) do d:Hide(); d._hb:Hide() end end
-    if freeShown and not altQty then
-        if not freePool then freePool = {}; pool.free = freePool end
-        local n = 0
-        for _, t in ipairs(ns.FreeSlotTypes()) do
-            if freeShown[t.key] then
-                n = n + 1
-                local d = freePool[n]
-                if not d then
-                    d = footer:CreateFontString(nil, "OVERLAY")
-                    SetBagFont(d, 11)
-                    d:SetTextColor(1, 1, 1)
-                    local hb = CreateFrame("Frame", nil, footer)
-                    hb:SetFrameLevel(footer:GetFrameLevel() + 5)
-                    hb:EnableMouse(true)
-                    hb:SetAllPoints(d)
-                    hb:SetScript("OnEnter", function(self)
-                        EUI.ShowWidgetTooltip(self, self._label .. "\n" .. SOFT_GREY
-                            .. EllesmereUI.Lf("%1$d of %2$d slots free", self._free, self._total) .. "|r")
-                    end)
-                    hb:SetScript("OnLeave", function() EUI.HideWidgetTooltip() end)
-                    d._hb = hb
-                    freePool[n] = d
-                end
-                d:SetText("|T" .. tostring(t.icon) .. ":17:17:0:1:64:64:5:59:5:59|t " .. t.free)
-                d._hb._label, d._hb._free, d._hb._total = t.label, t.free, t.total
-                local w = d:GetStringWidth() + padding
-                if currentX + w > leftOffset + availableWidth and currentX > leftOffset then
-                    currentRow = currentRow + 1
-                    currentX = leftOffset
-                end
-                currencyLayout[#currencyLayout + 1] = { fs = d, row = currentRow, x = currentX }
-                currentX = currentX + w
-            end
-        end
-    end
 
     for i, info in ipairs(tracked) do
         local display = pool.displays[i]
@@ -694,7 +686,7 @@ local function UpdateCurrencyDisplays(footerWidth, live)
     )
 
     for _, layout in ipairs(currencyLayout) do
-        local display = layout.fs or pool.displays[layout.idx]
+        local display = pool.displays[layout.idx]
         display:ClearAllPoints()
         local rowFromBottom = numRows - 1 - layout.row
         local yPos = rowFromBottom * (rowHeight + rowGap) + currencyOffset
@@ -706,16 +698,12 @@ local function UpdateCurrencyDisplays(footerWidth, live)
         end
         display:Show()
 
-        if layout.fs then
-            display._hb:Show()
-        else
-            local hb = pool.hitboxes[layout.idx]
-            hb:ClearAllPoints()
-            hb:SetPoint("TOPLEFT", display, "TOPLEFT", 0, 2)
-            hb:SetPoint("BOTTOMRIGHT", display, "BOTTOMRIGHT", 0, -2)
-            hb._currencyID = layout.currencyID
-            hb:Show()
-        end
+        local hb = pool.hitboxes[layout.idx]
+        hb:ClearAllPoints()
+        hb:SetPoint("TOPLEFT", display, "TOPLEFT", 0, 2)
+        hb:SetPoint("BOTTOMRIGHT", display, "BOTTOMRIGHT", 0, -2)
+        hb._currencyID = layout.currencyID
+        hb:Show()
     end
 
     footer:SetHeight(footerHeight)

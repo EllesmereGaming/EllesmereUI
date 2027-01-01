@@ -11,10 +11,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  that edits it (the UI Builder's bag window opens the Bags page's Layout).
 --  Their pieces open their own rows: the slot count, the brush and the alt
 --  button by the title, the top bar's icons, the sidebar, the footer's money,
---  currencies and free slots, the bank tabs' rows, the category titles, each item slot's texts
+--  currencies, the bank tabs' rows, the category titles, each item slot's texts
 --  and badges and the slot itself, a list row's icon and text. What the
 --  customization panel holds (the top bar icons, the views and categories,
---  the coins, the currencies, the free slots) opens that panel at its section
+--  the coins, the currencies) opens that panel at its section
 --  and row (open: the module's own ns.ShowCustomizationSection), else, when
 --  the bags cannot open, the page's Bags Customization row (the nav).
 --
@@ -115,9 +115,8 @@ local function Panel(section, row)
     end
 end
 
--- The piece the footer's spans answered last (the one a click opens): the
--- currency's id and the bag type's label. Only these spans write them.
-local shown = { currency = false, free = false }
+-- The currency CurrencySpan answered last (the one a click opens), by id
+local shown = { currency = false }
 
 -------------------------------------------------------------------------------
 --  Frames
@@ -406,15 +405,14 @@ local function BankTabsSpan(region, ctx, x, y)
     return PieceAt(btn, false, x * rs, y * rs, rs)
 end
 
--- The footer's texts: the tracked currencies, and the free slots by bag type
--- (both lines of the customization panel)
+-- The footer's texts: the tracked currencies (lines of the customization panel)
 local function FooterTexts(pool, region, x, y)
     if x == nil or type(pool) ~= "table" then return nil end
     local rs = ScaleOf(region)
     local sx, sy = x * rs, y * rs
     for i, fs in pairs(pool) do
         local l, b, w, h = PieceAt(fs, true, sx, sy, rs)
-        if l then return l, b, w, h, i, fs end
+        if l then return l, b, w, h, i end
     end
     return nil
 end
@@ -431,17 +429,7 @@ local function CurrencySpan(region, _, x, y)
     shown.currency = (hb and rawget(hb, "_currencyID")) or false
     return l, b, w, h
 end
--- a bag type's text keeps its hover box, which keeps the type's label
-local function FreeSlotsSpan(region, _, x, y)
-    local pool = CurrencyPool()
-    local l, b, w, h, _, fs = FooterTexts(pool and pool.free, region, x, y)
-    if not l then return nil end
-    local hb = rawget(fs, "_hb")
-    shown.free = (hb and rawget(hb, "_label")) or false
-    return l, b, w, h
-end
 local function ShownCurrency() return shown.currency or nil end
-local function ShownFree() return shown.free or nil end
 -- the open sidebar lists the views and categories; collapsed, its icon strip
 -- keeps its row on the page (the nav)
 local CATS = Panel("cats")
@@ -525,14 +513,11 @@ CTE.Register(FOLDER, {
         { id = "bags.bankTabs", label = "Bank Tabs", element = "bags.bank",
           find = function(frame) return rawget(frame, "_sidebarSF") end, span = BankTabsSpan, nav = BANK_TABS_NAV },
 
-        -- The footers: the money, the tracked currencies, the free slots by
-        -- bag type, the warband's gold
+        -- The footers: the money, the tracked currencies, the warband's gold
         { id = "bags.money", label = "Money", element = "bags.main",
           find = function(frame) return rawget(frame, "Money") end, nav = ICONS_NAV, open = Panel("money") },
         { id = "bags.currencies", label = "Currencies", element = "bags.main",
           find = Footer, span = CurrencySpan, nav = ICONS_NAV, open = Panel("currencies", ShownCurrency) },
-        { id = "bags.freeSlots", label = "Free Slots", element = "bags.main",
-          find = Footer, span = FreeSlotsSpan, nav = ICONS_NAV, open = Panel("free", ShownFree) },
         { id = "bags.warbandGold", label = "Warband Gold", element = "bags.bank",
           find = function(frame) return rawget(frame, "_warbandGoldText") end, span = TextExtent,
           nav = WarbandNav },
