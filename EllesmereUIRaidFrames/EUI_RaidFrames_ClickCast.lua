@@ -300,11 +300,19 @@ local function GetClickCastDB()
     return cc
 end
 
--- Exposed for EllesmereUI._RunConflictCheck: true when click-casting is enabled.
--- Read on demand at login only; not kept live-updated.
-_G._ERF_IsHoverCastEnabled = function()
+-- For EllesmereUI._RunConflictCheck: true while the click-cast conflict popup is
+-- unanswered (CC_Init sets cliqueAsk).
+_G._ERF_ClickCastChoicePending = function()
     local cc = GetClickCastDB()
-    return (cc and cc.enabled) or false
+    return (cc and cc.cliqueAsk) or false
+end
+
+-- The player's answer; turning click-casting on takes effect with the caller's reload.
+_G._ERF_ChooseClickCast = function(useHoverCast)
+    local cc = GetClickCastDB()
+    if not cc then return end
+    cc.cliqueAsk = nil
+    cc.enabled = useHoverCast
 end
 
 -- The namespaced lookups (the legacy globals are not registered on WoW
@@ -3060,12 +3068,13 @@ end
 function ns.CC_Init()
     if ccInitialized then return end
     if not ns.db then return end
-    -- Clique binds clicks on the same frames: while it is loaded, click-casting
-    -- is switched off before anything registers (the options toggle then
-    -- reads off and stays locked until Clique is disabled).
+    -- Both would bind the same clicks, so click-casting goes off. cliqueAsk stays until the
+    -- login popup is answered, or turns click-casting back on once the conflict is gone.
     local ccDB = GetClickCastDB()
-    if ccDB and ccDB.enabled and C_AddOns.IsAddOnLoaded("Clique") then
-        ccDB.enabled = false
+    if C_AddOns.IsAddOnLoaded("Clique") then
+        if ccDB.enabled then ccDB.enabled, ccDB.cliqueAsk = false, true end
+    elseif ccDB.cliqueAsk then
+        ccDB.enabled, ccDB.cliqueAsk = true, nil
     end
 
     -- StateTemplate (not BaseTemplate): only it carries the OnAttributeChanged script
