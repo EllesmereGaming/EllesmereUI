@@ -478,19 +478,36 @@ local function SyncTo(live, target)
     end
 end
 
--- The value undo or redo writes for side: an identity entry's table object,
--- its contents first put back as they were then.
-local function SideValue(x, side)
-    if not x.ident then return Own(x[side]) end
-    local o = x[side]
-    if o then SyncTo(o, x[side == "old" and "oldC" or "newC"]) end
-    return o
+-- Makes the step's own change (from to to) in live; a value something else
+-- changed since stays. A list's places belong together: it is one value.
+local function MergeTo(live, from, to)
+    if Eq(live, from) then SyncTo(live, to); return end
+    if rawget(from, 1) ~= nil or rawget(to, 1) ~= nil then return end
+    for k, tv in pairs(to) do
+        local fv, lv = rawget(from, k), rawget(live, k)
+        if type(tv) == "table" and type(fv) == "table" and type(lv) == "table" then
+            MergeTo(lv, fv, tv)
+        elseif not Eq(fv, tv) and Eq(lv, fv) then
+            live[k] = Own(tv)
+        end
+    end
+    for k, fv in pairs(from) do
+        if rawget(to, k) == nil and Eq(rawget(live, k), fv) then live[k] = nil end
+    end
 end
 
--- A copy of side's value, for a copy of the root (Apply's target state).
-local function SideCopy(x, side)
-    if x.ident then return Own(x[side == "old" and "oldC" or "newC"]) end
-    return Own(x[side])
+-- The value undo or redo writes for side: an identity entry's table object.
+-- Only what the step itself changed inside it goes back (CloseDiff): a bar that
+-- moved up in its list keeps what Unlock Mode or a later click gave it. A strict
+-- step checked the contents (SideHolds) and puts them back whole.
+local function SideValue(x, side, strict)
+    if not x.ident then return Own(x[side]) end
+    local o = x[side]
+    if o then
+        local from, to = x[side == "old" and "oldEnd" or "newStart"], x[side == "old" and "oldC" or "newC"]
+        if strict then SyncTo(o, to) elseif from then MergeTo(o, from, to) end
+    end
+    return o
 end
 
 local function Trim()
@@ -1046,6 +1063,23 @@ local function CloseDiff(e)
         if back then
             table.remove(d, i)
             byKey[x.tbl][x.key] = nil
+        end
+    end
+    -- Tables that moved, came or went: the contents on the step's other side,
+    -- kept only where the step changed them (SideValue).
+    if e.map and not e.strictTx then
+        local start = {}
+        for i = 1, #d do
+            local x = d[i]
+            if x.ident and x.old then start[x.old] = x.oldC end
+        end
+        for i = 1, #d do
+            local x = d[i]
+            if x.ident then
+                local was = x.new and start[x.new]
+                x.oldEnd = x.old and not Eq(x.old, x.oldC) and Own(x.old) or nil
+                x.newStart = was and not Eq(was, x.newC) and was or nil
+            end
         end
     end
     return true
@@ -1940,7 +1974,7 @@ local function WriteSide(e, side)
     for i = 1, #d do
         local x = d[i]
         if e.import then x.tbl = Walk(e.root, x.path) or x.tbl end
-        local v, live = SideValue(x, side), rawget(x.tbl, x.key)
+        local v, live = SideValue(x, side, e.strictTx), rawget(x.tbl, x.key)
         if x.color and type(live) == "table" then
             SyncTo(live, v)
         elseif not x.same or Eq(live, x.newC) then
@@ -1949,11 +1983,12 @@ local function WriteSide(e, side)
     end
 end
 
--- The same values written into copy, a copy of the step's root.
+-- The same values written into copy, a copy of a swatch step's root (it has
+-- no identity entries).
 local function WriteSideInto(copy, d, side)
     for i = 1, #d do
         local x = d[i]
-        if not x.same then Walk(copy, x.path)[x.key] = SideCopy(x, side) end
+        Walk(copy, x.path)[x.key] = Own(x[side])
     end
 end
 
@@ -1975,18 +2010,13 @@ end
 local function Apply(e, side)
     local vals = e[side]
     local swatch = e.kind == "swatch" and not e.own
-    -- One copy of the root as it is now. A deep step writes the side's diff
-    -- values into it: the state to end in. A swatch step keeps it as the
-    -- state before the replay until the replay's result is known.
+    -- One copy of the root: with the side's diff values written, the state a
+    -- deep step ends in. A swatch step copies it before the replay and adds them
+    -- once the replay's result is known.
     local target, preLit
     if e.deep then
+        if swatch then preLit = LitSwatch(e.fmt) else WriteSide(e, side) end
         target = DeepCopy(e.root)
-        if swatch then
-            preLit = LitSwatch(e.fmt)
-        else
-            WriteSideInto(target, e.diff, side)
-            WriteSide(e, side)
-        end
     end
     -- The root as target. An import's setters may have put new tables in
     -- place again: the side's own go back.
