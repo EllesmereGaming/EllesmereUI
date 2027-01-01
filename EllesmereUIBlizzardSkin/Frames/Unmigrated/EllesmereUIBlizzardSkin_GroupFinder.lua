@@ -1502,7 +1502,9 @@ end
 -- in turn. PVEFrame is PROTECTED (it parents the LFGList
 -- applicant viewer, which throws on tainted secret-value comparisons -- see
 -- EllesmereUIQoL_Shifter.lua's SecureSetPoint), so it is never repositioned here;
--- CharacterFrame is not protected, so it docks beside PVEFrame instead. Reading
+-- CharacterFrame docks beside PVEFrame instead. It is not protected by itself, but
+-- becomes so when another addon parents a secure frame to it: such a sheet is moved
+-- out of combat only. Reading
 -- PVEFrame's position does not taint it -- only writing to it would. Independent of
 -- reskinLFGMenu: a positioning fix, not part of the skin.
 local PVE_DOCK_MARGIN = 4
@@ -1520,12 +1522,15 @@ end
 -- Add another name here if a different addon is reported doing the same thing.
 local KNOWN_PVE_COMPANIONS = { "RaiderIO_ProfileTooltip" }
 
-local function FindOutermostFrame(pve, side)
-    local outFrame = pve
+-- The outermost edge (screen-absolute) of PVEFrame and the panels docked to it. Only
+-- the edge, never the panel: a protected CharacterFrame anchored to another addon's
+-- panel makes that panel protected too, and the addon's own calls on it are then
+-- blocked in combat, even with both windows closed.
+local function FindOutermostEdge(pve, side)
     local pveScale = pve:GetEffectiveScale() or 1
     local outEdgeAbs = ((side == "right" and pve:GetRight() or pve:GetLeft()) or 0) * pveScale
     local pveTop, pveBottom = pve:GetTop(), pve:GetBottom()
-    if not pveTop or not pveBottom then return outFrame, outEdgeAbs end
+    if not pveTop or not pveBottom then return outEdgeAbs end
     local topAbs, bottomAbs = pveTop * pveScale, pveBottom * pveScale
 
     for _, name in ipairs(KNOWN_PVE_COMPANIONS) do
@@ -1539,21 +1544,30 @@ local function FindOutermostFrame(pve, side)
                 local fTopAbs, fBottomAbs = fTop * fScale, fBottom * fScale
                 if fTopAbs > bottomAbs and fBottomAbs < topAbs then
                     if side == "right" and fRightAbs > outEdgeAbs then
-                        outFrame, outEdgeAbs = checkFrame, fRightAbs
+                        outEdgeAbs = fRightAbs
                     elseif side == "left" and fLeftAbs < outEdgeAbs then
-                        outFrame, outEdgeAbs = checkFrame, fLeftAbs
+                        outEdgeAbs = fLeftAbs
                     end
                 end
             end
         end
     end
-    return outFrame, outEdgeAbs
+    return outEdgeAbs
 end
 
 -- Guards our own SetPoint call below from re-triggering itself through the
 -- hooksecurefunc on CharacterFrame's own SetPoint (needed so a Shifter
 -- scale change, which always ends by re-applying position, re-docks too).
 local _dockingCharacterFrame = false
+
+local SettleCharacterFrame  -- docks or restores, whichever applies by then (below)
+
+-- True when CharacterFrame cannot be moved now; the move is made after combat.
+local function DeferCharacterMove(cf)
+    if not (InCombatLockdown() and cf:IsProtected()) then return false end
+    ns.CombatQueue.Defer("CharacterFrameDock", SettleCharacterFrame)
+    return true
+end
 
 local function DockCharacterFrame()
     if _dockingCharacterFrame then return end
@@ -1572,19 +1586,23 @@ local function DockCharacterFrame()
     local cs  = cf:GetEffectiveScale() or 1
     local ues = UIParent:GetEffectiveScale() or 1
     local wAbs = (cf:GetWidth() or 0) * cs
-    local leftFrame,  leftEdgeAbs  = FindOutermostFrame(pve, "left")
-    local rightFrame, rightEdgeAbs = FindOutermostFrame(pve, "right")
+    local ps  = pve:GetEffectiveScale() or 1
+    local leftEdgeAbs  = FindOutermostEdge(pve, "left")
+    local rightEdgeAbs = FindOutermostEdge(pve, "right")
     local leftRoom  = leftEdgeAbs
     local rightRoom = (GetScreenWidth() or 0) * ues - rightEdgeAbs
     local dockLeft = leftRoom >= wAbs + PVE_DOCK_MARGIN * cs or leftRoom >= rightRoom
 
-    local targetPoint, targetRel, targetRelPoint, targetX, targetY, expectedEdgeAbs
+    -- Anchored to PVEFrame, with a companion panel's extra width in the offset.
+    local targetPoint, targetRelPoint, targetX, expectedEdgeAbs
     if dockLeft then
-        targetPoint, targetRel, targetRelPoint, targetX, targetY = "TOPRIGHT", leftFrame, "TOPLEFT", -PVE_DOCK_MARGIN, 0
+        targetPoint, targetRelPoint = "TOPRIGHT", "TOPLEFT"
         expectedEdgeAbs = leftEdgeAbs - PVE_DOCK_MARGIN * cs
+        targetX = (expectedEdgeAbs - (pve:GetLeft() or 0) * ps) / cs
     else
-        targetPoint, targetRel, targetRelPoint, targetX, targetY = "TOPLEFT", rightFrame, "TOPRIGHT", PVE_DOCK_MARGIN, 0
+        targetPoint, targetRelPoint = "TOPLEFT", "TOPRIGHT"
         expectedEdgeAbs = rightEdgeAbs + PVE_DOCK_MARGIN * cs
+        targetX = (expectedEdgeAbs - (pve:GetRight() or 0) * ps) / cs
     end
 
     -- PVEFrame's own internal layout re-anchors it (and a docked companion) repeatedly
@@ -1594,12 +1612,13 @@ local function DockCharacterFrame()
     -- reading GetPoint() back (SetClampedToScreen can silently rewrite the stored
     -- anchor once it adjusts a frame to fit on screen) and not by caching our own last
     -- decision (Shifter's scale step can reposition CharacterFrame away from our dock
-    -- via ITS OWN saved-position math without leftFrame/rightFrame/ dockLeft ever
+    -- via ITS OWN saved-position math without the edges or dockLeft ever
     -- changing, which a decision-only cache can't detect).
     local curEdgeAbs = (dockLeft and (cf:GetRight() or 0) or (cf:GetLeft() or 0)) * cs
     if math.abs(curEdgeAbs - expectedEdgeAbs) < 1 then
         return
     end
+    if DeferCharacterMove(cf) then return end
 
     _dockingCharacterFrame = true
     -- Shifter installs its own hooksecurefunc(CharacterFrame, "SetPoint", ...) (on
@@ -1617,7 +1636,7 @@ local function DockCharacterFrame()
     local prevIgnoreSP = shifterFFD and shifterFFD._shIgnoreSP
     if shifterFFD then shifterFFD._shIgnoreSP = true end
     cf:ClearAllPoints()
-    cf:SetPoint(targetPoint, targetRel, targetRelPoint, targetX, targetY)
+    cf:SetPoint(targetPoint, pve, targetRelPoint, targetX, 0)
     if shifterFFD then shifterFFD._shIgnoreSP = prevIgnoreSP end
     _dockingCharacterFrame = false
 end
@@ -1637,8 +1656,14 @@ end
 local function RestoreDefaultCharacterPoint()
     if not _defaultCharacterPoint or not _G.CharacterFrame then return end
     if CharacterFrameIsUserPinned() then return end
+    if DeferCharacterMove(_G.CharacterFrame) then return end
     _G.CharacterFrame:ClearAllPoints()
     _G.CharacterFrame:SetPoint(unpack(_defaultCharacterPoint))
+end
+
+SettleCharacterFrame = function()
+    if not _G.CharacterFrame:IsShown() then return end
+    if PVEFrame:IsShown() then DockCharacterFrame() else RestoreDefaultCharacterPoint() end
 end
 
 local _pveDockHooksInstalled = false
