@@ -1328,7 +1328,8 @@ end
 --- back. keep: { [key] = true }, keys left out (id counters). Undo puts back
 --- the very tables the action removed or moved. _UndoDoBegin: the same
 --- without fn, returns the step for _UndoEnd (nil is fine). fallback: as
---- _UndoBegin's.
+--- _UndoBegin's. settle(side) (optional) runs once undo ("old") or redo ("new")
+--- wrote the values, before after: what it writes into the root stays.
 function EllesmereUI._UndoDoBegin(frame, label, tag, deep, after, keep, fallback)
     identNext = true
     local u = EllesmereUI._UndoBegin(frame, nil, after, "diff", nil, nil, deep, fallback)
@@ -1433,15 +1434,14 @@ end
 --- A page's action wrapper: returns Step(label, tag, fn), which returns fn
 --- wrapped in an _UndoDo step. frameFn() returns the page frame the step
 --- belongs to (nil: the page is not built, fn runs unrecorded; with the
---- window closed a change still leaves its barrier). settle (optional) runs once
---- undo or redo wrote the values, before after: what it writes into the root stays.
-function EllesmereUI._UndoAction(frameFn, deep, after, keep, settle)
+--- window closed a change still leaves its barrier).
+function EllesmereUI._UndoAction(frameFn, deep, after, keep)
     return function(label, tag, fn)
         return function(...)
             local frame = frameFn()
             if not frame and not WindowClosed() then return fn(...) end
             local n, a = select("#", ...), { ... }
-            EllesmereUI._UndoDo(frame, label, tag, deep, after, function() fn(unpack(a, 1, n)) end, keep, settle)
+            EllesmereUI._UndoDo(frame, label, tag, deep, after, function() fn(unpack(a, 1, n)) end, keep)
         end
     end
 end
@@ -2022,7 +2022,7 @@ local function Apply(e, side)
         else
             WriteSide(e, side)
             if e.settle then
-                local okS, errS = pcall(e.settle)
+                local okS, errS = pcall(e.settle, side)
                 if not okS then geterrorhandler()(errS) end
             end
         end
