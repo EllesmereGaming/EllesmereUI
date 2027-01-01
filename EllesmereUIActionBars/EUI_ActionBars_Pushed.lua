@@ -346,64 +346,6 @@ ns._ixRole = function(btn, s, role, on)
     return false
 end
 
-local function ClearDragPressState(btn)
-    local fd = EFD(btn)
-    if not fd then return end
-    if fd.masquePushedTexture then fd.masquePushedTexture:Hide() end
-end
-
--- Use separate hover and press textures so Masque won't overwrite them on reskin.
--- HIGHLIGHT handles hover and locked highlights; the press texture follows
--- mouse clicks and EUI's keyboard flash. Pickup clears the press overlay;
--- the HIGHLIGHT layer continues to control hover visibility.
-function ns.MasqueInteractionTexture(btn, role)
-    local fd = EFD(btn)
-    local native = btn[role]
-    local key = "masque" .. role
-    local tex = fd[key]
-    if not tex then
-        tex = btn:CreateTexture(nil, role == "HighlightTexture" and "HIGHLIGHT" or "OVERLAY", nil, 7)
-        tex:SetBlendMode("ADD")
-        fd[key] = tex
-        if not fd.masqueDragClearHooked then
-            fd.masqueDragClearHooked = true
-            btn:HookScript("OnDragStart", function(self)
-                ClearDragPressState(self)
-            end)
-        end
-        if role == "PushedTexture" then
-            tex:Hide()
-            hooksecurefunc(native, "Show", function() tex:Show() end)
-            hooksecurefunc(native, "Hide", function() tex:Hide() end)
-            btn:HookScript("OnMouseDown", function() tex:Show() end)
-            btn:HookScript("OnMouseUp", function() tex:Hide() end)
-            btn:HookScript("OnHide", function() tex:Hide() end)
-        end
-        hooksecurefunc(native, "SetAlpha", function(self, alpha)
-            if alpha ~= 0 then self:SetAlpha(0) end
-        end)
-    end
-    native:SetAlpha(0)
-    local cfg = btn._MSQ_CFG
-    local mask = cfg and cfg.ButtonMask
-    local icon = btn.icon or btn.Icon
-    if not mask and icon and icon.GetMaskTexture then
-        local ok, iconMask = pcall(icon.GetMaskTexture, icon, 1)
-        if ok then mask = iconMask end
-    end
-    if fd[key .. "Mask"] ~= mask then
-        if fd[key .. "Mask"] then tex:RemoveMaskTexture(fd[key .. "Mask"]) end
-        if mask then tex:AddMaskTexture(mask) end
-        fd[key .. "Mask"] = mask
-    end
-    return tex
-end
-
-function ns.AnchorMasqueInteraction(btn, tex)
-    tex:ClearAllPoints()
-    tex:SetAllPoints(btn.icon or btn.Icon or btn)
-end
-
 function EAB:ApplyPushedTextures()
     local p = self.db.profile
     local abStyle = ns.AB_Style()
@@ -436,10 +378,9 @@ function EAB:ApplyPushedTextures()
             for i = 1, #buttons do
                 local btn = buttons[i]
                 if btn and btn.PushedTexture then
-                    local masque = ns.MasqueOwnsBar(info.key) and abStyle == "eui"
-                    local pushed = masque and ns.MasqueInteractionTexture(btn, "PushedTexture") or btn.PushedTexture
-                    pushed:SetParent(masque and PressHost(btn) or btn)
-                    if ns.MasqueOwnsBar(info.key) and abStyle ~= "eui" then
+                    local pushed = btn.PushedTexture
+                    if ns.MasqueOwnsBar(info.key) then
+                        -- Masque owns the pressed region and draws the skin-specific effect.
                         ns._hideBorderEdges(btn, "_pushedBorder")
                     elseif abStyle ~= "eui" then
                         if abStyle == "classic" then
@@ -481,7 +422,6 @@ function EAB:ApplyPushedTextures()
                             pushed:SetColorTexture(cr, cg, cb, 0.35)
                         end
                     end
-                    if masque then ns.AnchorMasqueInteraction(btn, pushed) end
                     -- Stock styles, other pushed types, the option off and
                     -- bars that left eligibility all land here.
                     if ixEver and not ixBar then ns._ixRole(btn, s, "ixPush", false) end
@@ -647,9 +587,11 @@ function EAB:ApplyHighlightTextures()
             for i = 1, #buttons do
                 local btn = buttons[i]
                 if btn and btn.HighlightTexture then
-                    local masque = ns.MasqueOwnsBar(info.key)
-                    local highlight = masque and ns.MasqueInteractionTexture(btn, "HighlightTexture") or btn.HighlightTexture
-                    if hType == 6 then
+                    local highlight = btn.HighlightTexture
+                    if ns.MasqueOwnsBar(info.key) then
+                        -- Masque owns the hover region and draws the skin-specific effect.
+                        ns._hideBorderEdges(btn, "_highlightBorder")
+                    elseif hType == 6 then
                         highlight:SetAlpha(0)
                         ns._hideBorderEdges(btn, "_highlightBorder")
                     elseif hType == 5 then
@@ -695,7 +637,6 @@ function EAB:ApplyHighlightTextures()
                             highlight:SetColorTexture(cr, cg, cb, 0.35)
                         end
                     end
-                    if masque then ns.AnchorMasqueInteraction(btn, highlight) end
                     if ixEver and not ixBar then ns._ixRole(btn, s, "ixHover", false) end
                 end
                 if ixCast and ixEver and btn then
