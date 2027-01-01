@@ -384,6 +384,7 @@ local function UsedSlots(tab)
 end
 
 local function CanBuy(bankType)
+    if W._savedOnly then return false end
     return C_Bank and C_Bank.CanPurchaseBankTab and C_Bank.HasMaxBankTabs
         and C_Bank.CanPurchaseBankTab(bankType) and not C_Bank.HasMaxBankTabs(bankType) or false
 end
@@ -640,7 +641,7 @@ function W:RefreshInventory()
         I.CreateBagScrollFrame(self)
     end
     -- WoW Forever: a bank with no tab yet offers its free base tab
-    B.BaseTabPrompt(noTab)
+    B.BaseTabPrompt(noTab and not self._savedOnly)
     -- the portable warbank holds no character tabs; a locked warbank none of its own
     local left
     if B.WarbandOnly() then
@@ -652,12 +653,12 @@ function W:RefreshInventory()
         sel.idx, sel.group, sel.account, sel.tab, wish = wish.idx, wish.group, true, wish.tab, nil
     end
     -- a selected tab gone (sold, or a reload of the list): the bank's view
-    if sel.tab and not TabIndex(sel.tab) then sel.tab = nil end
+    if sel.tab and not self._savedOnly and not TabIndex(sel.tab) then sel.tab = nil end
     LeaveHiddenView()
     if left then wish = left end
     SyncBankView()
     SyncBagsDim(wasAccount)
-    B.NotifyTSM()
+    if not self._savedOnly then B.NotifyTSM() end
     self._buildMs, self._poolMiss = steps and 0 or nil, 0
     I.RefreshWindow(self)
     self._buildMs = nil

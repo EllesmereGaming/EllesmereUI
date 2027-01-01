@@ -851,12 +851,12 @@ do
         local r, g, b = GetAccentRGB()
         depositItemsLabel:SetTextColor(r, g, b, 1)
         depositItemsBtn:SetWidth(depositItemsLabel:GetStringWidth() + 16)
-        depositItemsBtn:SetShown(not noTab and C_Bank.DoesBankTypeSupportAutoDeposit(depositItemsBtn._bankType))
+        depositItemsBtn:SetShown(not noTab and not EUI_Bank._savedOnly and C_Bank.DoesBankTypeSupportAutoDeposit(depositItemsBtn._bankType))
         -- Warband gold and its buttons only where the client has a usable Warband bank
         -- (WoW Forever has none); without them the item button takes the right edge.
         -- Shown, hidden and re-anchored only when that answer changes.
         local acct = Enum.BankType.Account
-        local moneyOk = (C_Bank.CanViewBank(acct) and C_Bank.DoesBankTypeSupportMoneyTransfer(acct)) and true or false
+        local moneyOk = (not EUI_Bank._savedOnly and C_Bank.CanViewBank(acct) and C_Bank.DoesBankTypeSupportMoneyTransfer(acct)) and true or false
         if moneyOk == footer._moneyOk then return end
         footer._moneyOk = moneyOk
         withdrawMoneyBtn:SetShown(moneyOk)
@@ -1374,7 +1374,7 @@ local _lastTSMBankType = nil
 
 if not _G.Addon_GetBankType then
     _G.Addon_GetBankType = function()
-        if EUI_Bank:IsVisible() then
+        if EUI_Bank:IsVisible() and not EUI_Bank._savedOnly then
             return EUI_Bank:IsWarbandView() and Enum.BankType.Account
                 or Enum.BankType.Character
         end
@@ -1700,6 +1700,8 @@ end
 
 local function DiscoverBankTabs()
     _allTabs = {}
+    EUI_Bank._allTabs = _allTabs
+    if EUI_Bank._savedOnly then return end
     local charTabs = GetCharacterBankTabs()
     for _, t in ipairs(charTabs) do
         t.isWarband = false
@@ -1782,6 +1784,53 @@ EUI_Bags:HookScript("OnHide", function(self)
     if not self:IsShown() then EUI_Bank._autoOpenedBags = false end
 end)
 
+local function PlaceAndShow()
+    EUI_Bank:ClearAllPoints()
+    if BP().bankPosition then
+        local pos = BP().bankPosition
+        EUI_Bank:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
+    else
+        EUI_Bank:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 15, -100)
+    end
+    local bankScale = BP().bagScale or 1
+    EUI_Bank:SetScale(bankScale)
+    EUI_Bank:Show()
+    EUI_Bank:Raise()
+    EUI_Bank:RepinIconLevels()
+    ns.SettleWindowPos(EUI_Bank, "bankPosition")
+end
+-- Set initial size so frame is visible immediately
+local function SizeForOpen()
+    local gridW = GetBankColumns() * (SLOT_SIZE + SPACING)
+    EUI_Bank:SetWidth(GetBankSidebarWidth() + gridW
+        + (EUI_Bank.IsListMode() and 10 * 2 + SCROLLBAR_HIT_W + 2 or 15 * 2 - SPACING))
+    EUI_Bank:SetHeight(GetBankHeight())
+end
+
+-- What only works at a banker, hidden while the window shows saved banks alone
+local function SyncBankerButtons()
+    local live = not EUI_Bank._savedOnly
+    sortBtn:SetShown(live)
+    if EUI_Bank._bagsBtn then EUI_Bank._bagsBtn:SetShown(live) end
+    if bankBagsWindow and not live then bankBagsWindow:Hide() end
+end
+
+-- The bank window away from a banker, on the saved banks (_savedOnly): opens
+-- it, or closes it again. At a banker the live one stays
+function ns.ToggleSavedBank()
+    if EUI_Bank:IsShown() then
+        if EUI_Bank._savedOnly then EUI_Bank:Hide() else EUI_Bank:Raise() end
+        return
+    end
+    EUI_Bank._savedOnly = true
+    DiscoverBankTabs()
+    SyncBankerButtons()
+    PlaceAndShow()
+    SizeForOpen()
+    EUI_Bank:RefreshBank()
+    EUI_Bank:UpdateFooterGold()
+end
+
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("BANKFRAME_OPENED")
 eventFrame:RegisterEvent("BANKFRAME_CLOSED")
@@ -1798,30 +1847,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         -- WoW Forever's Gamepad interface style at login: Blizzard's bank
         -- (left in place) carries the D-pad navigation; ours stays closed.
         if ns.PadUIStandDown() then return end
+        if EUI_Bank._savedOnly then EUI_Bank:Hide() end
         -- Detect portable warbank (AccountBanker = warband only, no character bank)
         _warbandOnly = C_PlayerInteractionManager
             and C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.AccountBanker)
             or false
-        -- Position
-        EUI_Bank:ClearAllPoints()
-        if BP().bankPosition then
-            local pos = BP().bankPosition
-            EUI_Bank:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
-        else
-            EUI_Bank:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 15, -100)
-        end
         -- Clear search on open
         if EUI_Bank._searchBox then
             EUI_Bank._searchBox:SetText("")
             EUI_Bank._searchBox:ClearFocus()
         end
         EUI_Bags.ClearSearch()
-        local bankScale = BP().bagScale or 1
-        EUI_Bank:SetScale(bankScale)
-        EUI_Bank:Show()
-        EUI_Bank:Raise()
-        EUI_Bank:RepinIconLevels()
-        ns.SettleWindowPos(EUI_Bank, "bankPosition")
+        PlaceAndShow()
         -- Auto-open bags alongside bank if not already visible
         if EUI_Bags and not EUI_Bags:IsVisible() and ns.BagAutoWindowOn("bagAutoOpenWindows", "bank") then
             ns.ScaleBagsForOpen()  -- Window Scale, as the bag key's open path
@@ -1833,11 +1870,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
             -- The bags dim at once for a bank opening on its Warband's side
             if EUI_Bags:IsVisible() and ns.WarbandShown() then EUI_Bags:RefreshInventory() end
         end
-        -- Set initial size so frame is visible immediately
-        local gridW = GetBankColumns() * (SLOT_SIZE + SPACING)
-        EUI_Bank:SetWidth(GetBankSidebarWidth() + gridW
-            + (EUI_Bank.IsListMode() and 10 * 2 + SCROLLBAR_HIT_W + 2 or 15 * 2 - SPACING))
-        EUI_Bank:SetHeight(GetBankHeight())
+        SizeForOpen()
         -- Bank item data loads asynchronously after BANKFRAME_OPENED.
         -- Defer discovery + refresh to next frame via OnUpdate.
         if not EUI_Bank._openPoller then
@@ -1962,6 +1995,18 @@ EUI_Bank:SetScript("OnHide", function()
     ns.Hold.Release("bank")
     if EUI_BankTabConfigFrame then
         EUI_BankTabConfigFrame:Hide()
+    end
+    if EUI_Bank._savedOnly then
+        -- Alt-Z hides it too, and brings it back
+        if EUI_Bank:IsShown() then return end
+        EUI_Bank._savedOnly = nil
+        SyncBankerButtons()
+        if bankSearch:GetText() ~= "" then
+            bankSearch:SetText("")
+            bankSearch:ClearFocus()
+            EUI_Bags.ClearSearch()
+        end
+        return
     end
     if C_Bank then C_Bank.CloseBankFrame() end
     -- Clear warbank dim overlays on bags

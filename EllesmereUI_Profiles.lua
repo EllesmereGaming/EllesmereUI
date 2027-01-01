@@ -3445,7 +3445,7 @@ do
     })
     -- Bags, Nameplates, Raid & Party Frames, Group Finder, Minimap and Data Bars
     add({
-        "bagOfflineBank", "bagPinsPerCharacter", "bagAutoGold", "bagAutoGoldAmount", "bagAutoGoldChat",
+        "bagOfflineBank", "bagOfflineBankWindow", "bagPinsPerCharacter", "bagAutoGold", "bagAutoGoldAmount", "bagAutoGoldChat",
         "nameplateKeptCVars", "extraFramesKey", "groupFinder", "prioritizeFavoriteHearthstones",
     })
     -- Forever Essentials (with the tables of RESTORE_KEEP_FIELDS)

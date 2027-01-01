@@ -6,7 +6,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --      their bags and the sidebar counts/filters their stuff. bank in the
 --      bags sidebar (selection -3) shows their bank or the warbank.
 --    * bank window: same button and "Name's Bank". an alt's bank shows over
---      the live one, with their tabs over the live sidebar.
+--      the live one, with their tabs over the live sidebar. Away from a banker
+--      it opens on the saved banks alone (ns.ToggleSavedBank, an option).
 --
 --  each view is a panel over the window's item area. the bags lay out no live
 --  items under it, the bank's just fade out (alpha only, the secure buttons
@@ -1562,7 +1563,7 @@ if EUI_Bank then
             local _, _, _, _, barTop = bar:GetPoint(1)
             if barTop then top = barTop end
         end
-        Place(bankView, AltKey(bankView) and "bank" or nil, left or 0, -(top or -30), bottom or 30)
+        Place(bankView, (AltKey(bankView) or EUI_Bank._savedOnly) and "bank" or nil, left or 0, -(top or -30), bottom or 30)
         ns.FitWindowWidth(EUI_Bank)
     end
 
@@ -1591,8 +1592,11 @@ end
 function Offline.SyncButton()
     if not Offline.Enabled() then
         bagsView.key, bankView.key = nil, nil
-        if ns.GetSelection() == BANK_VIEW then I.SetSelectedCategoryIndex(ns.OpenBagViewIndex()) end
     end
+    if ns.GetSelection() == BANK_VIEW and (not Offline.Enabled() or Offline.BankInWindow()) then
+        I.SetSelectedCategoryIndex(ns.OpenBagViewIndex())
+    end
+    if EUI_Bank and EUI_Bank._savedOnly and not Offline.BankInWindow() then EUI_Bank:Hide() end
     if EUI_Bags:IsVisible() then EUI_Bags:RefreshInventory() end
     if EUI_Bank and EUI_Bank:IsShown() then EUI_Bank:RefreshBank() else SyncBank() end
 end
