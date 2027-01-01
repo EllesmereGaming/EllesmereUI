@@ -8,8 +8,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --
 --  The popup hears members (party chat of any addon or hand, and Rails in
 --  EUI_MythicTimer_KickPlates.lua) from a ready check in a Mythic dungeon until
---  the key or combat starts or you zone. Otherwise only READY_CHECK is
---  registered, and nothing while it is off.
+--  the key or combat starts or you zone. Otherwise only READY_CHECK and the
+--  zone-in, which forgets everyone, are registered; nothing while it is off.
 --------------------------------------------------------------------------------
 local _, ns = ...
 if not ns.KT_Refresh then return end
@@ -27,7 +27,7 @@ local ev = CreateFrame("Frame")
 local settings           -- the Kick Tracker settings, from its last refresh
 local cfg                -- the same while the popup is on, else nil
 local listening = false
-local heard = {}         -- member GUID -> the marker they told last
+local heard = {}         -- member GUID -> the marker they told last, by either way
 local kept = {}          -- member GUID -> the shared marker you chose to keep
 local names, clashers, free, taken = {}, {}, {}, {}
 local dimmer, win        -- the window and the (clear, click-through) frame that shows it
@@ -242,10 +242,7 @@ local function Take(marker, unit)
 end
 
 -- lit: the marker with the accent outline.
-local function ShowWindow(text, current, lit)
-    win.text:SetText(text)
-    win.keep._lbl:SetText(EllesmereUI.Lf("Keep %1$s", _G["RAID_TARGET_" .. current]))
-    shown = current
+local function PaintMarkers(lit)
     local ac = EllesmereUI.ELLESMERE_GREEN
     for i = 1, 8 do
         local btn, isTaken = win.icons[i], taken[i] ~= nil
@@ -259,6 +256,13 @@ local function ShowWindow(text, current, lit)
             btn.border:SetColor(1, 1, 1, 0.2)
         end
     end
+end
+
+local function ShowWindow(text, current, lit)
+    win.text:SetText(text)
+    win.keep._lbl:SetText(EllesmereUI.Lf("Keep %1$s", _G["RAID_TARGET_" .. current]))
+    shown = current
+    PaintMarkers(lit)
     LayoutButtons()
     if not dimmer:IsShown() then
         PlaceWindow()
@@ -274,7 +278,7 @@ function EllesmereUI.ToggleFocusMarker()
     wipe(taken)
     for i = 1, #PARTY do
         local guid = PlainString(UnitGUID(PARTY[i]))
-        local marker = guid and (ns.KT_MarkerOf(guid) or heard[guid])
+        local marker = guid and (heard[guid] or ns.KT_MarkerOf(guid))
         if marker then Take(marker, PARTY[i]) end
     end
     local mine = Announced() or EllesmereUI.GetFocusMacroMarker()
@@ -299,7 +303,11 @@ local function Evaluate()
         end
     end
     if #clashers == 0 then
-        if clash then dimmer:Hide() end
+        if clash then
+            dimmer:Hide()
+        elseif win and dimmer:IsShown() then
+            PaintMarkers(shown)
+        end
         return
     end
     for i = 1, 8 do
@@ -324,7 +332,13 @@ local function Stop()
         wipe(kept)
         if clash then dimmer:Hide() end
     end
-    if cfg then ev:RegisterEvent("READY_CHECK") else ev:UnregisterEvent("READY_CHECK") end
+    if cfg then
+        ev:RegisterEvent("READY_CHECK")
+        ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    else
+        ev:UnregisterAllEvents()
+        wipe(heard)
+    end
 end
 
 local function Listen()
@@ -344,7 +358,6 @@ local function Listen()
         ev:RegisterEvent("GROUP_ROSTER_UPDATE")
         ev:RegisterEvent("PLAYER_REGEN_DISABLED")
         ev:RegisterEvent("CHALLENGE_MODE_START")
-        ev:RegisterEvent("PLAYER_ENTERING_WORLD")
     end
     Evaluate()
 end
@@ -354,7 +367,10 @@ ev:SetScript("OnEvent", function(_, event, ...)
         Listen()
     elseif event == "GROUP_ROSTER_UPDATE" then
         Evaluate()
-    elseif event == "PLAYER_REGEN_DISABLED" or event == "CHALLENGE_MODE_START" or event == "PLAYER_ENTERING_WORLD" then
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        wipe(heard)
+        Stop()
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "CHALLENGE_MODE_START" then
         Stop()
     else
         local text, guid = PlainString((...)), PlainString((select(12, ...)))
@@ -366,9 +382,10 @@ end)
 -- A member told their marker (0: they have none now), in chat or, from
 -- Rails.Learn, on the addon channel.
 function ns.KT_ClashHeard(guid, marker)
-    if not listening or guid == UnitGUID("player") then return end
-    if not ns.KT_InMythicDungeon() then return Stop() end
+    if not cfg or guid == UnitGUID("player") then return end
     heard[guid] = marker > 0 and marker or nil
+    if not listening then return end
+    if not ns.KT_InMythicDungeon() then return Stop() end
     Evaluate()
 end
 
