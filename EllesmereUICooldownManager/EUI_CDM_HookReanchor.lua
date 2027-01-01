@@ -2465,6 +2465,7 @@ local function CollectAndReanchor()
     -- An override's range tint follows its spell onto the frame Blizzard
     -- gave it this time (EUI_CDM_Rotation.lua).
     if ns.ReapplyOverrideRanges then ns.ReapplyOverrideRanges() end
+    if ns.CDM_ImmuneMarksPlaced then ns.CDM_ImmuneMarksPlaced() end
     -- A settings apply asked for one buff ticker pass after the placement it
     -- queued (_ECME_Apply): the placeholders shown here take Desaturate Off CD.
     -- So does an icon placed above that is to glow.

@@ -741,6 +741,13 @@ local DEFAULTS = {
             -- Off by default: opt-in, and off means the gate in StartNativeGlow
             -- is a single boolean test that never fires.
             glowsOnlyInCombat = false,
+            -- Show Immune Indicator (global): size and dim in percent.
+            immuneMarks = false,
+            immuneMarkBlocked = true,
+            immuneMarkLikely = true,
+            immuneMarkSize = 45,
+            immuneMarkDim = 20,
+            immuneMarkCorner = "TOPRIGHT",
             -- The glow type a new Bar Glow entry starts with (ns.GLOW_STYLES index).
             defaultBarGlowStyle = 1,
             -- Rotation Assist uses Blizzard's native highlight until the user
