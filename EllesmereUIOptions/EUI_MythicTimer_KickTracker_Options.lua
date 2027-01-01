@@ -294,6 +294,20 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           tooltip="Use {marker} where your raid marker goes.",
           disabled=Off, disabledTooltip=REQ,
           onClick=EditAnnounceText });  y = y - h
+    EllesmereUI.BuildInlineCog(row._leftRegion, { tip = "Announce Settings",
+        title = "Focus Announce",
+        disabled = AnnounceOff, disabledTooltip = "Focus Announce",
+        rows = {
+            { type="toggle", label="Marker Clash Popup",
+              tooltip="Offers a free marker when someone announces yours at a ready check.",
+              get=function() return Get("clashPopup", false) == true end,
+              set=function(v) Set("clashPopup", v and true or false) end },
+            { type="toggle", label="Update Focus Macro",
+              tooltip="A new Focus Announce marker also changes the Set Focus macro's.",
+              get=function() return Get("macroMarker", false) == true end,
+              set=function(v) Set("macroMarker", v and true or false) end },
+        },
+    })
     -- The red warning on the dropdown while the nameplate icons are on with
     -- no marker set (the standard empty-selection warning), with a dismiss
     -- button beside it that waves it off for good, account-wide.
@@ -312,18 +326,6 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
                 end })
         end
     end
-
-    _, h = W:DualRow(parent, y,
-        { type="toggle", text="Marker Clash Popup",
-          tooltip="Offers a free marker when someone announces yours at a ready check.",
-          disabled=AnnounceOff, disabledTooltip="Focus Announce",
-          getValue=function() return Get("clashPopup", false) == true end,
-          setValue=function(v) Set("clashPopup", v and true or false) end },
-        { type="toggle", text="Update Focus Macro",
-          tooltip="A new Focus Announce marker also changes the Set Focus macro's.",
-          disabled=AnnounceOff, disabledTooltip="Focus Announce",
-          getValue=function() return Get("macroMarker", false) == true end,
-          setValue=function(v) Set("macroMarker", v and true or false) end });  y = y - h
 
     -- The rest of the page exists only while the feature is on.
     if On() then

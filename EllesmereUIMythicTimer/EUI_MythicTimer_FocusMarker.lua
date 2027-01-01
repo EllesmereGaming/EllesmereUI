@@ -79,7 +79,7 @@ end
 
 local function BuildWindow()
     dimmer, win = EllesmereUI.BuildPopupShell("EUIFocusMarker", {
-        w = WIN_W, h = WIN_H, bump = 1, strata = "DIALOG", dimAlpha = 0, clamp = true,
+        w = WIN_W, h = WIN_H, bump = 1.5, strata = "DIALOG", dimAlpha = 0, clamp = true,
         windowLook = true, onEscape = Close,
     })
     dimmer:Hide()
@@ -88,7 +88,7 @@ local function BuildWindow()
     dimmer:EnableMouseWheel(false)
     dimmer:SetScript("OnHide", function() clash = false end)
     win:ClearAllPoints()
-    win:SetPoint("TOP", UIParent, "TOP", 0, -160)
+    win:SetPoint("TOP", UIParent, "TOP", 0, -110)
 
     local barH = EllesmereUI.POPUP_TOP_BAR_H
     local title = EllesmereUI.MakeFont(win, 12, nil, 1, 1, 1)
