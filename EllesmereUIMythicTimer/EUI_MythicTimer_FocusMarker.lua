@@ -32,7 +32,10 @@ local kept = {}          -- member GUID -> the shared marker you chose to keep
 local names, clashers, free, taken = {}, {}, {}, {}
 local dimmer, win        -- the window and the (clear, click-through) frame that shows it
 local clash = false      -- the window is up for a clash, not opened by hand
-local shown              -- the marker the window opened with: what Keep and Create name
+local shown              -- the marker the window opened with
+local made = false       -- the macro was made here and not dragged out yet
+local held = false       -- still open after a pick, for the macro step
+local declined = false   -- closed while held: picks close the window again
 
 -- The one raid marker a chat line names ("{rt8}", "{skull}", the client's own
 -- names), or nil: a line with several is a kill order, not a claim. In plain
@@ -65,8 +68,21 @@ local function Close()
     dimmer:Hide()
 end
 
-local function Pick(marker)
+-- What the Set Focus macro still needs, as the macro button's label, or nil.
+local function MacroStep()
+    if GetMacroIndexByName("EUI_Focus") == 0 then return EllesmereUI.L("Create Macro") end
+    local _, marks = EllesmereUI.GetFocusMacroMarker()
+    if not marks then return EllesmereUI.L("Enable Auto Mark") end
+    if made then return EllesmereUI.L("Drag to Action Bars") end
+end
+
+local function Dismiss()
+    if held and MacroStep() then declined = true end
+    made = false
     Close()
+end
+
+local function Apply(marker)
     EllesmereUI.SetFocusMacroMarker(marker)
     local announced = Announced()
     if not announced or announced == marker then return end
@@ -76,6 +92,16 @@ local function Pick(marker)
     ns.KT_AnnounceNow()
     local panel = EllesmereUI._mainFrame
     if panel and panel:IsShown() then EllesmereUI:RefreshPage() end
+end
+
+-- The window stays open while the macro needs a step, until declined once.
+local function Pick(marker)
+    Close()
+    Apply(marker)
+    if MacroStep() and not declined then
+        EllesmereUI.ToggleFocusMarker()
+        held = true
+    end
 end
 
 -- Hung from its top edge, so it grows downward; offsets in UIParent units.
@@ -98,35 +124,44 @@ local function SaveWindow()
     PlaceWindow()
 end
 
--- Keep only for a clash, Create only while the Set Focus macro is missing.
+-- Keep only for a clash, the macro button only while a step is left.
 local function LayoutButtons()
-    local missing = GetMacroIndexByName("EUI_Focus") == 0
+    local step = MacroStep()
     win.keep:SetShown(clash)
-    win.create:SetShown(missing)
-    local both = clash and missing
+    win.macro:SetShown(step ~= nil)
+    win.macro._lbl:SetText(step or "")
+    local both = clash and step
     win.keep:ClearAllPoints()
-    win.create:ClearAllPoints()
+    win.macro:ClearAllPoints()
     win.keep:SetPoint("BOTTOM", both and -70 or 0, 13)
-    win.create:SetPoint("BOTTOM", both and 70 or 0, 13)
-    win:SetHeight((clash or missing) and WIN_H_BUTTONS or WIN_H)
+    win.macro:SetPoint("BOTTOM", both and 70 or 0, 13)
+    win:SetHeight((clash or step) and WIN_H_BUTTONS or WIN_H)
 end
 
-local function CreateFocusMacro()
-    EllesmereUI.SetFocusMacroMarker(shown, true)
+local function MacroButton()
+    if InCombatLockdown() then return end
+    if made then
+        PickupMacro(GetMacroIndexByName("EUI_Focus"))
+        made = false
+    else
+        local missing = GetMacroIndexByName("EUI_Focus") == 0
+        EllesmereUI.SetFocusMacroMarker(shown, true)
+        made = missing and GetMacroIndexByName("EUI_Focus") ~= 0
+    end
     LayoutButtons()
 end
 
 local function BuildWindow()
     dimmer, win = EllesmereUI.BuildPopupShell("EUIFocusMarker", {
         w = WIN_W, h = WIN_H, bump = 1.5, strata = "DIALOG", dimAlpha = 0, clamp = true,
-        windowLook = true, onEscape = Close,
+        windowLook = true, onEscape = Dismiss,
     })
     dimmer:Hide()
     -- A small window, not a dialog: the ready check behind it keeps its clicks.
     dimmer:EnableMouse(false)
     dimmer:EnableMouseWheel(false)
     dimmer:HookScript("OnHide", function()
-        clash = false
+        clash, held = false, false
         win:StopMovingOrSizing()
     end)
     win:SetMovable(true)
@@ -151,7 +186,7 @@ local function BuildWindow()
     x:SetAlpha(0.75)
     close:SetScript("OnEnter", function() x:SetAlpha(1) end)
     close:SetScript("OnLeave", function() x:SetAlpha(0.75) end)
-    close:SetScript("OnClick", Close)
+    close:SetScript("OnClick", Dismiss)
 
     win.text = EllesmereUI.MakeFont(win, 12, nil, 1, 1, 1, 0.85)
     EllesmereUI.ApplyModuleFontFamily(win.text, nil, 12, FONT_KEY)
@@ -192,10 +227,11 @@ local function BuildWindow()
     win.keep = EllesmereUI.MakePopupButton(win, "BOTTOM", win, "BOTTOM", 0, 13,
         1, 1, 1, 0.7,  1, 1, 1, 0.9,  1, 1, 1, 0.5,  1, 1, 1, 0.6)
     win.keep:SetScript("OnClick", Close)
-    win.create = EllesmereUI.MakePopupButton(win, "BOTTOM", win, "BOTTOM", 0, 13,
+    win.macro = EllesmereUI.MakePopupButton(win, "BOTTOM", win, "BOTTOM", 0, 13,
         ac.r, ac.g, ac.b, 0.9,  ac.r, ac.g, ac.b, 1,  ac.r, ac.g, ac.b, 0.9,  ac.r, ac.g, ac.b, 1)
-    win.create:SetScript("OnClick", CreateFocusMacro)
-    win.create._lbl:SetText(EllesmereUI.L("Create Macro"))
+    win.macro:SetScript("OnClick", MacroButton)
+    win.macro:RegisterForDrag("LeftButton")
+    win.macro:SetScript("OnDragStart", function() if made then MacroButton() end end)
 end
 
 -- Notes who told marker (the red buttons and their tooltip).
@@ -233,7 +269,7 @@ end
 -- The Quickdraw entry: yours is lit.
 function EllesmereUI.ToggleFocusMarker()
     if not win then BuildWindow() end
-    if dimmer:IsShown() then return Close() end
+    if dimmer:IsShown() then return Dismiss() end
     clash = false
     wipe(taken)
     for i = 1, #PARTY do
