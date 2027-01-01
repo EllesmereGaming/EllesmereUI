@@ -77,6 +77,26 @@ local function Pick(marker)
     if panel and panel:IsShown() then EllesmereUI:RefreshPage() end
 end
 
+-- Hung from its top edge, so it grows downward; offsets in UIParent units.
+local function PlaceWindow()
+    local pos = settings and settings.windowPos
+    local s = win:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    win:ClearAllPoints()
+    win:SetPoint("TOP", UIParent, "TOP", (pos and pos.x or 0) / s, (pos and pos.y or -140) / s)
+end
+
+local function SaveWindow()
+    win:StopMovingOrSizing()
+    if settings then
+        local s = win:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        settings.windowPos = {
+            x = win:GetCenter() * s - UIParent:GetCenter(),
+            y = win:GetTop() * s - UIParent:GetTop(),
+        }
+    end
+    PlaceWindow()
+end
+
 local function BuildWindow()
     dimmer, win = EllesmereUI.BuildPopupShell("EUIFocusMarker", {
         w = WIN_W, h = WIN_H, bump = 1.5, strata = "DIALOG", dimAlpha = 0, clamp = true,
@@ -86,9 +106,16 @@ local function BuildWindow()
     -- A small window, not a dialog: the ready check behind it keeps its clicks.
     dimmer:EnableMouse(false)
     dimmer:EnableMouseWheel(false)
-    dimmer:SetScript("OnHide", function() clash = false end)
-    win:ClearAllPoints()
-    win:SetPoint("TOP", UIParent, "TOP", 0, -110)
+    dimmer:SetScript("OnHide", function()
+        clash = false
+        win:StopMovingOrSizing()
+    end)
+    win:SetMovable(true)
+    win:SetClampedToScreen(true)
+    win:SetDontSavePosition(true)
+    win:RegisterForDrag("LeftButton")
+    win:SetScript("OnDragStart", win.StartMoving)
+    win:SetScript("OnDragStop", SaveWindow)
 
     local barH = EllesmereUI.POPUP_TOP_BAR_H
     local title = EllesmereUI.MakeFont(win, 12, nil, 1, 1, 1)
@@ -180,7 +207,10 @@ local function ShowWindow(text, current, list, lit)
         btn:Show()
     end
     LayoutButtons()
-    dimmer:Show()
+    if not dimmer:IsShown() then
+        PlaceWindow()
+        dimmer:Show()
+    end
 end
 
 local ALL = { 1, 2, 3, 4, 5, 6, 7, 8 }
