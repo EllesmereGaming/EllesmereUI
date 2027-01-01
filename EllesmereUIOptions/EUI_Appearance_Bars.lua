@@ -49,6 +49,11 @@ local RepaintPreview
 --  resource colors inside the color getters, reaching every module with no
 --  extra wiring.
 -------------------------------------------------------------------------------
+-- Dark Mode belongs to three modules: a standalone build of another one has no
+-- half for it (what it darkens stands on the Colors tab there), and Resource
+-- Bars' own no opacities (EllesmereUI._Offers, EllesmereUI_Panel.lua).
+local HAS_DARK = EllesmereUI._Offers("dark")
+local HAS_OPACITY = EllesmereUI._Offers("dark", "opacity")
 -- The active profile's Dark Mode table, read only: the preview kit's reader
 -- (a read never makes one). Defaults per field.
 local DMRead = PK.DarkPalette
@@ -109,7 +114,7 @@ local function DMCogSections()
                 EllesmereUI.RefreshDarkMode()
             end }
     end
-    return {
+    local sections = {
         { title = "Dark Mode Fill", rows = {
             Opacity("fillA", "Fill Opacity"),
             Color("fill", "Fill Color") } },
@@ -122,6 +127,14 @@ local function DMCogSections()
             Darken("powerDarken", "Power"),
             Darken("powerBgDarken", "BG Power", "Darkens power-colored bar backgrounds.") } },
     }
+    if not HAS_OPACITY then
+        table.remove(sections[1].rows, 1)
+        table.remove(sections[2].rows, 1)
+        table.remove(sections[3].rows)       -- power-colored backgrounds are the frames' own
+    elseif not EllesmereUI._Offers("resource") then
+        table.remove(sections[3].rows, 2)
+    end
+    return sections
 end
 
 -- The FILL row's Dark Mode half (rgn): one checkbox dropdown with each
@@ -282,13 +295,14 @@ local function BuildBars(host)
     local np = G(EllesmereUI.L("Nameplates"), { EllesmereUINameplates = true }, 140, 13)
     NewBar(np, 0, 0, 140, 13, 0.71, 0.78, 0.25, 0.18, nil, nil, "71%")
 
+    -- Two styles in one module: each sample carries its own part's style key.
     local rb = G(EllesmereUI.L("Resource & Cast Bars"), { EllesmereUIResourceBars = true }, 162, 44)
     for i = 1, 5 do
         local on = i <= 3
-        NewBar(rb, (i - 1) * 33, 0, 30, 8, on and 1 or 0, 0.95, 0.9, 0.6)
+        NewBar(rb, (i - 1) * 33, 0, 30, 8, on and 1 or 0, 0.95, 0.9, 0.6).style = "resourcebars"
     end
-    NewBar(rb, 0, 13, 162, 5, 0.4, 0.85, 0.85, 0.85)
-    NewBar(rb, 0, 23, 162, 13, 0.58, 0.9, 0.73, 0.25, nil, nil, heal .. " 1.4")
+    NewBar(rb, 0, 13, 162, 5, 0.4, 0.85, 0.85, 0.85).style = "resourcebars"
+    NewBar(rb, 0, 23, 162, 13, 0.58, 0.9, 0.73, 0.25, nil, nil, heal .. " 1.4").style = "castbar"
 
     local dm = G(EllesmereUI.L("Damage Meters"), { EllesmereUIDamageMeters = true }, 156, 59)
     local ROWS = { { "PALADIN", 1, "1. " .. PlayerName(), "412K" },
@@ -312,10 +326,11 @@ local function PaintBarGroup(grp, r, v, stock)
     local d = dark and DMRead()
     local DM_DEF = EllesmereUI.DEFAULT_DARK_MODE
     local tex = PK.TexturePath(v.texture)
-    local style = stock and "solid" or (v.borderStyle or "solid")
-    local radius = stock and PK.STOCK_RADIUS or (tonumber(v.radius) or 0)
     for _, piece in ipairs(grp.bars) do
         local bar = piece.bar
+        local plain = stock or (piece.style and Looks.StockLabel(r.def, piece))
+        local style = plain and "solid" or (v.borderStyle or "solid")
+        local radius = plain and PK.STOCK_RADIUS or (tonumber(v.radius) or 0)
         bar:SetStatusBarTexture(tex)
         if dark then
             -- The palette at its own opacities, as the frames draw it.
@@ -328,7 +343,7 @@ local function PaintBarGroup(grp, r, v, stock)
             piece.bg:SetColorTexture(0.063, 0.063, 0.063, 1)
         end
         piece.textures[2] = bar:GetStatusBarTexture()
-        if stock then PK.StockBorder(piece.bdr) else PK.Border(piece.bdr, v.borderStyle, v.borderSize, v.borderColor) end
+        if plain then PK.StockBorder(piece.bdr) else PK.Border(piece.bdr, v.borderStyle, v.borderSize, v.borderColor) end
         EllesmereUI.RoundCorners(bar, radius, { style = style, border = piece.bdr,
             roots = NO_ROOTS, textures = piece.textures })
     end
@@ -369,9 +384,12 @@ local function PerModuleExtra(parent, y, W)
     end
     -- Only while a module renders another style (latched for the session).
     if Looks.BannerText(TAB) then
-        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI.L("A module on Blizzard Style starts from the game's own bar fill, and the Unit Frames cast bar keeps it."))
+        y = EllesmereUI.BuildNoteRow(parent, y, EllesmereUI._IS_STANDALONE
+            and EllesmereUI.L("Blizzard Style starts from the game's own bar fill, and a cast bar on that style keeps it.")
+            or EllesmereUI.L("A module on Blizzard Style starts from the game's own bar fill, and every cast bar on that style keeps it."))
     end
-    local _, h = W:SectionHeader(parent, "EACH MODULE'S OWN TEXTURES", y);  y = y - h
+    if not EllesmereUI._Offers("cards", TAB) then return y end
+    local _, h = W:SectionHeader(parent, EllesmereUI._IS_STANDALONE and "OWN TEXTURES" or "EACH MODULE'S OWN TEXTURES", y);  y = y - h
     return _G._EUI_BuildTextureCards(parent, y, BAR_TEXTURE_CARDS)
 end
 
@@ -382,8 +400,9 @@ function _G._EUI_BuildAppearanceBarsPage(pageName, parent, yOffset)
 
     parent._showRowDivider = true
 
-    y = Looks.BuildStyleBanner(parent, y, TAB,
-        EllesmereUI.L("Bar textures and Dark Mode reach every style."))
+    y = Looks.BuildStyleBanner(parent, y, TAB, HAS_DARK
+        and EllesmereUI.L("Bar textures and Dark Mode reach every style.")
+        or EllesmereUI.L("Bar textures reach every style."))
     y = Looks.BuildPreview(parent, y, TAB)
     y = Looks.BuildLookRows(parent, y, TAB)
 
@@ -391,19 +410,19 @@ function _G._EUI_BuildAppearanceBarsPage(pageName, parent, yOffset)
     _, h = W:SectionHeader(parent, "FILL", y);  y = y - h
     local fillRow
     fillRow, h = W:DualRow(parent, y, Looks.ControlCfg(TAB, "texture"),
-        { type = "dropdown", text = "Dark Mode",
+        HAS_DARK and { type = "dropdown", text = "Dark Mode",
           values = { ["_placeholder"] = "..." }, order = { "_placeholder" },
           getValue = function() return "_placeholder" end,
-          setValue = function() end });  y = y - h
+          setValue = function() end } or EllesmereUI.BlankRowCfg());  y = y - h
     -- Bar Texture's options undo steps keep each module's own texture, as
     -- the look rows do (Dark Mode keeps its own undo root).
     if fillRow then fillRow._leftRegion._undoRecord = Looks.UndoRecord end
-    BuildDarkModeHalf(fillRow._rightRegion)
+    if HAS_DARK then BuildDarkModeHalf(fillRow._rightRegion) end
     y = Looks.BuildNoteSlot(parent, y, TAB, { "texture" })
 
     y = Looks.BuildPerModule(parent, y, W, TAB, PerModuleExtra)
     -- The active theme (EUI_Appearance_Theme.lua).
-    y = _G._EUI_BuildAppearanceThemeFooter(parent, y)
+    y = Looks.BuildThemeFooter(parent, y)
 
     -- Framework contract: return the positive total content height.
     return math.abs(y)

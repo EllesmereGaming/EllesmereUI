@@ -52,7 +52,7 @@ function EAB:ApplyBordersForBar(barKey)
     if s.borderClassColor then
         local _, classToken = UnitClass("player")
         if classToken then
-            local cc = RAID_CLASS_COLORS[classToken]
+            local cc = EllesmereUI.GetOwnClassColor(classToken)
             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
         end
     end
@@ -124,7 +124,7 @@ function EAB:ApplyShapesForBar(barKey, artOnly)
     local brdR, brdG, brdB, brdA = brdColor.r, brdColor.g, brdColor.b, brdColor.a or 1
     if s.borderClassColor then
         local _, ct = UnitClass("player")
-        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end end
+        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end end
     end
     local buttons = barButtons[barKey]
     if not buttons then return end
@@ -321,13 +321,30 @@ end
 -- Out-of-range keybind text. Blizzard paints a button's keybind red while its action is out
 -- of range (ActionButton_UpdateRangeIndicator) and repaints it only when that state changes,
 -- so a color write of ours has to put the red back. hkOut[btn] is Blizzard's last answer for
--- a button, noted by a post-hook Blizzard calls per button on a range change only: the
--- color-only pass reads it and asks the game nothing. The hook goes in with the first bar
--- that has a custom keybind color, the one case that pass repaints.
+-- a button, noted by a post-hook Blizzard calls per button on a range change only (which
+-- also puts the custom color back over Blizzard's white): the color-only pass reads it and
+-- asks the game nothing. The hook goes in with the first bar that has a custom keybind
+-- color, the one case that pass repaints.
 local hkOut = setmetatable({}, { __mode = "k" })
+
+-- The bar's custom keybind color, or nil while it is hidden or on the default white.
+local function CustomKeybindColor(barKey)
+    local bars = EAB.db and EAB.db.profile and EAB.db.profile.bars
+    local s = bars and bars[barKey]
+    local c = s and not s.hideKeybind and s.keybindFontColor
+    if c and (c.r ~= 1 or c.g ~= 1 or c.b ~= 1) then return c end
+end
+
 local function NoteHotkeyRange(btn, checksRange, inRange)
-    if buttonToBar[btn] then
-        hkOut[btn] = (checksRange and not inRange) or nil
+    local info = buttonToBar[btn]
+    if not info then return end
+    local out = (checksRange and not inRange) or nil
+    hkOut[btn] = out
+    -- In range, or no range check: Blizzard just painted the keybind white, so
+    -- put the custom color back at the same moment (combat range flips included).
+    if not out and btn.HotKey then
+        local c = CustomKeybindColor(info.barKey)
+        if c then btn.HotKey:SetTextColor(c.r, c.g, c.b) end
     end
 end
 -- The game's own answer for a button with an action slot (it also seeds the note once the
@@ -474,22 +491,27 @@ end
 -- ApplyFonts. Re-applies ONLY the color -- no fonts, no anchors -- and does no
 -- button work at all for bars on the default white. A button Blizzard last
 -- reported out of range (hkOut) keeps its red.
-function EAB:ReapplyHotkeyColors()
-    local bars = self.db and self.db.profile and self.db.profile.bars
-    if not bars then return end
-    for barKey, buttons in pairs(barButtons) do
-        local s = bars[barKey]
-        local c = s and not s.hideKeybind and s.keybindFontColor
-        if c and (c.r ~= 1 or c.g ~= 1 or c.b ~= 1) then
-            local rr, rg, rb = RED_FONT_COLOR:GetRGB()
-            for i = 1, #buttons do
-                local btn = buttons[i]
-                local hk = btn and btn.HotKey
-                if hk then
-                    if hkOut[btn] then hk:SetTextColor(rr, rg, rb) else hk:SetTextColor(c.r, c.g, c.b) end
-                end
-            end
+-- liveRange: the bar just paged, so hkOut still holds the old actions' answers;
+-- ask the game per button instead.
+function EAB:ReapplyBarHotkeyColors(barKey, liveRange)
+    local buttons = barButtons[barKey]
+    local c = buttons and CustomKeybindColor(barKey)
+    if not c then return end
+    local rr, rg, rb = RED_FONT_COLOR:GetRGB()
+    for i = 1, #buttons do
+        local btn = buttons[i]
+        local hk = btn and btn.HotKey
+        if hk then
+            local out
+            if liveRange then out = HotkeyOutOfRange(btn) else out = hkOut[btn] end
+            if out then hk:SetTextColor(rr, rg, rb) else hk:SetTextColor(c.r, c.g, c.b) end
         end
+    end
+end
+
+function EAB:ReapplyHotkeyColors()
+    for barKey in pairs(barButtons) do
+        self:ReapplyBarHotkeyColors(barKey)
     end
 end
 
@@ -653,7 +675,7 @@ end
 -- at 0) on one bar's buttons, or every bar's with no key, so an options change
 -- applies on click instead of waiting for the next count event. Alpha only --
 -- the count TEXT stays whatever its owners last wrote. Cold path: options
--- clicks only.
+-- clicks and a bar's page change.
 function EAB:RefreshCountVisibility(barKey)
     if not (C_ActionBar and C_ActionBar.GetActionDisplayCount) then return end
     for _, info in ipairs(BAR_CONFIG) do
@@ -663,7 +685,7 @@ function EAB:RefreshCountVisibility(barKey)
                 for _, btn in ipairs(btns) do
                     if btn.Count then
                         local action = btn:GetAttribute("action")
-                        if action and HasAction(action) then
+                        if action and C_ActionBar.HasAction(action) then
                             -- The count alpha finds the bar by this key.
                             local fd = EFD(btn)
                             fd.barKey = info.key
@@ -681,13 +703,29 @@ function EAB:RefreshAllCounts()
     self:RefreshCountVisibility()
 end
 
+-- A bar's page edge (the state-page hook in EUI_ActionBars_Bars.lua): the alpha
+-- goes by the action a button shows now, and ACTIONBAR_PAGE_CHANGED's pass runs
+-- on the old page's. With none of the settings on every count shows already.
+ns._eabCountPageEdge = function(barKey)
+    local p = EAB.db.profile
+    local s = p.bars[barKey]
+    if p.hideZeroCount or (s and (s.hideChargeCount or s.hideStackCount or s.hideItemCount)) then
+        EAB:RefreshCountVisibility(barKey)
+    end
+end
+
 -- Re-apply "Alpha on Cooldown" across every action button: on setting change (immediate
 -- feedback plus a clean restore to full alpha at 100) and on the main apply. Same
 -- secret-safe curve detection as the live ACTIONBAR_UPDATE_COOLDOWN handler.
-function EAB:ApplyCDAlphaAll()
+-- changedOnly (the main apply) writes nothing while the setting is at 100 and was
+-- at 100 when this last ran.
+function EAB:ApplyCDAlphaAll(changedOnly)
     local pdb = self.db and self.db.profile
     local cdAlpha = (pdb and pdb.alphaWhenOnCD) or 100
     local on = cdAlpha ~= 100
+    local was = ns._eabCDAlphaOn
+    ns._eabCDAlphaOn = on
+    if changedOnly and not on and not was then return end
     -- This used to carry its own copy of the on-cooldown test, and the copy
     -- drifted: it treated ANY charge spell as being on a real cooldown, so
     -- touching the slider (or any full apply) during a GCD dimmed every charge

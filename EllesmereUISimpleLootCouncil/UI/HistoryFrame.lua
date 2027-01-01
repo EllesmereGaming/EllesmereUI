@@ -797,7 +797,12 @@ function HistoryFrame.PasteKept(text, imported)
     return rest
 end
 
-local function ShowPasteWindow()
+
+local function TogglePasteWindow()
+    if pasteFrame and pasteFrame:IsShown() then
+        pasteFrame:Hide()
+        return
+    end
     if not pasteFrame then
         local f = S.Window("SimpleLootCouncilHistoryImportFrame", "historyImport",
             660, 420, T["Import loot history CSV"])
@@ -1010,7 +1015,7 @@ local function ShowPasteWindow()
         pasteFrame.status:SetText("")
         pasteFrame.edit:SetText("")
     end
-    pasteFrame:RestorePosition()
+    pasteFrame:PlaceCentred()
     pasteFrame:Show()
     pasteFrame.edit:SetFocus()
 end
@@ -1191,7 +1196,7 @@ local function Build()
             S.ContextMenu(self, items)
             return
         end
-        addon.ShowHistoryCSV()
+        addon.ShowHistoryCSV(nil, self)
     end)
     exportButton:HookScript("OnEnter", function(self)
         S.AboveTooltip(self)
@@ -1210,7 +1215,7 @@ local function Build()
 
     local pasteButton = S.Button(footer, T["Import CSV"])
     P.Point(pasteButton, "RIGHT", exportButton, "LEFT", -S.size.GAP, 0)
-    pasteButton:SetScript("OnClick", ShowPasteWindow)
+    pasteButton:SetScript("OnClick", TogglePasteWindow)
     P.Point(summaryText, "RIGHT", pasteButton, "LEFT", -S.size.GAP, 0)
 
 

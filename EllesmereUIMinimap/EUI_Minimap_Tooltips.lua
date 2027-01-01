@@ -20,26 +20,26 @@ I.moEvaluateSetters[#I.moEvaluateSetters + 1] = function(v) MO_Evaluate = v end
 
 -------------------------------------------------------------------------------
 --  Friends Online indicator: guild, BNet favorites and BNet/character friends on
---  hover. Zero background work -- all data is read live when the tooltip opens.
+--  hover. No background work: the data is read when the tooltip opens, the hover
+--  asks the server for fresh guild / friend zones, and only the open tooltip listens.
 -------------------------------------------------------------------------------
 local FRIENDS_ATLAS = "housefinder_neighborhood-friends-icon"
 
 local function GatherOnlineFriends()
     local guild, favorites, friends = {}, {}, {}
+    -- One character on two lists is told by its GUID: a namesake is someone else.
     local seenBNet = {}
-    local myName = UnitName("player")
     -- Notes are stored raw: the tooltip cleans only the rows it shows, and only with Show Notes on.
 
     if IsInGuild and IsInGuild() then
         local total = GetNumGuildMembers() or 0
+        local myGUID = UnitGUID("player")
         for i = 1, total do
-            local name, _, _, level, _, zone, publicNote, _, online, _, classFile = GetGuildRosterInfo(i)
-            if online and name then
+            local name, _, _, level, _, zone, publicNote, _, online, _, classFile, _, _, _, _, _, guid = GetGuildRosterInfo(i)
+            if online and name and guid ~= myGUID then
                 local short = name:match("^([^%-]+)") or name
-                if short ~= myName then
-                    -- Fix "Name-Realm-Realm" to "Name-Realm"
-                    guild[#guild + 1] = { name = short, full = EllesmereUI.BuildFullName(name) or name, class = classFile, zone = zone or "", level = level, note = publicNote, kind = "guild" }
-                end
+                -- Fix "Name-Realm-Realm" to "Name-Realm"
+                guild[#guild + 1] = { name = short, full = EllesmereUI.BuildFullName(name) or name, guid = guid, class = classFile, zone = zone or "", level = level, note = publicNote, kind = "guild" }
             end
         end
     end
@@ -51,6 +51,7 @@ local function GatherOnlineFriends()
             local gameInfo = acct.gameAccountInfo
             if gameInfo and gameInfo.isOnline and gameInfo.clientProgram == "WoW" then
                 local charName = gameInfo.characterName
+                if charName == "" then charName = nil end -- no character, as nil
                 local classFile = (gameInfo.classFilename ~= "" and gameInfo.classFilename)
                     or EllesmereUI.ClassTokenFromLocalized(gameInfo.className)
                 if gameInfo.classID and C_CreatureInfo and C_CreatureInfo.GetClassInfo then
@@ -58,14 +59,18 @@ local function GatherOnlineFriends()
                     if ci and ci.classFile then classFile = ci.classFile end
                 end
                 local zone = gameInfo.areaName or ""
-                -- Fix "Name-Realm-Realm" to "Name-Realm"
-                local full = EllesmereUI.BuildFullName(charName, gameInfo.realmName) or charName
+                -- Fix "Name-Realm-Realm" to "Name-Realm". None for a character of another
+                -- WoW version: nobody to invite here (a whisper goes by Battle.net name).
+                local full = (gameInfo.wowProjectID == WOW_PROJECT_ID or gameInfo.wowProjectID == nil)
+                    and (EllesmereUI.BuildFullName(charName, gameInfo.realmName) or charName) or nil
                 -- Battle tag without the #discriminator (fall back to accountName/RealID)
                 local rawTag = acct.battleTag or acct.accountName
                 local tagName = rawTag and rawTag:match("^([^#]+)") or rawTag
                 local entry = {
                     name = charName or tagName or "???",
                     full = full,
+                    noChar = not charName,
+                    guid = gameInfo.playerGuid,
                     class = classFile,
                     zone = zone,
                     level = gameInfo.characterLevel,
@@ -76,7 +81,7 @@ local function GatherOnlineFriends()
                     note = acct.note,
                     kind = "bnet",
                 }
-                if charName then seenBNet[charName] = true end
+                if entry.guid then seenBNet[entry.guid] = true end
                 if acct.isFavorite then
                     favorites[#favorites + 1] = entry
                 else
@@ -92,10 +97,11 @@ local function GatherOnlineFriends()
         local info = C_FriendList.GetFriendInfoByIndex(i)
         if info and info.connected then
             local charName = info.name
-            if charName and not seenBNet[charName] then
+            if charName and not seenBNet[info.guid] then
                 friends[#friends + 1] = {
                     name = charName:match("^([^%-]+)") or charName,
                     full = EllesmereUI.BuildFullName(charName) or charName,
+                    guid = info.guid,
                     class = EllesmereUI.ClassTokenFromLocalized(info.className),
                     zone = info.area or "",
                     level = info.level,
@@ -108,12 +114,14 @@ local function GatherOnlineFriends()
 
     -- Guild members are removed from the friends lists to avoid duplicates.
     local guildSet = {}
-    for _, g in ipairs(guild) do guildSet[g.name] = true end
+    for _, g in ipairs(guild) do
+        if g.guid then guildSet[g.guid] = true end
+    end
     for i = #friends, 1, -1 do
-        if guildSet[friends[i].name] then table.remove(friends, i) end
+        if guildSet[friends[i].guid] then table.remove(friends, i) end
     end
     for i = #favorites, 1, -1 do
-        if guildSet[favorites[i].name] then table.remove(favorites, i) end
+        if guildSet[favorites[i].guid] then table.remove(favorites, i) end
     end
 
     -- Sort by zone (empty zones last), then name -- groups same-location together
@@ -155,6 +163,8 @@ local FTT_DIV_PAD = 5   -- padding above and below the divider line
 local FTT_NOTE_H  = 12  -- height of the optional note line under a row
 local FTT_NOTE_INDENT = 8
 local FTT_NOTE_MAX_W  = 260  -- longer notes truncate instead of widening the tooltip
+local FTT_HDR_MAX_W   = 260  -- a section title widens the tooltip up to this, then truncates
+local NO_COMMUNITIES  = {}   -- community sections while the option is off (read only)
 
 -- The name and note lines and the section headers (a community's title) show
 -- other players' writing: a font family (no outline, no shadow), so Cyrillic,
@@ -189,12 +199,16 @@ local function CancelFTTHide()
     EllesmereUI.KeepTooltipFrame(_friendsTT)
 end
 
-local function FTTHovered()
-    if _fttMenuOpen then return true end
+-- The cursor on the tooltip or on its button.
+local function FTTCursorOn()
     local tt = _friendsTT
     local r = _fttReach
     if tt and tt:IsShown() and tt:IsMouseOver(r[1], r[2], r[3], r[4]) then return true end
     return _fttOwner and _fttOwner:IsMouseOver() or false
+end
+
+local function FTTHovered()
+    return _fttMenuOpen or FTTCursorOn()
 end
 
 local function ScheduleFTTHide()
@@ -229,8 +243,8 @@ local function FTTOpenWhisper(charName, bnetName)
         return
     end
     if bnetName and bnetName ~= "" then
-        local sendBN = (ChatFrameUtil and ChatFrameUtil.SendBNetTell) or ChatFrame_SendBNetTell
-        if sendBN then sendBN(bnetName, DEFAULT_CHAT_FRAME); return end
+        local sendBN = ChatFrameUtil and ChatFrameUtil.SendBNetTell
+        if sendBN then sendBN(bnetName); return end
     end
     if charName and charName ~= "" then
         local sendTell = (ChatFrameUtil and ChatFrameUtil.SendTell) or ChatFrame_SendTell
@@ -240,9 +254,23 @@ local function FTTOpenWhisper(charName, bnetName)
     end
 end
 
+local _fttMenu
+
+-- The cursor left the button, the tooltip, a row or the menu's side area (_side).
+-- An open menu holds the tooltip, but gets no OnLeave from a cursor that never
+-- entered it: with the cursor on none of them it closes here, and its OnHide hides
+-- the tooltip.
+local function FTTLeave()
+    if _fttMenuOpen and not _fttMenu:IsMouseOver() and not _fttMenu._side:IsMouseOver()
+        and not FTTCursorOn() then
+        _fttMenu:Hide()
+    else
+        ScheduleFTTHide()
+    end
+end
+
 -- Reusable right-click menu: plain buttons. Whisper -> FTTOpenWhisper (frame-scoped,
 -- no FCF taint); Invite -> C_PartyInfo.InviteUnit (taint-safe, opens no chat window).
-local _fttMenu
 local function GetFTTMenu()
     if _fttMenu then return _fttMenu end
     local PAD, RH, MW = 4, 18, 96
@@ -258,6 +286,11 @@ local function GetFTTMenu()
     bg:SetColorTexture(0.067, 0.067, 0.067, 0.95)
     EllesmereUI.MakeBorder(m, 1, 1, 1, 0.15, EllesmereUI.PanelPP)
 
+    -- The items ask too: a fast cursor leaves one without touching the menu's edge.
+    local function CloseIfLeft()
+        if not m:IsMouseOver() then m:Hide() end
+    end
+
     local function MakeItem(text, yOff, onClick)
         local b = CreateFrame("Button", nil, m)
         b:RegisterForClicks("AnyUp")
@@ -267,7 +300,7 @@ local function GetFTTMenu()
         local hl = b:CreateTexture(nil, "BACKGROUND")
         hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.10); hl:Hide()
         b:SetScript("OnEnter", function() hl:Show() end)
-        b:SetScript("OnLeave", function() hl:Hide() end)
+        b:SetScript("OnLeave", function() hl:Hide(); CloseIfLeft() end)
         b:SetScript("OnClick", function()
             onClick(m._target, m._bnet)
             m:Hide()
@@ -287,13 +320,22 @@ local function GetFTTMenu()
         end
     end)
 
-    m:SetScript("OnLeave", function(self)
-        if not self:IsMouseOver() then self:Hide() end
-    end)
+    m:SetScript("OnLeave", CloseIfLeft)
     m:SetScript("OnHide", function()
         _fttMenuOpen = false
         ScheduleFTTHide()
     end)
+    -- On the last rows the menu hangs out below the tooltip. This area, behind the
+    -- tooltip (level 200), spans from the row to the menu's bottom, so the cursor can
+    -- cut that corner on its way to a menu item. Hover only: a click goes to what is
+    -- beneath, through the template, since SetPropagateMouseClicks is blocked in combat.
+    local side = CreateFrame("Frame", nil, m, "InsecureMouseClicksPropagatorTemplate")
+    side:SetFrameLevel(199)
+    side:EnableMouse(true)
+    side:SetPoint("BOTTOMRIGHT", m, "BOTTOMLEFT", 0, 0)
+    side:SetScript("OnLeave", FTTLeave)
+    side:SetMouseClickEnabled(false)  -- after the script, which turns clicks on
+    m._side = side
     _fttMenu = m
     return m
 end
@@ -309,6 +351,7 @@ local function FTTShowRowMenu(rowBtn)
     CancelFTTHide()
     m:ClearAllPoints()
     m:SetPoint("TOPLEFT", rowBtn, "TOPRIGHT", 0, 0)
+    m._side:SetPoint("TOPLEFT", rowBtn, "TOPLEFT", 0, 0)
     m:Show()
 end
 
@@ -320,7 +363,7 @@ local function GetFriendsTT()
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:SetScript("OnEnter", CancelFTTHide)
-    f:SetScript("OnLeave", ScheduleFTTHide)
+    f:SetScript("OnLeave", FTTLeave)
     f:HookScript("OnHide", function() if _fttMenu then _fttMenu:Hide() end end)
     f:Hide()
     -- The tooltip look (the game tooltip's while Blizzard Skins+ reskins it).
@@ -331,8 +374,37 @@ local function GetFriendsTT()
     EBS._friendsTT = f
     f:HookScript("OnShow", function() if MO_Evaluate then MO_Evaluate() end end)
     f:HookScript("OnHide", function() if MO_Evaluate then MO_Evaluate() end end)
+    -- Fresh guild/friend zones arrive after the hover asked for them: one redraw on
+    -- the next frame per burst of updates (hidden until an update shows it), while
+    -- hovered, not while fading out or with the row menu open.
+    local refresh = CreateFrame("Frame")
+    refresh:Hide()
+    refresh:SetScript("OnEvent", function(self) self:Show() end)
+    refresh:SetScript("OnUpdate", function(self)
+        self:Hide()
+        if not _fttMenuOpen and FTTHovered() then ShowFriendsTooltip(_fttOwner) end
+    end)
+    f:HookScript("OnShow", function()
+        refresh:RegisterEvent("GUILD_ROSTER_UPDATE")
+        refresh:RegisterEvent("FRIENDLIST_UPDATE")
+    end)
+    f:HookScript("OnHide", function()
+        refresh:UnregisterAllEvents()
+        refresh:Hide()
+    end)
     _friendsTT = f
     return f
+end
+
+-- Guild and character-friend zones are cached until asked for: ask at most
+-- once per 10 s, out of combat; the reply redraws the open tooltip.
+local _fttLastAsk = 0
+local function FTTRequestZones()
+    local now = GetTime()
+    if InCombatLockdown() or (now - _fttLastAsk) < 10 then return end
+    _fttLastAsk = now
+    if IsInGuild() then C_GuildInfo.GuildRoster() end
+    if C_FriendList.IsLegacyFriendSystemEnabled() then C_FriendList.ShowFriends() end
 end
 
 -- Hangs the tooltip from its button on the grow side and stretches its mouse
@@ -371,15 +443,16 @@ local function EnsureFTTRow(idx)
     btn._hl = hl
     btn:SetScript("OnEnter", function(self)
         CancelFTTHide()
-        if self._entry then self._hl:Show() end
+        if self._entry and (self._fttTarget or self._fttBnet) then self._hl:Show() end
     end)
     btn:SetScript("OnLeave", function(self)
         self._hl:Hide()
-        ScheduleFTTHide()
+        FTTLeave()
     end)
     -- Left-click whispers (frame-scoped, no FCF taint); right-click opens the menu.
+    -- A row with no one to whisper (a Battle.net community member) takes no clicks.
     btn:SetScript("OnClick", function(self, mouseButton)
-        if not self._entry then return end
+        if not (self._entry and (self._fttTarget or self._fttBnet)) then return end
         if mouseButton == "RightButton" then
             FTTShowRowMenu(self)
         elseif mouseButton == "LeftButton" then
@@ -425,6 +498,8 @@ local function EnsureFTTHeader(idx)
     local fs = tt:CreateFontString(nil, "OVERLAY")
     FTTNameFont(fs, 12)
     fs:SetJustifyH("CENTER")
+    fs:SetWordWrap(false)
+    fs:SetMaxLines(1)
     fs:SetTextColor(1, 1, 1, 0.9)
     _friendsTTHeaders[idx] = fs
     return fs
@@ -449,11 +524,11 @@ function ShowFriendsTooltip(anchor)
     -- No minimap tooltip while Click to Edit Anything is on.
     if EllesmereUI._clickToEditActive then return end
     CancelFTTHide()
+    FTTRequestZones()
     local guild, favorites, friends = GatherOnlineFriends()
     local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
     -- Opt-in: one section per community with someone online (EllesmereUI_Communities.lua).
-    local communities = (mp and mp.friendsCommunities and EllesmereUI.Communities
-        and EllesmereUI.Communities.GatherOnline()) or {}
+    local communities = (mp and mp.friendsCommunities and EllesmereUI.Communities.GatherOnline()) or NO_COMMUNITIES
     local tt = GetFriendsTT()
     -- Scale the whole tooltip to the user's Custom Tooltip Size and the game
     -- tooltip's Font Size Scale (re-applied each show).
@@ -523,7 +598,7 @@ function ShowFriendsTooltip(anchor)
     local rowIdx = 0
     local hdrIdx = 0
     local divIdx = 0
-    local maxNameW, maxZoneW, maxNoteW = 0, 0, 0
+    local maxNameW, maxZoneW, maxNoteW, maxHdrW = 0, 0, 0, 0
     local curY = -FTT_PAD
 
     for si, sec in ipairs(sections) do
@@ -549,6 +624,8 @@ function ShowFriendsTooltip(anchor)
         hdr:ClearAllPoints()
         hdr:SetPoint("TOP", tt, "TOP", 0, curY)
         hdr:Show()
+        local hw = hdr:GetUnboundedStringWidth() or 0
+        if hw > maxHdrW then maxHdrW = hw end
         curY = curY - FTT_HDR_H - 5  -- spacing below header
 
         local shown = #sec.list
@@ -565,9 +642,9 @@ function ShowFriendsTooltip(anchor)
             local cc = e.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[e.class]
                 and EllesmereUI.GetClassColor(e.class)
             local colored = cc and EllesmereUI.ColorText(e.name, cc.r, cc.g, cc.b) or e.name
-            -- BNet friends: show battle tag before the in-game name, e.g. "Bigmacz (Unholyftw)"
+            -- BNet friends: show battle tag before the in-game name, e.g. "Bigmacz (Unholyftw)"; the tag alone with no character.
             if e.bnetTag then
-                colored = "|cffffd100" .. e.bnetTag .. "|r (" .. colored .. ")"
+                colored = "|cffffd100" .. e.bnetTag .. "|r" .. (e.noChar and "" or " (" .. colored .. ")")
             end
             -- Level to the right of the in-game name, e.g. "Unholyftw 80"
             local lvl = tonumber(e.level)
@@ -585,8 +662,8 @@ function ShowFriendsTooltip(anchor)
             end
 
             row.button._entry = e
-            -- A Battle.net community member has no character name (no e.full): no target.
-            FTTSetRowTarget(row.button, e.full or (e.kind ~= "community" and e.name) or nil, e.bnetName)
+            -- No e.full (a Battle.net community member, a friend in another WoW version): no target.
+            FTTSetRowTarget(row.button, e.full, e.bnetName)
             row.button:ClearAllPoints()
             row.button:SetPoint("TOPLEFT", tt, "TOPLEFT", FTT_PAD, curY)
             row.button:SetPoint("TOPRIGHT", tt, "TOPRIGHT", -FTT_PAD, curY)
@@ -634,8 +711,16 @@ function ShowFriendsTooltip(anchor)
 
     local contentW = FTT_PAD + maxNameW + 16 + maxZoneW + FTT_PAD
     local noteW = FTT_PAD + FTT_NOTE_INDENT + maxNoteW + FTT_PAD
-    local ttW = math.max(contentW, noteW, 160)
+    local hdrW = FTT_PAD + math.min(maxHdrW, FTT_HDR_MAX_W) + FTT_PAD
+    local ttW = math.max(contentW, noteW, hdrW, 160)
     local ttH = -curY + FTT_PAD
+    -- A title wider than the tooltip (a long community name) truncates; every
+    -- other header goes back to its own width (width 0).
+    local fitW = ttW - 2 * FTT_PAD
+    for i = 1, hdrIdx do
+        local hdr = _friendsTTHeaders[i]
+        hdr:SetWidth((hdr:GetUnboundedStringWidth() or 0) > fitW and fitW or 0)
+    end
 
     tt:SetSize(ttW, ttH)
     FTTPlace(tt, anchor)
@@ -645,7 +730,7 @@ function ShowFriendsTooltip(anchor)
 end
 
 function HideFriendsTooltip()
-    ScheduleFTTHide()
+    FTTLeave()
 end
 end  -- friends tooltip do-block
 

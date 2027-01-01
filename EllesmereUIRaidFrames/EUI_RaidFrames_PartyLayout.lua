@@ -256,9 +256,9 @@ ns._UpdatePartyVisibility = function()
     if not ns._partyHeader then return end
     if InCombatLockdown() then return end
     if ns._partyPvActive or ns._raidPvActive then return end
-    -- Defensive: re-assert full opacity unless a size preview is dimming the
-    -- real frames (see UpdateVisibility). Out of combat only (bails above).
-    if not ns._sizePreviewTier and ns._partyContainerFrame then
+    -- Defensive: re-assert full opacity (see UpdateVisibility). Out of combat
+    -- only (bails above).
+    if ns._partyContainerFrame then
         local dimmed = ns._partyContainerFrame:GetAlpha() ~= 1
         ns._partyContainerFrame:SetAlpha(1)
         if ns._ptModelOn then ns.RF_PtContainerAlpha(1) end
@@ -278,7 +278,13 @@ ns._UpdatePartyVisibility = function()
     -- Arena and Small Raid mode show party frames even though IsInRaid() is
     -- true. The header binds raid units via showRaid=true; the raid container
     -- is hidden there by UpdateVisibility.
+    if s.partyShowSelfInRaid and not ns._partyRaidSelfButton then
+        ns._EnsureRaidSelfButton()
+        ns.ReloadPartyFrames()
+    end
     local _, visible = ns._RFVisWanted()
+    local raidSelf = ns._RaidSelfWanted()
+    visible = visible or raidSelf
     local wasVisible = ns._partyFramesVisible
     ns._partyFramesVisible = visible
     if ns._NotifyTrackerProviders then ns._NotifyTrackerProviders() end
@@ -291,10 +297,16 @@ ns._UpdatePartyVisibility = function()
         ns._partyHeader:SetAttribute("showSolo", wantPartySolo)
     end
 
-    -- Only the container shows and hides (the header stays shown inside it);
-    -- the driver decides the same way, synced first so the two agree this frame.
+    -- The container shows and hides (the header stays shown inside it), and
+    -- with Show Self in Raid the hider and the raid self button swap; the
+    -- drivers decide the same way, synced first so they agree this frame.
     ns._RFSyncVisDrivers()
     ns._partyContainerFrame:SetShown(visible)
+    local me = ns._partyRaidSelfButton
+    if me then
+        me:SetShown(raidSelf)
+        ns._partyHider:SetShown(not raidSelf)
+    end
     if visible then
         -- Suppress Blizzard party frames
         if ns._SuppressBlizzParty then
@@ -351,6 +363,7 @@ end
 -- runs the full passes (layout, sort, sizes).
 ns._RFCombatVisEdge = function()
     local raid, party = ns._RFVisWanted()
+    party = party or ns._RaidSelfWanted()
     local raidEdge = raid ~= (framesVisible == true)
     local partyEdge = party ~= (ns._partyFramesVisible == true)
     if not raidEdge and not partyEdge then return end
@@ -390,10 +403,11 @@ end
 -- we write party_ values onto db.profile, call the closures, then restore.
 ns.ReloadPartyFrames = function(skipButtons)
     if not ns._partyHeader then return end
-    -- Re-evaluate UNIT_FLAGS registration before the temp-swap below (which
-    -- overwrites db.profile), so a section sync/unsync that flips the party's
-    -- effective combat-icon state turns the party trackers on/off in step.
-    if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
+    -- Re-evaluate the opt-in unit events (UNIT_FLAGS, In Other Phase / Party) before the
+    -- temp-swap below (which overwrites db.profile), so a section sync/unsync that flips
+    -- the party's effective state turns the party trackers on/off in step.
+    ns.UpdateCombatEventRegistration()
+    ns.UpdatePhasePartyEventRegistration()
     local p = ns._partyProxy  -- reads party_ keys with fallthrough
     local raw = db.profile
     -- Scaled reads for everything in INDICATOR_SCALE_KEYS (role/leader/marker
@@ -567,6 +581,7 @@ ns.ReloadPartyFrames = function(skipButtons)
             local rcSz = PixelSnap(pp.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
 
         -- Combat icon
@@ -757,6 +772,10 @@ local function RegisterWithUnlockMode()
                 if c and pos and pos.point then
                     c:ClearAllPoints()
                     c:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+                elseif c and not EllesmereUI.IsUnlockAnchored("RF_HealerMana") then
+                    -- The spot EnsureContainer builds it at.
+                    c:ClearAllPoints()
+                    c:SetPoint("CENTER", UIParent, "CENTER", 320, 0)
                 end
             end,
         }),
@@ -800,6 +819,22 @@ end
 -- the options file cannot reach): setting changes that flip an element's
 -- isHidden verdict re-register so an open unlock session updates live.
 ns._RFRegisterUnlock = RegisterWithUnlockMode
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the raid and party boxes' sizes
+-- by the settings of the profile in use, read only (the containers keep the
+-- active profile's). Raid: the 20-man box, without the size tiers.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIRaidFrames = function()
+    local s = db and db.profile
+    if not s then return {} end
+    local _, _, rw, rh = ns._RFBaseTopLeft({ point = "CENTER", relPoint = "CENTER", x = 0, y = 0 })
+    local w, h, gap = ns.RF_PartyDims(s)
+    local across = s.partyHorizontal
+    return {
+        { key = "RF_RaidFrames", w = rw, h = rh, est = true },
+        { key = "RF_PartyFrames", w = across and 5 * w + 4 * gap or w, h = across and h or 5 * h + 4 * gap, est = true },
+    }
+end
 
 I.RegisterWithUnlockMode = RegisterWithUnlockMode
 I.broken = false

@@ -413,6 +413,13 @@ initFrame:SetScript("OnEvent", function(self)
 
     -- Refresh the preview every time the panel is reopened
     EllesmereUI:RegisterOnShow(UpdatePreview)
+    -- Compare Profiles' peek repaints the shown header preview under the other
+    -- profile (each preview sizes its header and skips itself while hidden).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUINameplates = function()
+        UpdatePreview()
+        if ns.NPO_FriendlyPreviewUpdate then ns.NPO_FriendlyPreviewUpdate() end
+    end
 
     ---------------------------------------------------------------------------
     --  Glow sites: the Dispel, Pandemic, Important Cast and Cast Targets You glows as shared glow
@@ -456,7 +463,9 @@ initFrame:SetScript("OnEvent", function(self)
                 local d = DB()
                 if f == "style" then
                     if a == 0 then d.dispelGlow = false else d.dispelGlow = true; d.dispelGlowPick = a end
-                elseif f == "mode" then d.dispelGlowColorMode = a
+                elseif f == "mode" then
+                    EllesmereUI._PickerKeys(d, nil, "dispelGlowColorMode")
+                    d.dispelGlowColorMode = a
                 else EllesmereUI.GlowOptions.FlatSet(d, "dispelGlow", f, a, b2, c2)
                 end
             end,
@@ -500,7 +509,9 @@ initFrame:SetScript("OnEvent", function(self)
                     if f == "style" then
                         if a == 0 then d[prefix] = false
                         else d[prefix] = true; d[k.style] = a end
-                    elseif f == "mode" then d[k.mode] = a
+                    elseif f == "mode" then
+                        EllesmereUI._PickerKeys(d, nil, k.mode)
+                        d[k.mode] = a
                     else GO.FlatSet(d, prefix, f, a, b2, c2)
                     end
                 end,
@@ -533,7 +544,9 @@ initFrame:SetScript("OnEvent", function(self)
                 local d = DB()
                 if f == "style" then
                     if a == 0 then d.pandemicGlow = false else d.pandemicGlow = true; d.pandemicGlowPick = a end
-                elseif f == "mode" then d.pandemicGlowMode = a
+                elseif f == "mode" then
+                    EllesmereUI._PickerKeys(d, nil, "pandemicGlowMode")
+                    d.pandemicGlowMode = a
                 else EllesmereUI.GlowOptions.FlatSet(d, "pandemicGlow", f, a, b2, c2)
                 end
             end,
@@ -575,6 +588,8 @@ initFrame:SetScript("OnEvent", function(self)
                 local correction = UIParent:GetEffectiveScale() / headerParent:GetEffectiveScale()
                 optState.activePreview:SetPoint("TOP", headerParent, "TOP", 0, -PREVIEW_TOP_PAD / correction)
                 optState.activePreview._headerExtra = PREVIEW_TOP_PAD + PREVIEW_BOTTOM_PAD
+                -- Independent mode: preview left, Open Editor right.
+                ns.NPO_PlaceEditorLaunch(headerParent, headerW, PREVIEW_TOP_PAD)
             end
 
             -- "Click elements" hint: parented to activePreview (not headerParent directly, which orphaned it via ClearContentHeaderInner on page switch) so the FontString travels through the content-header cache.
@@ -694,15 +709,13 @@ initFrame:SetScript("OnEvent", function(self)
             local db = DB()
             -- Custom keeps its template per slot: any number of slots may show it.
             if element ~= "none" and element ~= "custom" then
+                -- One plate font string per text type (the name family; Health % and every
+                -- combined health text; level, Health # and Target of Target each their own):
+                -- slotting one takes the other position's text of that type off.
+                local SameTextType = ns.NP_ElementPositions.SameTextType
                 for _, key in ipairs(textSlotKeys) do
-                    if key ~= slotKey then
-                        local cur = db[key] or defaults[key]
-                        -- Name-family variants (name and the level+name combos) all render through the plate's single name FontString, so slotting any of
-                        -- them evicts whichever family member occupies another slot -- same rule as an exact match. STANDALONE level has its own FontString and only exact-match evicts, so name + level can coexist.
-                        if cur == element
-                           or (ns.IsNameElement(element) and ns.IsNameElement(cur)) then
-                            db[key] = "none"
-                        end
+                    if key ~= slotKey and SameTextType(element, db[key] or defaults[key]) then
+                        db[key] = "none"
                     end
                 end
             end
@@ -1262,13 +1275,17 @@ initFrame:SetScript("OnEvent", function(self)
                 Nav.HintRestore(PAGE_FRIENDLY)
             end
         end,
+        resetGame   = function()
+            EllesmereUI.ResetCVar("nameplateOccludedAlphaMult", "EllesmereUINameplates")   -- Line of Sight Opacity
+            -- Stacking Speed and Top Screen Inset, with the values EUI keeps for them
+            if EllesmereUIDB then EllesmereUIDB.nameplateKeptCVars = nil end
+            for _, cvar in ipairs(ns._keptCVarNames) do EllesmereUI.ResetCVar(cvar, "EllesmereUINameplates") end
+            ns.NPO_PutBackPetCVars()
+        end,
         onReset     = function()
             -- Invalidate page cache so pages are rebuilt with fresh defaults
             EllesmereUI:InvalidatePageCache()
-            local old = DB()
-            if old then
-                for k in pairs(old) do old[k] = nil end
-            end
+            ns.db:ResetProfile()
         end,
     })
 
@@ -1285,11 +1302,7 @@ initFrame:SetScript("OnEvent", function(self)
         if msg == "reset" then
             -- The reload first (RequestReload); the reset below lands before it.
             EllesmereUI.RequestReload()
-            EllesmereUI.ProfileBackup_Take("reset", "EllesmereUINameplates", "profile")
-            local _db = DB()
-            if _db then
-                for k in pairs(_db) do _db[k] = nil end
-            end
+            EllesmereUI._RunModuleReset("EllesmereUINameplates")
             return
         end
 

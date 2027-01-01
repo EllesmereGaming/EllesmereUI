@@ -277,7 +277,7 @@ function ns.NP_UpdateClassicLevel(plate)
     if not fs then return end
     local unit = plate.unit
     if not unit or not UnitExists(unit) then fs:Hide(); sk:Hide(); return end
-    local lvl = UnitEffectiveLevel(unit)
+    local lvl = EllesmereUI.UnitShownLevel(unit)
     local secret = issecretvalue and issecretvalue(lvl)
     if not secret and type(lvl) == "number" and lvl < 0 then
         fs:Hide(); sk:Show()
@@ -745,7 +745,7 @@ function ns.NP_UpdateForeverLevel(plate)
     if issecretvalue and issecretvalue(off) then off = false end
     if off then box:Hide(); return end
     local fs, sk = box._fs, box._skull
-    local lvl = UnitEffectiveLevel(unit)
+    local lvl = EllesmereUI.UnitShownLevel(unit)
     local secret = issecretvalue and issecretvalue(lvl)
     if not secret and (type(lvl) ~= "number" or lvl <= 0) then
         fs:Hide()
@@ -1069,6 +1069,14 @@ end
 function ns.NP_BasicBorderColor(plate, r, g, b, a)
     EllesmereUI.PP.SetBorderColor(plate.health, r, g, b, a)
     if plate._npRounded then EllesmereUI.RoundedBorderColor(plate.health, r, g, b, a) end
+end
+
+-- The Basic border's size as it is drawn (its own, or a target or hover effect's).
+-- Debuff Coloring's Color Border follows it (one check while that is off).
+function ns.NP_BasicBorderSize(plate, sz)
+    EllesmereUI.PP.SetBorderSize(plate.health, sz)
+    plate._basicBorderSz = sz
+    if ns.DebuffColors_BorderSized then ns.DebuffColors_BorderSized(plate) end
 end
 
 -- The target or hover Border Color's Gradient on an enemy plate's border, from

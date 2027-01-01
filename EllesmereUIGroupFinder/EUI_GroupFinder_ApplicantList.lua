@@ -28,6 +28,9 @@ local KEY_COL = { key = "best", title = EllesmereUI.L("Key"), w = 36 }
 local COLS_BASE = { SPEC_COL, ROLE_COL, ILVL_COL }
 local COLS_KEYS = { SPEC_COL, ROLE_COL, ILVL_COL, RATING_COL, KEY_COL }
 local COLS_PVP = { SPEC_COL, ROLE_COL, ILVL_COL, RATING_COL }
+-- the Hide Applicant Info setting that drops each column (and its tooltip line)
+local HIDE_KEY = { [SPEC_COL] = "streamerSpec", [ILVL_COL] = "streamerIlvl", [RATING_COL] = "streamerRating",
+    [KEY_COL] = "streamerKey" }
 
 local Secret = EllesmereUI.IsSecret
 local function Readable(t) return type(t) == "table" and not Secret(t) and not (canaccesstable and not canaccesstable(t)) end
@@ -42,6 +45,8 @@ local empowered = false
 local rowH, btnSize, btnRoom, iconPx = 36, 20, 50, 21
 local layoutKey
 local scrollPx = 0
+-- set while Paint rebuilds the rows: list can run ahead of blocks then
+local painting = false
 
 -- the applicant list runs whenever the module does
 function ns.ApplicantListOn() return ns.Enabled() end
@@ -87,8 +92,8 @@ local function AnySecret()
         if info then
             if not Readable(info) then return true end
             for k = 1, info.numMembers or 0 do
-                local name, class, _, _, ilvl, _, tank, healer, damage, role, _, score, pvpIlvl, _, _, specID = C_LFGList.GetApplicantMemberInfo(id, k)
-                if Secret(name) or Secret(class) or Secret(ilvl) or Secret(tank) or Secret(healer)
+                local name, class, localClass, _, ilvl, _, tank, healer, damage, role, _, score, pvpIlvl, _, _, specID = C_LFGList.GetApplicantMemberInfo(id, k)
+                if Secret(name) or Secret(class) or Secret(localClass) or Secret(ilvl) or Secret(tank) or Secret(healer)
                     or Secret(damage) or Secret(role) or Secret(score) or Secret(pvpIlvl) or Secret(specID) then return true end
             end
         end
@@ -147,6 +152,7 @@ local function Invite(self)
             title = INVITE or "Invite",
             message = LFG_LIST_CONVERT_TO_RAID_WARNING or "Inviting this player will convert your party to a raid.",
             confirmText = INVITE or "Invite",
+            outsidePanel = true,
             onConfirm = function()
                 C_PartyInfo.ConfirmConvertToRaid()
                 DoInvite(id)
@@ -261,7 +267,13 @@ local function LineMenu(line)
               C_FriendList.AddIgnore(name)
               C_LFGList.DeclineApplicant(id)
           end },
-    })
+    }, { closeWith = frame })
+end
+
+-- a hidden field also leaves the tooltip (Class Names, Rating and Key raider.io's
+-- lines too), unless the user keeps the game's own tooltip (Hide in Tooltip off)
+local function TipHides(key)
+    return ns.OwnListGet("streamerTooltip") and ns.OwnListGet(key) and true or false
 end
 
 -- blizzard's would show what's hidden, this one only has what's still allowed
@@ -273,22 +285,25 @@ local function PrivateTooltip(line, id)
     if cc then r, g, b = cc.r, cc.g, cc.b end
     GameTooltip:SetOwner(line, "ANCHOR_NONE")
     GameTooltip:SetPoint("BOTTOMLEFT", line, "TOPLEFT", 105, 0)
-    local shown = ns.OwnListGet("streamerNames") and localClass or name
+    local shown = TipHides("streamerNames") and localClass or name
     GameTooltip:SetText(shown or " ", r, g, b)
-    if not ns.OwnListGet("streamerSpec") and type(specID) == "number" and specID > 0 then
+    if not TipHides("streamerSpec") and type(specID) == "number" and specID > 0 then
         local specName = select(2, GetSpecializationInfoByID(specID))
         if specName then GameTooltip:AddLine(specName, 1, 1, 1) end
     end
     local gear = entryActivity and entryActivity.isPvpActivity and pvpIlvl or ilvl
-    if type(gear) == "number" then
+    if not TipHides("streamerIlvl") and type(gear) == "number" then
         GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(gear), 1, 0.82, 0, 1, 1, 1)
     end
-    if not ns.OwnListGet("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
+    if not TipHides("streamerRating") and baseCols == COLS_KEYS and type(score) == "number" then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
+    end
+    if not TipHides("streamerKey") and baseCols == COLS_KEYS then
+        GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(C_LFGList.GetApplicantBestDungeonScore(id, k)), 1, 0.82, 0, 1, 1, 1)
     end
     local info = C_LFGList.GetApplicantInfo(id)
     local comment = Readable(info) and info.comment
-    if not ns.OwnListGet("streamerNote") and type(comment) == "string" and not Secret(comment) and comment ~= "" then
+    if not TipHides("streamerNote") and type(comment) == "string" and not Secret(comment) and comment ~= "" then
         GameTooltip:AddLine(" ")
         local fc = LFG_LIST_COMMENT_FONT_COLOR
         GameTooltip:AddLine(string.format(LFG_LIST_COMMENT_FORMAT or "%s", comment), fc and fc.r or 0.6, fc and fc.g or 0.6, fc and fc.b or 0.6, true)
@@ -297,81 +312,153 @@ local function PrivateTooltip(line, id)
 end
 
 -------------------------------------------------------------------------------
---  raider.io: its lines on the hover tooltip, and its full profile next to the
---  window while shift is held (its own side panel only follows blizzard's
---  rows). public api only, nothing happens without raider.io
+--  raider.io: its lines on the hover tooltip, and a full profile beside it
+--  (yours, or the applicant's while a modifier is held), as raider.io does on
+--  blizzard's rows (its hooks only see those) and by its settings; nothing
+--  happens without raider.io
 -------------------------------------------------------------------------------
-local rioApi, rioTip, rioWatch, rioLine
+local rioApi, rioTip, rioWatch, rioLine, rioQueued, rioFaded, rioFadedAlpha
 local function Rio()
     if rioApi == nil then rioApi = _G.RaiderIO or false end
     return rioApi and type(rioApi.ShowProfile) == "function" and rioApi or nil
 end
 
+-- one of raider.io's settings (its saved table falls back to its defaults)
+local function RioCfg(key, default)
+    local c = _G.RaiderIO_Config
+    local v = nil
+    if type(c) == "table" then v = c[key] end
+    if v == nil then return default end
+    return v
+end
+
+-- raider.io's profile preset, which it does not export: name header, keys,
+-- best runs by dungeon, raids. ShowProfile reads a number
+-- over 3 after the realm as these options
+local RIO_PROFILE = 16 + 32 + 128 + 8 + 512 + 1024 + 2048 + 4096 + 8192
+
 -- the hovered applicant's name and realm, nil when hidden or unreadable
 local function RioWho(line)
-    if ns.OwnListGet("streamerNames") or ns.OwnListGet("streamerRating") then return end
+    if TipHides("streamerNames") or TipHides("streamerRating") or TipHides("streamerKey") then return end
     local id = line:GetParent().applicantID
     if not id or Secret(id) then return end
-    local full, class = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
+    local full = C_LFGList.GetApplicantMemberInfo(id, line.memberIdx)
     if type(full) ~= "string" or Secret(full) or full == "" then return end
     local name, realm = strsplit("-", full, 2)
-    return name, realm or GetNormalizedRealmName(), not Secret(class) and class or nil
+    return name, realm or GetNormalizedRealmName()
 end
 
 local function RioLines(line)
     local api = Rio()
+    if not (api and RioCfg("enableLFGTooltips", true)) then return end
     local name, realm = RioWho(line)
-    if not (api and name and GameTooltip:IsOwned(line)) then return end
+    if not (name and GameTooltip:IsOwned(line)) then return end
     local ok, altered = pcall(api.ShowProfile, GameTooltip, name, realm)
     if ok and altered then GameTooltip:Show() end
 end
 
-local function RioPanel()
-    local api, name, realm, class = Rio(), nil, nil, nil
-    if rioLine and rioLine:IsVisible() and IsShiftKeyDown() then name, realm, class = RioWho(rioLine) end
-    if not (api and name) then
-        if rioTip then rioTip:Hide() end
-        return
+-- raider.io's own panel (yours, by the window) goes see-through while ours
+-- shows, as it gives way to the applicant on blizzard's rows
+local function RioPanelHide()
+    if rioTip then rioTip:Hide() end
+    if rioFaded then
+        rioFaded:SetAlpha(rioFadedAlpha or 1)
+        rioFaded, rioFadedAlpha = nil, nil
     end
-    rioTip = rioTip or CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
-    local anchor = PVEFrame or AV
-    rioTip:SetOwner(anchor, "ANCHOR_NONE")
-    rioTip:ClearAllPoints()
-    rioTip:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
-    local cc = class and EUI.GetClassColor(class)
-    rioTip:SetText(name, cc and cc.r or 1, cc and cc.g or 1, cc and cc.b or 1)
-    local ok, altered = pcall(api.ShowProfile, rioTip, name, realm)
-    if ok and altered then rioTip:Show() else rioTip:Hide() end
 end
 
--- shift is only watched while an applicant is hovered
+-- whose profile the panel shows, by raider.io's own rule: with its defaults
+-- yours, the applicant's while a modifier is held
+local function RioShowsYours()
+    if not RioCfg("enableProfileModifier", true) then return false end
+    return RioCfg("inverseProfileModifier", false) == (RioCfg("alwaysExtendTooltip", false) or IsModifierKeyDown())
+end
+
+local function RioPanel()
+    rioQueued = nil
+    local api, line, name, realm = Rio(), rioLine, nil, nil
+    local on = RioCfg("enableLFGTooltips", true) and RioCfg("showRaiderIOProfile", true)
+    if on and line and line:IsVisible() and GameTooltip:IsOwned(line) then name, realm = RioWho(line) end
+    if not (api and name) then return RioPanelHide() end
+    if RioShowsYours() then
+        if RioCfg("hidePersonalRaiderIOProfile", false) then return RioPanelHide() end
+        name, realm = "player", nil
+    end
+    if not rioTip then
+        rioTip = CreateFrame("GameTooltip", "EllesmereUIGroupFinderRioTip", UIParent, "SharedTooltipTemplate")
+        rioTip:SetClampedToScreen(true)
+        -- raider.io asks every tooltip it drew on for its unit when a modifier changes;
+        -- this template lacks the method it checks, and without it raider.io errors
+        rioTip.IsTooltipType = function() return false end
+    end
+    -- the owner has no OnEnter, so raider.io redraws it in place on shift
+    rioTip:SetOwner(PVEFrame or AV, "ANCHOR_NONE")
+    rioTip:ClearAllPoints()
+    rioTip:SetPoint("TOPLEFT", GameTooltip, "TOPRIGHT", 2, 0)
+    rioTip:SetFrameStrata(GameTooltip:GetFrameStrata())
+    local ok, altered
+    if realm then
+        ok, altered = pcall(api.ShowProfile, rioTip, name, realm, RIO_PROFILE)
+    else
+        ok, altered = pcall(api.ShowProfile, rioTip, name, RIO_PROFILE)
+    end
+    if not (ok and altered) then return RioPanelHide() end
+    rioTip:Show()
+    -- every pass: raider.io can show its panel again mid-hover, at full alpha
+    local own = _G.RaiderIO_ProfileTooltip
+    if own and own:IsShown() then
+        if own ~= rioFaded then rioFaded, rioFadedAlpha = own, own:GetAlpha() end
+        if own:GetAlpha() ~= 0 then own:SetAlpha(0) end
+    end
+end
+
+-- next frame: the hover tooltip is built and sized by then, and on a
+-- modifier raider.io redraws it by calling the row's OnEnter again; ours
+-- waits until it's done
+local function RioQueue()
+    if rioQueued then return end
+    rioQueued = true
+    C_Timer.After(0, RioPanel)
+end
+
+-- modifiers are only watched while an applicant is hovered
 local function RioEnter(line)
     if not Rio() then return end
     rioLine = line
     if not rioWatch then
         rioWatch = CreateFrame("Frame")
-        rioWatch:SetScript("OnEvent", RioPanel)
+        rioWatch:SetScript("OnEvent", RioQueue)
     end
     rioWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
-    RioPanel()
+    RioQueue()
 end
 
 local function RioLeave()
     rioLine = nil
     if rioWatch then rioWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
-    if rioTip then rioTip:Hide() end
+    RioPanelHide()
 end
 
 local PvTip  -- the settings preview's tooltip (below)
 
+-- a hide setting blizzard's tooltip would give away: a column's, the note or names
+local function TipHidesAny()
+    if TipHides("streamerNote") or TipHides("streamerNames") then return true end
+    for _, key in pairs(HIDE_KEY) do
+        if TipHides(key) then return true end
+    end
+    return false
+end
+
 -- blizzard's own applicant tooltip unless something's hidden
+local tipLine  -- the line it was built for last
 local function LineEnter(line)
     if line:GetParent().preview then return PvTip(line) end
     local id = line:GetParent().applicantID
     -- values can go secret between repaints, the next one hands over to blizzard's list
     if not (id and LFGListApplicantMember_OnEnter) or AnySecret() then return end
-    if ns.OwnListGet("streamerNote") or ns.OwnListGet("streamerNames")
-        or ns.OwnListGet("streamerRating") or ns.OwnListGet("streamerSpec") then
+    tipLine = line
+    if TipHidesAny() then
         PrivateTooltip(line, id)
     else
         pcall(LFGListApplicantMember_OnEnter, line)
@@ -478,7 +565,7 @@ local function MakeLine(b, k)
         end)
         rb:SetScript("OnLeave", function(self)
             self:GetParent():UnlockHighlight()
-            GameTooltip_Hide()
+            LineLeave()
         end)
         l.roles[i] = rb
     end
@@ -518,7 +605,7 @@ local function MakeBlock(i, parent, store)
     end)
     b.noteHit:SetScript("OnLeave", function()
         for _, l in ipairs(b.lines) do l:UnlockHighlight() end
-        GameTooltip_Hide()
+        LineLeave()
     end)
     b.decline = SquareButton(b, "groupfinder-icon-redx", Decline)
     b.invite = SquareButton(b, "groupfinder-icon-greencheckmark", Invite)
@@ -676,44 +763,115 @@ local function PaintRole(rb, role, class)
     end
 end
 
--- a mark before the name, after the one placed before it (l.markPrev)
-local function After(l, tex, shown, x)
-    tex:SetShown(shown)
-    if not shown then return end
-    local anchor = l.markPrev
-    tex:ClearAllPoints()
-    tex:SetPoint("LEFT", anchor, anchor == l and "LEFT" or "RIGHT", anchor == l and x or 1, 0)
-    l.markPrev = tex
+-- the leaver and friend icons in a row from x, y off anchor's left edge, 1 apart
+local function PlaceMarks(l, anchor, x, y)
+    for i = 1, 2 do
+        local tex = i == 1 and l.leaver or l.friend
+        if tex:IsShown() then
+            tex:ClearAllPoints()
+            tex:SetPoint("LEFT", anchor, "LEFT", x, y)
+            x = x + tex:GetWidth() + 1
+        end
+    end
 end
 
-local function FillLine(l, id, k, grey, noTouch)
+-- row k of a group of n: the Group Marker's branch lines or bracket (style nil:
+-- none), and with icon the group icon and size, placed after the name by FillLine
+local function PaintGroupMark(l, style, icon, k, n)
+    local lines = style == "branch" and k > 1 or style == "bracket"
+    if lines and not l.markV then
+        l.markV = l:CreateTexture(nil, "ARTWORK")
+        l.markH = l:CreateTexture(nil, "ARTWORK")
+    end
+    if icon and not l.groupIcon then
+        l.groupIcon = l:CreateTexture(nil, "ARTWORK")
+        l.groupIcon:SetAtlas("friends-icon-friendsInGroup")
+        l.groupIcon:SetDesaturated(true)
+        l.groupIcon:SetSize(14, 14)
+        l.groupCount = l:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        l.groupCount:SetPoint("LEFT", l.groupIcon, "RIGHT", 1, 0)
+    end
+    if l.groupIcon then
+        l.groupIcon:SetShown(icon)
+        l.groupCount:SetShown(icon)
+    end
+    if l.markV then
+        l.markV:SetShown(lines)
+        l.markH:SetShown(lines and (style == "branch" or k == 1 or k == n))
+    end
+    if not (lines or icon) then return end
+    local r, g, b = EUI.GetAccentColor()
+    if icon then
+        l.groupIcon:SetVertexColor(r, g, b)
+        FontSize(l.groupCount, ns.OwnListSize("lineSize"))
+        l.groupCount:SetText(n)
+        l.groupCount:SetTextColor(r, g, b)
+    end
+    if not lines then return end
+    local v, h, thick = l.markV, l.markH, EUI.PP.Scale(2)
+    v:SetColorTexture(r, g, b, 1)
+    h:SetColorTexture(r, g, b, 1)
+    v:SetWidth(thick)
+    v:ClearAllPoints()
+    h:ClearAllPoints()
+    if style == "branch" then
+        -- down from the row above, across at the row's middle, on to the next member
+        v:SetPoint("TOPLEFT", l, "TOPLEFT", 9, 0)
+        v:SetHeight(k < n and rowH or rowH / 2 + thick / 2)
+        h:SetPoint("LEFT", l, "LEFT", 9, 0)
+        h:SetSize(7, thick)
+        return
+    end
+    -- the bracket starts and ends short of the group's edges
+    local top, bottom = k == 1 and 5 or 0, k == n and 5 or 0
+    v:SetPoint("TOPLEFT", l, "TOPLEFT", 3, -top)
+    v:SetHeight(rowH - top - bottom)
+    h:SetPoint(k == 1 and "TOPLEFT" or "BOTTOMLEFT", v)
+    h:SetSize(5, thick)
+end
+
+local function FillLine(l, id, k, n, grey, noTouch)
     local name, class, localClass, _, ilvl, _, tank, healer, damage, assigned, relation, score, pvpIlvl, _, _, specID, leaver = src.member(id, k)
     PlaceCells(l)
     PaintSpec(l, class, specID, grey)
     -- the applicant's name: a font family (ns.OwnListNameFont), never FontSize
     ns.OwnListNameFont(l.name, ns.OwnListSize("titleSize"))
     for _, fs in pairs(l.cells) do FontSize(fs, ns.OwnListSize("scoreSize")) end
-    -- leaver, friend, name
+    -- leaver and friend icons, before or after the name
+    local marker = n > 1 and not grey and ns.OwnListGet("groupMarker") or nil
     local x = k > 1 and 18 or 6
-    l.markPrev = l
-    After(l, l.leaver, not Secret(leaver) and leaver, x)
-    After(l, l.friend, not Secret(relation) and relation, x)
-    local anchor = l.markPrev
+    if marker == "bracket" then x = x + 6 end  -- clear of the bracket
+    local isLeaver = not Secret(leaver) and leaver and true or false
+    local isFriend = not Secret(relation) and relation and true or false
+    l.leaver:SetShown(isLeaver)
+    l.friend:SetShown(isFriend)
+    local marksW = (isLeaver and l.leaver:GetWidth() + 1 or 0) + (isFriend and l.friend:GetWidth() + 1 or 0)
+    local marksAfter = marksW > 0 and ns.OwnListGet("applicantIconSide") == "right"
+    if marksW > 0 and not marksAfter then
+        PlaceMarks(l, l, x, 0)
+        x = x + marksW + 1
+    end
     -- region under the name when the row has the height for it
     local tag, tr, tg, tb, flag
     if not grey and ns.RegionTagOfName then tag, tr, tg, tb, flag = ns.RegionTagOfName(name) end
     local lineSize = ns.OwnListSize("lineSize")
     if tag and rowH < ns.OwnListSize("titleSize") + lineSize + 6 then tag = nil end
     local nameY = tag and math.ceil((lineSize + 2) / 2) or 0
-    l.name:SetPoint("LEFT", anchor, anchor == l and "LEFT" or "RIGHT", anchor == l and x or 2, nameY)
-    l.name:SetPoint("RIGHT", l, "RIGHT", l.nameRight - 2, nameY)
+    local groupIcon = marker ~= nil and k == 1 and ns.OwnListGet("groupIcon") == true
+    PaintGroupMark(l, marker, groupIcon, k, n)
+    -- what follows the name: the marks, then the group icon
+    local groupW = groupIcon and l.groupIcon:GetWidth() + 1 + math.ceil(l.groupCount:GetStringWidth()) + 3 or 0
+    local afterW = groupW + (marksAfter and marksW or 0)
+    local nameEnd = l.nameRight - 2 - (afterW > 0 and afterW + 2 or 0)
+    l.name:SetPoint("LEFT", l, "LEFT", x, nameY)
+    l.name:SetPoint("RIGHT", l, "RIGHT", nameEnd, nameY)
     if ns.OwnListGet("streamerNames") then
         l.name:SetText(localClass or "")
     else
         l.name:SetText(name and Ambiguate(name, "short") or "")
     end
     -- a group's other members hang off the leader's row
-    l.bullet:SetShown(k > 1 and not grey)
+    l.bullet:SetShown(k > 1 and marker == "dot")
     l.bullet:ClearAllPoints()
     l.bullet:SetPoint("LEFT", l, "LEFT", 9, nameY)
     l.region:SetShown(tag ~= nil)
@@ -727,6 +885,21 @@ local function FillLine(l, id, k, grey, noTouch)
             l.regionFlag:SetSize(math.floor(fh * 4 / 3 + 0.5), fh)
             l.regionFlag:SetTexture(flag)
         end
+    end
+    if afterW > 0 then
+        -- right after the text, a long name is cut off before it. the row has no
+        -- width on its first paint, the body does
+        local room = math.max(0, (body:GetWidth() or 200) - btnRoom + nameEnd - x)
+        local textW, y = math.min(math.ceil(l.name:GetUnboundedStringWidth()), room), 0
+        if groupIcon then
+            -- centered on the row, past the region line; level with the name where
+            -- that line leaves no room
+            local regionW = tag and math.ceil(l.region:GetStringWidth()) + (flag and 4 + l.regionFlag:GetWidth() or 0) or 0
+            if regionW <= room then y, textW = -nameY, math.max(textW, regionW) end
+            l.groupIcon:ClearAllPoints()
+            l.groupIcon:SetPoint("LEFT", l.name, "LEFT", textW + 3 + (marksAfter and marksW + 2 or 0), y)
+        end
+        if marksAfter then PlaceMarks(l, l.name, textW + 3, y) end
     end
     local cc = class and RAID_CLASS_COLORS[class]
     if grey or not cc then l.name:SetTextColor(0.6, 0.6, 0.6) else l.name:SetTextColor(cc.r, cc.g, cc.b) end
@@ -803,7 +976,7 @@ local function FillBlock(b, id, numAllowed, current, numInvited)
         -- the highlight runs on under the buttons
         l.hl:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", btnRoom, 0)
         l:SetHeight(rowH)
-        FillLine(l, id, k, grey, not empowered or status == "invited")
+        FillLine(l, id, k, n, grey, not empowered or status == "invited")
         l:Show()
     end
     for k = n + 1, #b.lines do b.lines[k]:Hide() end
@@ -874,7 +1047,8 @@ end
 --  the list
 -------------------------------------------------------------------------------
 local function Position()
-    if not active then return end
+    -- a size change mid paint (a GetWidth resolving the layout) waits for Paint's own call
+    if not active or painting then return end
     local height = body:GetHeight() or 0
     local total = 0
     for i = 1, #list do total = total + blocks[i].h + GAP end
@@ -1030,12 +1204,16 @@ end
 -- the listing's columns minus what streamer mode hides
 local visibleCols = {}
 VisibleCols = function(base, out)
-    local noSpec, noRating = ns.OwnListGet("streamerSpec"), ns.OwnListGet("streamerRating")
-    if not (noSpec or noRating) then return base end
+    local any = false
+    for _, key in pairs(HIDE_KEY) do
+        if ns.OwnListGet(key) then any = true end
+    end
+    if not any then return base end
     out = out or visibleCols
     wipe(out)
     for _, col in ipairs(base) do
-        if not ((noSpec and col == SPEC_COL) or (noRating and col == RATING_COL)) then
+        local key = HIDE_KEY[col]
+        if not (key and ns.OwnListGet(key)) then
             out[#out + 1] = col
         end
     end
@@ -1063,6 +1241,7 @@ local function Paint()
     btnSize = math.max(18, math.min(rowH - 8, 24))
     btnRoom = btnSize * 2 + GAP + 8
     iconPx = ns.OwnListIconSize(rowH)
+    painting = true
     Collect()
     -- role is only as wide as the applicants need, the name takes the rest
     local most = MostRoles(list)
@@ -1090,7 +1269,12 @@ local function Paint()
         blocks[i]:Hide()
     end
     empty:SetShown(#list == 0)
+    painting = false
     Position()
+    -- rows are reused in place: the line under a resting cursor may hold another applicant, with no new OnEnter
+    if tipLine and GameTooltip:IsShown() and GameTooltip:IsOwned(tipLine) then
+        if tipLine:IsVisible() then LineEnter(tipLine) else LineLeave() end
+    end
 end
 
 local function HoldHidden(f, a)
@@ -1210,7 +1394,10 @@ local function CensorBar(key, fs, on, maxW, h)
     end
     bar:SetShown(on and true or false)
     if not on then return end
-    local w = math.max(40, math.min(fs:GetStringWidth() or maxW, maxW))
+    -- the game can keep the text's width secret: then the bar covers the whole field
+    local w = fs:GetStringWidth()
+    if Secret(w) then w = maxW end
+    w = math.max(40, math.min(w or maxW, maxW))
     bar:ClearAllPoints()
     bar:SetPoint("LEFT", fs, "LEFT", -2, 0)
     bar:SetSize(w + 4, h)
@@ -1311,18 +1498,19 @@ local PV_ACT = {
     raid = { maxNumPlayers = 30, displayType = DT and DT.RoleCount },
 }
 -- members: class, spec, roles picked (T/H/D), the role they're down for,
--- item level over yours, rating, best key, timed, and a fixed name (the easter eggs)
+-- item level over yours, rating, best key, timed, and a fixed name (the easter eggs);
+-- relation shows the friend icon
 local PV_APPS = {
     dungeon = {
         { note = EllesmereUI.L("Timed it last week, happy to lead"), members = { { "MONK", 268, "T", "TANK", 6, 3120, 12, true } } },
         { members = { { "WARRIOR", 72, "D", "DAMAGER", 3, 2890, 11, true, ns.PreviewBlockjob },
             { "PALADIN", 65, "H", "HEALER", 4, 2950, 11, true, ns.PreviewElle } } },
-        { members = { { "MAGE", 63, "D", "DAMAGER", -2, 2610, 10, false } } },
+        { members = { { "MAGE", 63, "D", "DAMAGER", -2, 2610, 10, false, relation = "friend" } } },
         { status = "invited", members = { { "PRIEST", 257, "HD", "HEALER", 1, 2780, 11, true, ns.PreviewLuella } } },
         { note = EllesmereUI.L("Can tank or dps"), members = { { "DEMONHUNTER", 581, "TD", "TANK", 2, 3010, 12, false } } },
     },
     raid = {
-        { members = { { "DRUID", 104, "T", "TANK", 3 } } },
+        { members = { { "DRUID", 104, "T", "TANK", 3, relation = "friend" } } },
         { note = EllesmereUI.L("Have the tier set, need the trinket"), members = { { "SHAMAN", 264, "HD", "HEALER", 1 } } },
         { members = { { "HUNTER", 254, "D", "DAMAGER", 4 }, { "ROGUE", 260, "D", "DAMAGER", 2 } } },
         { members = { { "PALADIN", 65, "H", "HEALER", 2, nil, nil, nil, ns.PreviewElle } } },
@@ -1359,7 +1547,7 @@ local function PvNames(kind)
         local id = kind .. i
         local m = {}
         for k, d in ipairs(a.members) do
-            m[k] = { name = d[9] or Take(d[1]), class = d[1], spec = d[2], roles = d[3], assigned = d[4],
+            m[k] = { name = d[9] or Take(d[1]), class = d[1], spec = d[2], roles = d[3], assigned = d[4], relation = d.relation,
                 ilvl = math.max(1, base + d[5]), score = d[6], best = d[7] and { bestRunLevel = d[7], finishedSuccess = d[8] } }
         end
         ids[#ids + 1] = id
@@ -1375,7 +1563,7 @@ local PREVIEW = {
         if not m then return nil end
         local localClass = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[m.class] or m.class
         return m.name, m.class, localClass, 80, m.ilvl, 0, m.roles:find("T") ~= nil, m.roles:find("H") ~= nil,
-            m.roles:find("D") ~= nil, m.assigned, nil, m.score, m.ilvl, nil, nil, m.spec, false
+            m.roles:find("D") ~= nil, m.assigned, m.relation, m.score, m.ilvl, nil, nil, m.spec, false
     end,
     best = function(id, k)
         local m = apv.data[id] and apv.data[id].members[k]
@@ -1384,7 +1572,7 @@ local PREVIEW = {
     counts = function() return PV_COUNTS end,
 }
 
--- what the settings allow: name or class, spec, item level, rating, the note
+-- what the settings allow: name or class, spec, item level, rating, key, the note
 PvTip = function(line)
     local id = line:GetParent().applicantID
     local name, class, localClass, _, ilvl, _, _, _, _, _, _, score, _, _, _, specID = PREVIEW.member(id, line.memberIdx)
@@ -1392,15 +1580,20 @@ PvTip = function(line)
     local cc = EUI.GetClassColor(class)
     GameTooltip:SetOwner(line, "ANCHOR_NONE")
     GameTooltip:SetPoint("BOTTOMLEFT", line, "TOPLEFT", 105, 0)
-    GameTooltip:SetText(ns.OwnListGet("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
-    local specName = not ns.OwnListGet("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
+    GameTooltip:SetText(TipHides("streamerNames") and localClass or name, cc.r, cc.g, cc.b)
+    local specName = not TipHides("streamerSpec") and select(2, GetSpecializationInfoByID(specID))
     GameTooltip:AddLine(specName and (specName .. " " .. localClass) or localClass, 1, 1, 1)
-    GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
-    if score and not ns.OwnListGet("streamerRating") then
+    if not TipHides("streamerIlvl") then
+        GameTooltip:AddDoubleLine(ITEM_LEVEL_ABBR or "iLvl", math.floor(ilvl), 1, 0.82, 0, 1, 1, 1)
+    end
+    if score and not TipHides("streamerRating") then
         GameTooltip:AddDoubleLine(RATING or "Rating", score, 1, 0.82, 0, 1, 1, 1)
     end
+    if score and not TipHides("streamerKey") then
+        GameTooltip:AddDoubleLine(KEY_COL.title, KeyText(PREVIEW.best(id, line.memberIdx)), 1, 0.82, 0, 1, 1, 1)
+    end
     local comment = PREVIEW.info(id).comment
-    if comment ~= "" and line.memberIdx == 1 and not ns.OwnListGet("streamerNote") then
+    if comment ~= "" and line.memberIdx == 1 and not TipHides("streamerNote") then
         GameTooltip:AddLine(" ")
         local fc = LFG_LIST_COMMENT_FONT_COLOR
         GameTooltip:AddLine(string.format(LFG_LIST_COMMENT_FORMAT or "%s", comment), fc and fc.r or 0.6, fc and fc.g or 0.6, fc and fc.b or 0.6, true)

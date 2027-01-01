@@ -45,7 +45,9 @@ I.refreshCardsSetters[#I.refreshCardsSetters + 1] = function(v) RefreshCardsPopu
 --                                         tgt* follow baselines
 --    cdmGrow / abGrow                     grow directions by bar key
 --    elems[key] = {point,relPoint,x,y,w,h} generic registered elements via
---                                         their own loadPosition/getSize
+--                                         their own loadPosition/getSize; plus
+--                                         rawSize, the stored size fields of an
+--                                         element with sizeFromStore
 --  No diffs, no per-aspect baselines, no size companions: whatever edited the live
 --  layout during play (drags, sliders, value-override applies, match propagation,
 --  offset upkeep, blesses), harvest-on-leave records the final live truth into the
@@ -81,12 +83,45 @@ local function IsTBBChildKey(key)
     return type(key) == "string" and key:find("^TBB_%d+$") ~= nil
 end
 
+-- The size fields of an element with sizeFromStore as stored, else nil. A field
+-- with no value is banked as false, so the restore clears it again.
+local function StoredSize(elem, key)
+    if not (elem.sizeStore and elem.sizeFromStore) then return nil end
+    local ok, t, fields = pcall(elem.sizeStore, key)
+    if not (ok and t) then return nil end
+    local raw = {}
+    for i = 1, #fields do raw[fields[i]] = t[fields[i]] or false end
+    return raw
+end
+
+-- An element some spec released from a Tracking Bar (EllesmereUI._TBBFreed) stands
+-- free there, at the place its layer has. While it is anchored here that place is
+-- in no live store: the flush skips an anchored element, so live can still hold
+-- another layer's. The layer keeps the place it had; the size is the live one.
+-- moved: the elements the player moved in the Unlock Mode session being saved. Where
+-- the link gives one no place (a spec without that bar), it moved like a free one:
+-- live wins.
+local function KeepFreedPlaces(layer, carry, base, moved)
+    local freed = EllesmereUI._TBBFreed and EllesmereUI._TBBFreed()
+    for key in pairs(freed or {}) do
+        local link = layer.anchors[key]
+        local src = carry and carry.elems and carry.elems[key] or base and base.elems and base.elems[key]
+        if link and link.target and src and src.point and not LayerSkipsKey(key)
+           and not (moved and moved[key] and not EllesmereUI.UnlockAnchorPlaces(key)) then
+            local live = layer.elems[key]
+            local e = DeepCopy(src)
+            if live then e.w, e.h, e.rawSize = live.w, live.h, live.rawSize end
+            layer.elems[key] = e
+        end
+    end
+end
+
 -- carry / base: the layer the harvest banks into and the baseline. An element
 -- whose size the current look fixes (sizeFixedByLook: Blizzard Style unit
 -- frames) reports that look's size, not its own setting, so its size is taken
 -- from carry, else base, else its own setting (getSettingSize): every entry
 -- keeps a size, since the layer apply treats an entry as owning the key.
-local function HarvestLayer(carry, base)
+local function HarvestLayer(carry, base, moved)
     local layer = {
         anchors     = DeepCopy(EllesmereUIDB and EllesmereUIDB.unlockAnchors or {}),
         widthMatch  = DeepCopy(EllesmereUIDB and EllesmereUIDB.unlockWidthMatch or {}),
@@ -172,13 +207,14 @@ local function HarvestLayer(carry, base)
                     end
                 end
                 if elem.sizeFixedByLook then
-                    local w, h
+                    local w, h, raw
                     for i = 1, 2 do
                         local src = base
                         if i == 1 then src = carry end
                         local ce = src and src.elems and src.elems[key]
                         if ce and (ce.w or ce.h) then
                             w, h = ce.w, ce.h
+                            raw = ce.rawSize and DeepCopy(ce.rawSize)
                             break
                         end
                     end
@@ -188,10 +224,11 @@ local function HarvestLayer(carry, base)
                             if type(sw) == "number" and sw > 0 then w = sw end
                             if type(sh) == "number" and sh > 0 then h = sh end
                         end
+                        raw = StoredSize(elem, key)
                     end
                     if w or h then
                         e = e or {}
-                        e.w, e.h = w, h
+                        e.w, e.h, e.rawSize = w, h, raw
                     end
                 elseif elem.getSize then
                     local ok, w, h = pcall(elem.getSize, key)
@@ -199,11 +236,13 @@ local function HarvestLayer(carry, base)
                         if type(w) == "number" and w > 0 then e = e or {}; e.w = w end
                         if type(h) == "number" and h > 0 then e = e or {}; e.h = h end
                     end
+                    if e then e.rawSize = StoredSize(elem, key) end
                 end
                 if e then layer.elems[key] = e end
             end
         end
     end
+    KeepFreedPlaces(layer, carry, base, moved)
     return layer
 end
 
@@ -212,6 +251,8 @@ end
 -- carries the combat gate. Raw CDM/AB stores go through the stable Lite db
 -- objects, so they are always safe to write immediately.
 local _unlockDeferredElemLayout = nil
+-- Its entries that are a place alone (SpecOverrides_FreePlace): the size stays the live one.
+local _unlockPlaceOnly = setmetatable({}, { __mode = "k" })
 -- Baseline geometry for elements the INCOMING layer has no elems entry for
 -- ("missing means baseline, never keep outgoing residue"): stashed by ApplyLayer,
 -- applied by the flush after the layer's own entries, consumed per-key so live
@@ -219,6 +260,14 @@ local _unlockDeferredElemLayout = nil
 -- fork saved before the element existed) leaves the OUTGOING layer's geometry live
 -- and the next harvest bakes that residue into the incoming layer permanently.
 local _unlockDeferredElemFallback = nil
+-- The profile root both maps above were filled from. An entry waiting for its
+-- element can outlive a profile switch, and element writes always land in the
+-- profile now active, so the maps count only while their own profile is.
+local _unlockDeferredRoot = nil
+
+local function UnlockDeferredIsOurs()
+    return _unlockDeferredRoot == GetProfileRoot()
+end
 
 -- Anchored children's positions are OWNED by the anchor system: a layer/baseline
 -- elem recorded for a currently-anchored key is derived bookkeeping (whatever
@@ -236,9 +285,11 @@ local _unlockFlushScheduled = false
 local ScheduleUnlockFlush
 
 -- Loose elem-geometry equality (position keywords exact, coordinates and
--- sizes within the flush's 0.5 write tolerance).
+-- sizes within the flush's 0.5 write tolerance). The design flag of a raw position
+-- says which box its x/y refer to: across two forms the numbers do not compare.
 local function ElemNear(a, b)
     if not a or not b then return false end
+    if a.rawPos and b.rawPos and (a.design or false) ~= (b.design or false) then return false end
     if (a.point or false) ~= (b.point or false) then return false end
     if (a.relPoint or a.point or false) ~= (b.relPoint or b.point or false) then return false end
     local function near(x, y)
@@ -246,13 +297,41 @@ local function ElemNear(a, b)
         if type(x) ~= "number" or type(y) ~= "number" then return false end
         return math.abs(x - y) < 0.5
     end
-    return near(a.x, b.x) and near(a.y, b.y) and near(a.w, b.w) and near(a.h, b.h)
+    if not (near(a.x, b.x) and near(a.y, b.y)) then return false end
+    -- Two banked sizes compare by the element's own fields: the outer size
+    -- also moves with settings no layer holds. Exact but for rounding: a field
+    -- can be a scale (the Skyriding HUD's), where half a unit is a real edit.
+    if a.rawSize and b.rawSize then
+        for f, v in pairs(a.rawSize) do
+            local bv = b.rawSize[f]
+            if v ~= bv and not (type(v) == "number" and type(bv) == "number"
+                and math.abs(v - bv) < 0.01) then
+                return false
+            end
+        end
+        return true
+    end
+    return near(a.w, b.w) and near(a.h, b.h)
+end
+
+-- The form of a live entry that compares with a baseline entry: a baseline banked
+-- without the raw pair holds the visual position, so a raw entry is compared by
+-- the element's visual position then.
+local function GuardForm(key, e, base)
+    if not (e.rawPos and base and base.point and not base.rawPos) then return e end
+    local elems = EllesmereUI._unlockRegisteredElements
+    local elem = elems and elems[key]
+    if not (elem and elem.loadPosition) then return e end
+    local ok, p = pcall(elem.loadPosition, key)
+    if not (ok and p) then return e end
+    return { point = p.point, relPoint = p.relPoint, x = p.x, y = p.y,
+             w = e.w, h = e.h, rawSize = e.rawSize }
 end
 
 -- Exact equality for RAW element positions (loadRawPosition): the element's own
 -- stored fields, so a position flag it carries counts as a difference too. The
 -- layer's own bookkeeping keys are not part of the position.
-local RAW_POS_LAYER_KEYS = { w = true, h = true, rawPos = true, relPoint = true }
+local RAW_POS_LAYER_KEYS = { w = true, h = true, rawSize = true, rawPos = true, relPoint = true }
 local function RawPosEqual(cur, e)
     if not cur then return false end
     if (cur.relPoint or cur.point) ~= (e.relPoint or e.point) then return false end
@@ -263,6 +342,50 @@ local function RawPosEqual(cur, e)
         if not RAW_POS_LAYER_KEYS[k] and e[k] ~= v then return false end
     end
     return true
+end
+
+-- Gives an element the size its layer entry holds; true when anything was
+-- written. An entry with the element's own fields (rawSize) puts those back as
+-- stored: setWidth / setHeight would work the outer size back through whatever
+-- portrait, icon or orientation is live, which need not be this layout's. An
+-- entry without them (saved before its element had sizeFromStore) goes through
+-- the setters. A size the current look fixes (sizeFixedByLook) is never
+-- written: its setters refuse it under that look anyway.
+local function RestoreElemSize(elem, key, e)
+    if elem.sizeFixedByLook then return false end
+    local wrote = false
+    if e.rawSize and elem.sizeStore then
+        local ok, t, fields, apply = pcall(elem.sizeStore, key)
+        if not (ok and t) then return false end
+        for i = 1, #fields do
+            local f = fields[i]
+            local v = e.rawSize[f]
+            if v ~= nil and (t[f] or false) ~= v then
+                t[f] = v or nil
+                wrote = true
+            end
+        end
+        if wrote then pcall(apply, e.w, e.h) end
+        return wrote
+    end
+    local curW, curH
+    if elem.getSize then curW, curH = elem.getSize(key) end
+    if e.w and elem.setWidth and not (curW and math.abs(curW - e.w) < 0.5) then
+        pcall(elem.setWidth, key, e.w)
+        wrote = true
+    end
+    if e.h and elem.setHeight and not (curH and math.abs(curH - e.h) < 0.5) then
+        pcall(elem.setHeight, key, e.h)
+        wrote = true
+    end
+    return wrote
+end
+
+-- Whether live is no layer's own for now, so nothing may be banked from it (the
+-- three windows of HarvestUnlockLayout).
+local function BanksStandDown()
+    return EllesmereUI._unlockResetConvergePending or GetProfileRoot()._importEstablishPending
+        or EllesmereUI.Conditions_EstablishPending()
 end
 
 --- Writes a layer into the live stores. CRITICAL: the raw CDM/AB position tables
@@ -302,6 +425,8 @@ local function ApplyLayer(layer, baseline)
         if tbbKept then
             for k, info in pairs(tbbKept) do anchors[k] = info end
         end
+        -- The baseline's links to Tracking Bars, as the current spec has them.
+        if EllesmereUI._TBBTakeLinks then EllesmereUI._TBBTakeLinks() end
         EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
         local wm = EllesmereUIDB.unlockWidthMatch
         if not wm then wm = {}; EllesmereUIDB.unlockWidthMatch = wm end
@@ -443,6 +568,7 @@ local function ApplyLayer(layer, baseline)
     -- intended element state. Anything still unapplied from the previous layer was
     -- already banked back by the transition harvest (which overlays pending intent),
     -- and flushing it under the new layer would cross-contaminate.
+    _unlockDeferredRoot = GetProfileRoot()
     _unlockDeferredElemLayout = nil
     if layer.elems and next(layer.elems) then
         _unlockDeferredElemLayout = {}
@@ -540,6 +666,21 @@ function EllesmereUI.SpecOverrides_ApplyUnlock(specID, force)
     end
     -- TIER 3: baseline.
     if not target then target = s.baselineLayout end
+    -- The shared layout leaves live. A bar placed since it was banked (the first login
+    -- after a module reset captures Blizzard's places) has no place in it yet, and
+    -- the layer's bars replace the live ones: it takes them along.
+    if want and s.active == nil and s.baselineLayout and not BanksStandDown() then
+        local cdm, ab = LiteProfile("EllesmereUICooldownManager"), LiteProfile("EllesmereUIActionBars")
+        local function Keep(live, field)
+            for k, v in pairs(live or {}) do
+                local t = s.baselineLayout[field] or {}
+                s.baselineLayout[field] = t
+                if t[k] == nil then t[k] = DeepCopy(v) end
+            end
+        end
+        Keep(cdm and cdm.cdmBarPositions, "cdmPos")
+        Keep(ab and ab.barPositions, "abPos")
+    end
     s.active = want
     if target then
         -- Forks fall back to the baseline for every sub-store they are
@@ -554,7 +695,7 @@ end
 --- layer, else the baseline). Runs at every transition boundary while live
 --- still belongs to the outgoing state: spec change, profile
 --- switch/export/logout, and unlock Save & Exit.
-function EllesmereUI.SpecOverrides_HarvestUnlockLayout(userCommit)
+function EllesmereUI.SpecOverrides_HarvestUnlockLayout(userCommit, moved)
     local s = GetUnlockStore()
     if not s then return end
     -- Zero-cost for non-users: nothing to bank into until a layer exists.
@@ -601,12 +742,15 @@ function EllesmereUI.SpecOverrides_HarvestUnlockLayout(userCommit)
             return
         end
     end
-    -- Default Editing Mode / editing-as session: live module sizes are the VIEW's
-    -- swapped values, not the active layer's state (value writes resize bars); banking
-    -- that geometry poisons the layer bucket. Fail-open: skip, next clean boundary
-    -- banks. (_CondOv, not the Cond local: Cond lives in EUI_SpecOverrides_Conditional.lua.)
-    if _defaultView or _editGroup
-       or (EllesmereUI._CondOv and EllesmereUI._CondOv._edit) then return end
+    -- Editing-as session: live module sizes are the SESSION's swapped values, not the
+    -- active layer's state (value writes resize bars); banking that geometry poisons
+    -- the layer bucket. Fail-open: skip, next clean boundary banks (entering the session
+    -- banked). (_CondOv, not the Cond local: Cond lives in EUI_SpecOverrides_Conditional.lua.)
+    if _editGroup or (EllesmereUI._CondOv and EllesmereUI._CondOv._edit) then return end
+    -- The Default view swaps values too, but sizes and places set in it are the active
+    -- layer's, and the caller may be about to put another layer live over them: lift
+    -- the view for the bank.
+    local lifted = _defaultView and EllesmereUI.SpecOverrides_SuspendDefaultView()
     -- Resolve the live layer's owning bucket: group layer (numeric active),
     -- conditional layer ("cond:<gid>" active), else baseline.
     local condGid = type(s.active) == "string" and tonumber(s.active:match("^cond:(%d+)$")) or nil
@@ -617,19 +761,25 @@ function EllesmereUI.SpecOverrides_HarvestUnlockLayout(userCommit)
     else
         prev = s.active and s.layouts[s.active] or s.baselineLayout
     end
-    local snap = HarvestLayer(prev, s.baselineLayout)
+    local snap = HarvestLayer(prev, s.baselineLayout, moved)
     -- Deferred entries still awaiting their element are the layer's INTENDED state:
     -- live (the shared module store) hasn't caught up, so bank the intent, not the
     -- stale value. Pending BASELINE fallback entries are intent too -- without them a
     -- fast double-swap bakes the OUTGOING layer's still-live residue into this layer.
-    if _unlockDeferredElemFallback then
+    local ours = UnlockDeferredIsOurs()
+    if ours and _unlockDeferredElemFallback then
         for key, e in pairs(_unlockDeferredElemFallback) do
             snap.elems[key] = DeepCopy(e)
         end
     end
-    if _unlockDeferredElemLayout then
+    if ours and _unlockDeferredElemLayout then
         for key, e in pairs(_unlockDeferredElemLayout) do
+            local live = _unlockPlaceOnly[e] and (snap.elems[key] or prev and prev.elems and prev.elems[key])
             snap.elems[key] = DeepCopy(e)
+            if live then
+                e = snap.elems[key]
+                e.w, e.h, e.rawSize = live.w, live.h, DeepCopy(live.rawSize)
+            end
         end
     end
     -- Preserve entries for elements not currently registered (conditional /
@@ -653,7 +803,7 @@ function EllesmereUI.SpecOverrides_HarvestUnlockLayout(userCommit)
         local be = s.baselineLayout.elems
         local pe = prev.elems
         for key, e in pairs(snap.elems) do
-            if (pe == nil or pe[key] == nil) and ElemNear(e, be[key]) then
+            if (pe == nil or pe[key] == nil) and ElemNear(GuardForm(key, e, be[key]), be[key]) then
                 snap.elems[key] = nil
             end
         end
@@ -668,9 +818,12 @@ function EllesmereUI.SpecOverrides_HarvestUnlockLayout(userCommit)
     elseif s.active and s.layouts[s.active] then
         s.layouts[s.active] = snap
     else
+        -- Links to Tracking Bars: the ones every spec shares, not this spec's.
+        if EllesmereUI._TBBShareLinks then EllesmereUI._TBBShareLinks(snap.anchors) end
         s.baselineLayout = snap
         s.active = nil   -- heal a dangling pointer (layout deleted elsewhere)
     end
+    if lifted then I.RestoreDefaultView() end
 end
 
 --- Baseline link tables for profile unlockLayout snapshots: while a group layer
@@ -726,8 +879,9 @@ function EllesmereUI.SpecOverrides_FlushUnlock()
         return
     end
     _unlockFlushScheduled = false
-    local pend = _unlockDeferredElemLayout
-    _unlockDeferredElemLayout = nil
+    local ours = UnlockDeferredIsOurs()
+    local pend = ours and _unlockDeferredElemLayout or nil
+    if ours then _unlockDeferredElemLayout = nil end
     local keep
     local wroteLayerSizes = false
     if pend then
@@ -776,19 +930,7 @@ function EllesmereUI.SpecOverrides_FlushUnlock()
                         _unlockSettleWanted = true
                     end
                 end
-                -- A size the current look fixes (sizeFixedByLook) is never
-                -- written: its setters refuse it under that look anyway.
-                local curW, curH
-                if elem.getSize then curW, curH = elem.getSize(key) end
-                if e.w and elem.setWidth and not elem.sizeFixedByLook
-                   and not (curW and math.abs(curW - e.w) < 0.5) then
-                    pcall(elem.setWidth, key, e.w)
-                    _unlockSettleWanted = true
-                    wroteLayerSizes = true
-                end
-                if e.h and elem.setHeight and not elem.sizeFixedByLook
-                   and not (curH and math.abs(curH - e.h) < 0.5) then
-                    pcall(elem.setHeight, key, e.h)
+                if RestoreElemSize(elem, key, e) then
                     _unlockSettleWanted = true
                     wroteLayerSizes = true
                 end
@@ -802,7 +944,7 @@ function EllesmereUI.SpecOverrides_FlushUnlock()
     -- entries always win (pend/keep); each fallback entry is CONSUMED once applied
     -- so later flushes never stomp live drift, and still-unregistered elements are
     -- retained for the registration poke like kept pend entries.
-    if _unlockDeferredElemFallback then
+    if ours and _unlockDeferredElemFallback then
         local fb = _unlockDeferredElemFallback
         local elems = EllesmereUI._unlockRegisteredElements
         EllesmereUI._unlockLayerApplying = true
@@ -833,19 +975,7 @@ function EllesmereUI.SpecOverrides_FlushUnlock()
                         _unlockSettleWanted = true
                     end
                 end
-                -- A size the current look fixes (sizeFixedByLook) is never
-                -- written: its setters refuse it under that look anyway.
-                local curW, curH
-                if elem.getSize then curW, curH = elem.getSize(key) end
-                if e.w and elem.setWidth and not elem.sizeFixedByLook
-                   and not (curW and math.abs(curW - e.w) < 0.5) then
-                    pcall(elem.setWidth, key, e.w)
-                    _unlockSettleWanted = true
-                    wroteLayerSizes = true
-                end
-                if e.h and elem.setHeight and not elem.sizeFixedByLook
-                   and not (curH and math.abs(curH - e.h) < 0.5) then
-                    pcall(elem.setHeight, key, e.h)
+                if RestoreElemSize(elem, key, e) then
                     _unlockSettleWanted = true
                     wroteLayerSizes = true
                 end
@@ -901,6 +1031,29 @@ ScheduleUnlockFlush = function()
     end)
 end
 
+--- A shared link to a Tracking Bar was released for the spec now active: the
+--- element stands free here, at the shared layout's place. The next flush puts it
+--- there (KeepFreedPlaces says why live may not have it); its size stays the live
+--- one. Nothing without a layout.
+function EllesmereUI.SpecOverrides_FreePlace(key)
+    local s = GetUnlockStore()
+    if not s or s.active ~= nil or LayerSkipsKey(key) then return end
+    local e = s.baselineLayout and s.baselineLayout.elems and s.baselineLayout.elems[key]
+    if not (e and e.point) then return end
+    if not UnlockDeferredIsOurs() then
+        _unlockDeferredRoot = GetProfileRoot()
+        _unlockDeferredElemLayout, _unlockDeferredElemFallback = nil, nil
+    end
+    _unlockDeferredElemLayout = _unlockDeferredElemLayout or {}
+    if _unlockDeferredElemLayout[key] == nil then
+        e = DeepCopy(e)
+        e.w, e.h, e.rawSize = nil, nil, nil
+        _unlockPlaceOnly[e] = true
+        _unlockDeferredElemLayout[key] = e
+    end
+    ScheduleUnlockFlush()
+end
+
 --- Re-flush poke from RegisterUnlockElements: deferred layer writes whose
 --- elements were missing become applicable the moment they register. The
 --- schedule is deduped, so a registration burst costs one flush.
@@ -914,18 +1067,17 @@ end
 -- ---- layer management ---------------------------------------------------------
 
 --- Deletes a group's custom unlock layout. When it is the ACTIVE layer, the
---- baseline layout is applied back to live.
+--- layer that now applies goes live: another group's, the applied
+--- conditional's or the baseline.
 function EllesmereUI.SpecOverrides_RemoveUnlockLayout(groupId)
     local s = GetUnlockStore()
     if not s or s.layouts[groupId] == nil then return false end
     s.layouts[groupId] = nil
     if s.active == groupId then
-        s.active = nil
-        if s.baselineLayout then
-            ApplyLayer(s.baselineLayout)
-            _unlockSettleWanted = true
-            EllesmereUI.SpecOverrides_FlushUnlock()
-        end
+        -- The flush writes the stored values over live: bank the open panel's edits first.
+        I.BankDefaultView()
+        EllesmereUI.SpecOverrides_ApplyUnlock()
+        EllesmereUI.SpecOverrides_FlushUnlock()
     end
     return true
 end
@@ -933,7 +1085,8 @@ end
 -- ---- conditional unlock layouts (engine in EllesmereUI_Conditions.lua) -------
 
 --- Deletes a conditional group's custom unlock layout; when live, the
---- baseline layout is applied back. Mirrors SpecOverrides_RemoveUnlockLayout.
+--- baseline layout is applied back (it is live only while no spec group's
+--- layout applies).
 function EllesmereUI.Conditions_RemoveUnlockLayout(condGid)
     local cs = EllesmereUI._CondOv and EllesmereUI._CondOv.GetUnlockStore()
     if not cs or cs.layouts[condGid] == nil then return false end
@@ -942,6 +1095,7 @@ function EllesmereUI.Conditions_RemoveUnlockLayout(condGid)
     if s and s.active == ("cond:" .. condGid) then
         s.active = nil
         if s.baselineLayout then
+            I.BankDefaultView()   -- as in SpecOverrides_RemoveUnlockLayout
             ApplyLayer(s.baselineLayout)
             _unlockSettleWanted = true
             EllesmereUI.SpecOverrides_FlushUnlock()
@@ -1190,6 +1344,10 @@ function EllesmereUI.SpecOverrides_ApplyBm(specID, force, noPageRefresh)
             end
         end
     end
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        EllesmereUI._SO_BaseMoved(want, target, specID, noPageRefresh)
+        want, target = nil, nil
+    end
     -- WoW Forever: publish the spec the wanted layer serves before any paint
     -- (the paint's refresh reads it); with no paint, re-drive the frames and
     -- the open Buff Manager page when it moved. Put back below when the
@@ -1256,8 +1414,9 @@ local function BmSessionEngage(gid)
 end
 
 --- Banks the session's live edits into the fork and restores the runtime
---- layer. noApply: a transition is about to apply the runtime layer itself.
-function EllesmereUI.SpecOverrides_BmSessionRelease(noApply)
+--- layer. Also at a spec transition: its own apply early-outs on an unchanged
+--- pointer, which would leave the fork live under that pointer.
+function EllesmereUI.SpecOverrides_BmSessionRelease()
     local gid = EllesmereUI._bmSessionGid
     if not gid then return end
     local cs = GetCondBmStore()
@@ -1266,9 +1425,7 @@ function EllesmereUI.SpecOverrides_BmSessionRelease(noApply)
         if snap then cs.layouts[gid] = snap end
     end
     EllesmereUI._bmSessionGid = nil
-    if not noApply then
-        EllesmereUI.SpecOverrides_ApplyBm(_activeSpec or CurrentSpecID(), true, true)
-    end
+    EllesmereUI.SpecOverrides_ApplyBm(_activeSpec or CurrentSpecID(), true, true)
 end
 
 --- Name of the override group whose Buff Manager fork is LIVE (session-applied
@@ -1322,27 +1479,18 @@ function EllesmereUI.SpecOverrides_BmPageLocked()
     return EllesmereUI.SpecOverrides_BmPageLockInfo() ~= nil
 end
 
---- Deletes a group's custom Buff Manager; when it is the ACTIVE layer the
---- baseline is applied back to live.
+--- Deletes a group's custom Buff Manager; when it is the ACTIVE layer, the
+--- layer that now applies goes live (see SpecOverrides_RemoveUnlockLayout).
 function EllesmereUI.SpecOverrides_RemoveBmLayout(groupId)
     local s = GetBmStore()
     if not s or s.layouts[groupId] == nil then return false end
     s.layouts[groupId] = nil
     if s.active == groupId then
-        -- WoW Forever: the baseline serves no fork spec; cleared before the
-        -- paint (its refresh reads it), put back when the paint fails.
-        local fvPrev
-        if EllesmereUI.IS_FOREVER then
-            fvPrev = EllesmereUI._SO_SetForkSpec(false, nil)
-        end
-        -- Pointer moves only with a landed paint (or nothing to restore).
-        if not s.baselineLayout or BmApplyLayer(s.baselineLayout) then
-            s.active = nil
-            -- Nothing painted: the frames move to the class's bucket.
-            if fvPrev and not s.baselineLayout then EllesmereUI._SO_ForkReDrive(false) end
-        elseif EllesmereUI.IS_FOREVER then
-            EllesmereUI.SpecOverrides_BmForkSpecID = fvPrev
-        end
+        -- Without a baseline there may be nothing to paint back: the pointer
+        -- never stays on the deleted layout.
+        if not s.baselineLayout then s.active = nil end
+        -- The spec the page's own apply uses (its rebuild runs inside this paint).
+        EllesmereUI.SpecOverrides_ApplyBm(CurrentSpecID())
     end
     return true
 end
@@ -1354,7 +1502,10 @@ function EllesmereUI.Conditions_RemoveBmLayout(condGid)
     cs.layouts[condGid] = nil
     local s = GetBmStore()
     if s and s.active == ("cond:" .. condGid) then
-        if not s.baselineLayout or BmApplyLayer(s.baselineLayout) then
+        -- While an editing session holds a fork live, only the pointer moves:
+        -- the session's end applies the runtime layer.
+        if EllesmereUI._bmSessionGid or not s.baselineLayout
+           or BmApplyLayer(s.baselineLayout) then
             s.active = nil
         end
     end
@@ -1562,6 +1713,10 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
             end
         end
     end
+    if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
+        EllesmereUI._SO_DmBaseMoved(want, target, specID)
+        want, target = nil, nil
+    end
     -- WoW Forever: publish the spec the wanted layer serves (see the BM
     -- twin); with no paint, re-drive the frames and the open Debuff Manager
     -- page when it moved.
@@ -1593,6 +1748,176 @@ function EllesmereUI.SpecOverrides_ApplyDm(specID, force, noPageRefresh)
     end
 end
 
+--- Compare Profiles: on, the base Buff and Debuff Manager are live whatever
+--- the spec or condition owns, as Default Editing Mode shows the base values;
+--- off, the owned ones again. Runtime only. Live is banked under its own
+--- pointer first, each way. The raid frames stay on the owned ones meanwhile
+--- (_ERF_BMHold, _ERF_DMTipHold): a pull ends the comparison too late to rebuild
+--- the buffs or to resize the debuffs.
+function EllesmereUI.SpecOverrides_BaseManagers(on)
+    on = on and true or nil
+    if EllesmereUI._soBaseManagers == on then return end
+    EllesmereUI.SpecOverrides_HarvestBmLayout()
+    EllesmereUI.SpecOverrides_HarvestDmLayout()
+    EllesmereUI._soBaseManagers = on
+    local s, Hold = GetBmStore(), _G._ERF_BMHold
+    local held = EllesmereUI._soBmHeld
+    EllesmereUI._soBmHeld = on and s and s.active or nil
+    EllesmereUI._soBmHeldSpec = on and (_activeSpec or CurrentSpecID()) or nil
+    if Hold and (held or EllesmereUI._soBmHeld) then Hold(EllesmereUI._soBmHeld) end
+    -- An error in these repaints waits until the Debuff Manager is switched too:
+    -- left held, its frames would follow no edit any more.
+    local ok, err = pcall(function()
+        EllesmereUI.SpecOverrides_ApplyBm()
+        -- The frames follow again, also where the apply had nothing to paint (the
+        -- owned manager is gone, the profile changed meanwhile).
+        if held and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    end)
+    -- The values are swapped then, the pointer is not: painted from the store again,
+    -- or the next harvest banks them into the other manager.
+    if not ok then pcall(EllesmereUI.SpecOverrides_ApplyBm, nil, true) end
+    local ds, dmHeld = GetDmStore(), EllesmereUI._soDmHeld
+    EllesmereUI._soDmHeld = on and ds and ds.active or nil
+    if _G._ERF_DMTipHold then _G._ERF_DMTipHold(nil) end
+    EllesmereUI.SpecOverrides_ApplyDm()
+    if dmHeld and _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+    if not ok then error(err, 0) end
+end
+
+--- The spec changed while the base ones are shown: the raid frames move on to the
+--- Buff Manager it owns (want, its layer), which is painted for them and the base
+--- one again. Nothing owned before and after: the frames follow live. Only for a
+--- spec: an import or its undo changes the owner too, and paints made inside that
+--- step would be recorded in it. The pointer moves with each paint, as in
+--- SpecOverrides_ApplyBm: cut off between them, live is banked where it belongs.
+function EllesmereUI._SO_BaseMoved(want, layer, specID, noPageRefresh)
+    local held, Hold, s = EllesmereUI._soBmHeld, _G._ERF_BMHold, GetBmStore()
+    if not Hold or specID == EllesmereUI._soBmHeldSpec
+       or s.active ~= nil then return end   -- set: the base one is not live yet
+    if not (want or held) then EllesmereUI._soBmHeldSpec = specID; return end
+    EllesmereUI._soBmHeld, EllesmereUI._soBmHeldSpec = want, specID
+    Hold(nil)
+    if not want then
+        if _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+        return
+    end
+    EllesmereUI.SpecOverrides_HarvestBmLayout()
+    if not s.baselineLayout then return end
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, want, specID) end
+    if BmApplyLayer(layer, true) then s.active = want end
+    Hold(true)
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, nil) end
+    -- (the open page's tiles take the tables this paint makes)
+    if BmApplyLayer(s.baselineLayout, noPageRefresh) then s.active = nil end
+end
+
+--- The same for the Debuff Manager, for a spec, a condition or an import: nothing
+--- is painted here, the raid frames move on to a copy of the new owner's.
+function EllesmereUI._SO_DmBaseMoved(want, layer, specID)
+    if want == EllesmereUI._soDmHeld or not _G._ERF_DMTipHold then return end
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, want, specID) end
+    EllesmereUI._soDmHeld = want
+    _G._ERF_DMTipHold(layer and layer.dm)
+    if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(true, nil) end
+    if _G._ERF_BMRefresh then _G._ERF_BMRefresh(true) end
+end
+
+--- For the Buff Manager after a condition changed the owner: Compare's restart calls it, a
+--- frame later and outside any undo step.
+function EllesmereUI._SO_BaseFollow()
+    if not EllesmereUI._soBaseManagers then return end
+    EllesmereUI._soBmHeldSpec = nil
+    EllesmereUI.SpecOverrides_ApplyBm()
+end
+
+--- Which manager's values are live for a manager page: the owning layer's
+--- pointer, nil for the base one and for any other page.
+function EllesmereUI.SpecOverrides_LiveManager(page)
+    local s
+    if page == "Buff Manager" then s = GetBmStore() elseif page == "Debuff Manager" then s = GetDmStore() end
+    return s and s.active or nil
+end
+
+--- Compare Profiles: the group another profile's custom manager (dm: the
+--- Debuff Manager) goes into: the one whose manager the current spec uses, else
+--- of the groups holding the spec the one called name (the other profile's), the
+--- one with this spec alone, the owning one; nil: none holds it. Returns the
+--- group and the spec.
+function EllesmereUI.SpecOverrides_ManagerGroup(dm, name)
+    local sid, owner = _activeSpec or CurrentSpecID(), nil
+    if dm then owner = DmOwnerGid(sid) else owner = BmOwnerGid(sid) end
+    if owner then return GroupById(owner), sid end
+    local best, rank
+    for _, g in ipairs(GetGroups() or {}) do
+        for _, id in ipairs(g.specs or {}) do
+            local r = id == sid and (g.name == name and 3 or #g.specs == 1 and 2 or 1)
+            if r and (not rank or r > rank) then best, rank = g, r end
+        end
+    end
+    return best, sid
+end
+
+--- The tables SpecOverrides_ImportManager writes, for its undo step (made here
+--- when missing, so undo finds the same ones).
+function EllesmereUI.SpecOverrides_ManagerStores(dm)
+    local s
+    if dm then s = GetDmStore(true) else s = GetBmStore(true) end
+    return { GetGroups(true), s and s.layouts }
+end
+
+--- Makes layer the group's custom manager. No group holds the spec: a new one
+--- with from's (the other profile's group) name and icon and this spec alone.
+--- Stores only: the base managers are live meanwhile (SpecOverrides_BaseManagers),
+--- their release paints it. Returns the group's id.
+function EllesmereUI.SpecOverrides_ImportManager(dm, layer, from)
+    local g, sid = EllesmereUI.SpecOverrides_ManagerGroup(dm, from.name)
+    local stores = EllesmereUI.SpecOverrides_ManagerStores(dm)
+    if not (sid and stores[1] and stores[2]) then return nil end
+    if not g then
+        local id = I.NextGroupId()
+        g = { id = id, name = from.name or (L("Group") .. " " .. id),
+            icon = from.icon and DeepCopy(from.icon) or { kind = "role", key = "DAMAGER" }, specs = { sid } }
+        stores[1][#stores[1] + 1] = g
+    end
+    stores[2][g.id] = layer
+    EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
+    return g.id
+end
+
+--- True when group gid holds more than that manager and the overrides came
+--- names (keys): others, a custom Unlock Mode or the other manager (undo would
+--- leave them without their group).
+function EllesmereUI.SpecOverrides_GroupUsed(gid, dm, came)
+    for _, e in ipairs(I.GetStore() or {}) do
+        for fkey in pairs(e.group == gid and e.values and e.values.default or {}) do
+            if not came[fkey] then return true end
+        end
+    end
+    local s
+    if dm then s = GetBmStore() else s = GetDmStore() end
+    local u = GetUnlockStore()
+    return (s and s.layouts[gid] or u and u.layouts and u.layouts[gid]) ~= nil
+end
+EllesmereUI.SpecOverrides_SpecName = I.SpecName
+
+--- After undo or redo changed group gid's custom manager in the store: live
+--- follows. Live holding that very manager is never banked, it would go over
+--- what was put back (or, its group gone, into the base manager).
+function EllesmereUI.SpecOverrides_ManagerChanged(dm, gid)
+    local s
+    if dm then s = GetDmStore() else s = GetBmStore() end
+    if not s then return end
+    local held = s.active == gid
+    if dm then
+        if not held then EllesmereUI.SpecOverrides_HarvestDmLayout() end
+        EllesmereUI.SpecOverrides_ApplyDm(nil, held)
+    else
+        if not held then EllesmereUI.SpecOverrides_HarvestBmLayout() end
+        EllesmereUI.SpecOverrides_ApplyBm(nil, held)
+    end
+    EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
+end
+
 --- Applies the conditional's fork as the session-live DM layer (mirror of
 --- BmSessionEngage; runtime-only flag, never persisted).
 local function DmSessionEngage(gid)
@@ -1606,8 +1931,9 @@ local function DmSessionEngage(gid)
 end
 
 --- Banks the session's live edits into the fork and restores the runtime
---- layer. noApply: a transition is about to apply the runtime layer itself.
-function EllesmereUI.SpecOverrides_DmSessionRelease(noApply)
+--- layer. Also at a spec transition: its own apply early-outs on an unchanged
+--- pointer, which would leave the fork live under that pointer.
+function EllesmereUI.SpecOverrides_DmSessionRelease()
     local gid = EllesmereUI._dmSessionGid
     if not gid then return end
     local cs = GetCondDmStore()
@@ -1616,9 +1942,7 @@ function EllesmereUI.SpecOverrides_DmSessionRelease(noApply)
         if snap then cs.layouts[gid] = snap end
     end
     EllesmereUI._dmSessionGid = nil
-    if not noApply then
-        EllesmereUI.SpecOverrides_ApplyDm(_activeSpec or CurrentSpecID(), true, true)
-    end
+    EllesmereUI.SpecOverrides_ApplyDm(_activeSpec or CurrentSpecID(), true, true)
 end
 
 --- Name of the override group whose Debuff Manager fork is LIVE, or nil when
@@ -1669,26 +1993,16 @@ function EllesmereUI.SpecOverrides_DmPageLocked()
     return EllesmereUI.SpecOverrides_DmPageLockInfo() ~= nil
 end
 
---- Deletes a group's custom Debuff Manager; when it is the ACTIVE layer the
---- baseline is applied back to live.
+--- Deletes a group's custom Debuff Manager; when it is the ACTIVE layer, the
+--- layer that now applies goes live (see SpecOverrides_RemoveUnlockLayout).
 function EllesmereUI.SpecOverrides_RemoveDmLayout(groupId)
     local s = GetDmStore()
     if not s or s.layouts[groupId] == nil then return false end
     s.layouts[groupId] = nil
     if s.active == groupId then
-        -- WoW Forever: the baseline serves no fork spec (see the BM twin).
-        local fvPrev
-        if EllesmereUI.IS_FOREVER then
-            fvPrev = EllesmereUI._SO_SetForkSpec(true, nil)
-        end
-        if not s.baselineLayout or DmApplyLayer(s.baselineLayout) then
-            s.active = nil
-            -- Nothing painted: the frames and the open Debuff Manager page
-            -- move to the class's bucket.
-            if fvPrev and not s.baselineLayout then EllesmereUI._SO_ForkReDrive(true) end
-        elseif EllesmereUI.IS_FOREVER then
-            EllesmereUI.SpecOverrides_DmForkSpecID = fvPrev
-        end
+        -- No baseline: see the BM twin.
+        if not s.baselineLayout then s.active = nil end
+        EllesmereUI.SpecOverrides_ApplyDm(CurrentSpecID())
     end
     return true
 end
@@ -1700,7 +2014,9 @@ function EllesmereUI.Conditions_RemoveDmLayout(condGid)
     cs.layouts[condGid] = nil
     local s = GetDmStore()
     if s and s.active == ("cond:" .. condGid) then
-        if not s.baselineLayout or DmApplyLayer(s.baselineLayout) then
+        -- An open editing session keeps its fork live (see the BM twin).
+        if EllesmereUI._dmSessionGid or not s.baselineLayout
+           or DmApplyLayer(s.baselineLayout) then
             s.active = nil
         end
     end
@@ -1728,6 +2044,56 @@ function EllesmereUI.SpecOverrides_DmResetActive(profRoot)
     end
 end
 
+-- For a module reset, right after live was banked: the shared layouts go live in place
+-- of a group's own, so the reset clears them and the logout banks what it leaves as the
+-- shared ones; the login's apply brings the group's back. The Buff and Debuff Manager
+-- need no paint: Raid & Party Frames' reset clears both, no other one touches them. Not
+-- while the banks stand down (HarvestUnlockLayout) or where the paint would wait for
+-- combat to end.
+function I.PutSharedLayouts(folder)
+    if InCombatLockdown() or GetProfileRoot()._importEstablishPending then return end
+    if folder == "EllesmereUIRaidFrames" then
+        local bm, dm = GetBmStore(), GetDmStore()
+        if bm then bm.active = nil end
+        if dm then dm.active = nil end
+    end
+    local s = GetUnlockStore()
+    if s and s.active and s.baselineLayout and not BanksStandDown() then
+        s.active = nil
+        ApplyLayer(s.baselineLayout)
+        EllesmereUI.SpecOverrides_FlushUnlock()
+    end
+end
+
+-- Creating a layout banks the live frames as the DEFAULT one first, and live must
+-- hold the shared values then. A panel session shows its own group's: it is closed,
+-- which puts the panel back in the Default view. The applied conditional's values
+-- stay live in that view, so they are lifted for the capture. The capture is made
+-- anew even where a default layout exists: closing the session can bank the current
+-- spec's own values into it. With a layer live, that layer is banked instead.
+local function BankBeforeCreate(s)
+    if _editGroup then ExitGroupEdit(true) end
+    local Cond = EllesmereUI._CondOv
+    if Cond._edit then Cond.ExitEdit(nil, true) end
+    I.BankDefaultView()
+    if s.active then
+        EllesmereUI.SpecOverrides_HarvestUnlockLayout()
+        return
+    end
+    Cond.WriteValues(nil)
+    local was = s.baselineLayout
+    local new = HarvestLayer(was)
+    -- An element that is not registered now keeps its stored entry.
+    for key, e in pairs(was and was.elems or {}) do
+        if new.elems[key] == nil and not EllesmereUI._unlockRegisteredElements[key] then
+            new.elems[key] = e
+        end
+    end
+    if EllesmereUI._TBBShareLinks then EllesmereUI._TBBShareLinks(new.anchors) end
+    s.baselineLayout = new
+    Cond.ApplyValues()
+end
+
 --- "Customize Unlock Mode" on a CONDITIONAL group card. Only valid while the group
 --- is the ACTIVE conditional (WYSIWYG: author the dungeon layout in a dungeon --
 --- mirror of "member spec required" for spec groups) and the current spec's own
@@ -1744,7 +2110,7 @@ function EllesmereUI.Conditions_EnterUnlockForGroup(g)
     if OwnerGid(cur) then
         EllesmereUI:ShowConfirmPopup({
             title = L("Customize Unlock Mode"),
-            message = L("Your current spec has its own custom unlock mode, so conditional unlock modes never apply to it. Swap to a spec without one to customize this."),
+            message = EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class has its own custom unlock mode, so conditional unlock modes never apply to it. Play a class without one to customize this.") or L("Your current spec has its own custom unlock mode, so conditional unlock modes never apply to it. Swap to a spec without one to customize this."),
             confirmText = L("OK"),
             hideCancel = true,
         })
@@ -1773,14 +2139,9 @@ function EllesmereUI.Conditions_EnterUnlockForGroup(g)
                 if cs.layouts[g.id] ~= nil then return end
                 -- Bank live into its current owner (the baseline: the guards
                 -- above ensure no layer is applied), fork it, activate in place
-                -- (live is byte-identical to the new layer).
-                EllesmereUI.SpecOverrides_HarvestUnlockLayout()
-                -- Virgin-store baseline seed: without it there is nothing to
-                -- restore when the condition ends (see the spec fork twin in
-                -- SpecOverrides_EnterUnlockForGroup).
-                if not s.baselineLayout and not s.active then
-                    s.baselineLayout = HarvestLayer()
-                end
+                -- (live is byte-identical to the new layer). Without a baseline
+                -- there is nothing to restore when the condition ends.
+                BankBeforeCreate(s)
                 cs.layouts[g.id] = HarvestLayer(s.baselineLayout)
                 s.active = "cond:" .. g.id
                 EllesmereUI.Conditions_EnterUnlockForGroup(g)
@@ -1828,7 +2189,7 @@ function EllesmereUI.SpecOverrides_EnterUnlockForGroup(g)
             local og = GroupById(own)
             EllesmereUI:ShowConfirmPopup({
                 title = L("Customize Unlock Mode"),
-                message = string.format(L("The override group '%s' already provides the custom unlock mode for your current spec. Customize it there, or remove this spec from that group."), (og and og.name) or "?"),
+                message = string.format((EllesmereUI.IS_FOREVER and EllesmereUI.L("The override group '%s' already provides the custom unlock mode for your class. Customize it there, or remove your class from that group.") or L("The override group '%s' already provides the custom unlock mode for your current spec. Customize it there, or remove this spec from that group.")), (og and og.name) or "?"),
                 confirmText = L("OK"),
                 hideCancel = true,
             })
@@ -1840,23 +2201,19 @@ function EllesmereUI.SpecOverrides_EnterUnlockForGroup(g)
     if s.layouts[g.id] == nil then
         EllesmereUI:ShowConfirmPopup({
             title = L("Customize Unlock Mode"),
-            message = L("This will create a fully unique unlock mode for this override group. Changes made to your default unlock mode will no longer affect these specs."),
+            message = EllesmereUI.IS_FOREVER and EllesmereUI.L("This will create a fully unique unlock mode for this override group. Changes made to your default unlock mode will no longer affect these classes.") or L("This will create a fully unique unlock mode for this override group. Changes made to your default unlock mode will no longer affect these specs."),
             confirmText = L("Create"),
             cancelText = L("Cancel"),
             onConfirm = function()
                 local s2 = GetUnlockStore(true)
                 if not s2 or s2.layouts[g.id] ~= nil then return end
                 -- Fork from the current live layout: bank live into its owner
-                -- first (keeps that layer current).
-                EllesmereUI.SpecOverrides_HarvestUnlockLayout()
-                -- First-ever layer on a virgin store: capture the shared BASELINE from
-                -- the pre-fork live layout (live IS the baseline when no layer is
-                -- active). Without it, a non-member spec taking over has nothing to
-                -- restore to: the fork's edits stick and the next harvest adopts them
-                -- AS the default layout.
-                if not s2.baselineLayout and not s2.active then
-                    s2.baselineLayout = HarvestLayer()
-                end
+                -- first (keeps that layer current). With no layer active that is
+                -- the shared BASELINE, and it is captured even on a virgin store:
+                -- without it, a non-member spec taking over has nothing to restore
+                -- to: the fork's edits stick and the next harvest adopts them AS
+                -- the default layout.
+                BankBeforeCreate(s2)
                 -- Seed from the BASELINE whenever any OTHER layer is live (conditional
                 -- or another spec group): harvesting live would seed the new fork with
                 -- a layout its specs never owned. Live-harvest seeding is only correct
@@ -1900,6 +2257,7 @@ I.BmApplyLayer, I.BmHarvestLayer, I.BmOwnerGid = BmApplyLayer, BmHarvestLayer, B
 I.BmSessionEngage, I.DmApplyLayer = BmSessionEngage, DmApplyLayer
 I.DmHarvestLayer, I.DmOwnerGid, I.DmSessionEngage = DmHarvestLayer, DmOwnerGid, DmSessionEngage
 I.GetBmStore, I.GetCondBmStore, I.GetCondDmStore = GetBmStore, GetCondBmStore, GetCondDmStore
-I.GetDmStore, I.IsTBBChildKey, I.LayerSkipsKey = GetDmStore, IsTBBChildKey, LayerSkipsKey
+I.GetDmStore, I.HarvestLayer = GetDmStore, HarvestLayer
+I.IsTBBChildKey, I.LayerSkipsKey = IsTBBChildKey, LayerSkipsKey
 I.LiteProfile = LiteProfile
 I.broken = false

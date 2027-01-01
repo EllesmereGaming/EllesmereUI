@@ -7,7 +7,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Does NOT parse secret values works around restricted APIs.
 -------------------------------------------------------------------------------
 local _, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.TalentConditionsHold and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.IsSecret and EllesmereUI.PlainString and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.StampSpecProfile and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropPercent and EllesmereUI.CropFactor and EllesmereUI.Motion and EllesmereUI.GradientEndColor and EllesmereUI.RoundedArtChanged and EllesmereUI.RoundedArtForget and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the loot roll placement uses the parent's frame placer, the hooks file its frame-data constructor, Talent Conditions the parent's talent check; its per-character data is in the parent's roster: CharData, CharEntry; Buff Stacks and the aura icon files read the parent's secret test, IsSecret; the WoW Forever swing readers its PlainString and its attack lookup, ForeverNextSwingOf and ForeverNextSwingNames; a spec's new spell data takes the parent's migration flags, StampSpecProfile; rounded icons and Tracking Bars use its aura corner kit, MaskRoundedIconLayer and the calls that came with it; the Tracking Bars gradients and the bar background Gradient paint through its Gradient; the icon border Gradient through its border gradient painter, GetBorderGradientPainter; the Tracking Bars register for Relaxed Animations with its Motion; the icon border and Tracking Bars border Gradients' End modes resolve through GradientEndColor; a rounded Tracking Bar's icon waits for its art through RoundedArtChanged and RoundedArtForget and is marked as game icon art through RoundedIcon)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.TalentConditionsHold and EllesmereUI.CharData and EllesmereUI.CharEntry and EllesmereUI.IsSecret and EllesmereUI.PlainString and EllesmereUI.ForeverNextSwingOf and EllesmereUI.ForeverNextSwingNames and EllesmereUI.StampSpecProfile and EllesmereUI.MaskRoundedIconLayer and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.CropPercent and EllesmereUI.CropFactor and EllesmereUI.Motion and EllesmereUI.GradientEndColor and EllesmereUI.RoundedArtChanged and EllesmereUI.RoundedArtForget and EllesmereUI.RoundedIcon and EllesmereUI.ShapeshiftFormID and EllesmereUI.StoredAnchorCenter and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.SpecOverrides_UnlockActive and EllesmereUI.SpecOverrides_UnlockBaselineLinks and EllesmereUI.SpecOverrides_FreePlace and EllesmereUI.AuraKit and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.AuraKit.SetApplicationCountSafe) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the loot roll placement uses the parent's frame placer, the hooks file its frame-data constructor, Talent Conditions the parent's talent check; its per-character data is in the parent's roster: CharData, CharEntry; Buff Stacks and the aura icon files read the parent's secret test, IsSecret; the WoW Forever swing readers its PlainString and its attack lookup, ForeverNextSwingOf and ForeverNextSwingNames; a spec's new spell data takes the parent's migration flags, StampSpecProfile; rounded icons and Tracking Bars use its aura corner kit, MaskRoundedIconLayer and the calls that came with it; the Tracking Bars gradients and the bar background Gradient paint through its Gradient; the icon border Gradient through its border gradient painter, GetBorderGradientPainter; the Tracking Bars register for Relaxed Animations with its Motion; the icon border and Tracking Bars border Gradients' End modes resolve through GradientEndColor; a rounded Tracking Bar's icon waits for its art through RoundedArtChanged and RoundedArtForget and is marked as game icon art through RoundedIcon; on 12.2 a Tracking Bar twin's count registers through AuraKit.SetApplicationCountSafe; form rules read a WoW Forever druid's Cat Form through ShapeshiftFormID; Delete Global Group places what other specs anchored to the group through StoredAnchorCenter; a linked bar asks UnlockAnchorPlaces whether its link gives it its place; the links to Tracking Bars are kept per spec on the baseline layout alone, SpecOverrides_UnlockActive and SpecOverrides_UnlockBaselineLinks; Class Colored elements read GetOwnClassColor and repaint through OnClassColorChanged)
 EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files read this module ns via the registry
 
 -- CPU-attribution shell pool: the engine bills a handler's call tree to the addon
@@ -17,7 +17,7 @@ EllesmereUI._ModuleNS["EllesmereUICooldownManager"] = ns  -- LOD options files r
 -- events/scripts. No release -- throwaways use CreateFrame directly.
 do
     local pool = {}
-    local n = 53 -- keep above every shell this module takes, with spare (50 call sites)
+    local n = 56 -- keep above every shell this module takes, with spare (54 call sites)
     for i = 1, n do pool[i] = CreateFrame("Frame") end
     ns.TakeShell = function()
         if n > 0 then
@@ -34,6 +34,16 @@ end
 -- Run-once-after-combat queue (EllesmereUI_Ticker.lua). Frame taken in the main
 -- chunk, so drained work bills CooldownManager. Keys are per purpose.
 ns.CombatQueue = EllesmereUI.NewCombatQueue(ns.TakeShell())
+
+-- The art of a texture, to hand to a texture of ours (it may be secret: never
+-- compared).
+-- 12.2 CHANGE [SetTexture asks for the Asset capability]: only the file id
+-- carries it, a texture's name carries nothing.
+if EllesmereUI.IS_122 == true then
+    function ns.CdmArtOf(tex) return tex:GetTextureFileID() end
+else
+    function ns.CdmArtOf(tex) return tex:GetTexture() end
+end
 
 -- Per-addon border texture defaults (same as Action Bars -- same size system)
 EllesmereUI.RegisterBorderDefaults("cdm", EllesmereUI.BORDER_DEFAULTS_BUTTONS)
@@ -597,21 +607,62 @@ if EllesmereUI.IS_FOREVER then
         altItemIDs = { 16896, 16895, 16893, 16892 },
     }
 
-    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
-        key          = "forever_healing_potion",
-        name         = "Healing Potion",
-        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13446)) or 134834,
-        itemID       = 13446,
-        displayOrder = { 13446, 3928, 1710, 929, 858, 118 },
-    }
-
-    CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
-        key          = "forever_mana_potion",
-        name         = "Mana Potion",
-        icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(13444)) or 134856,
-        itemID       = 13444,
-        displayOrder = { 13444, 13443, 6149, 3827, 3385, 2455 },
-    }
+    -- Best rank first. The first ID is the key saved on bars, so it must not change.
+    for _, e in ipairs({
+        -- The second line works in one battleground only, so any other bandage held is shown first.
+        -- Its cooldown is the Recently Bandaged debuff (EUI_CDM_ForeverBandage.lua).
+        { "bandage", "Bandage", 232433, 23684, 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251,
+          19307, 19066, 20066, 20234, 20243, 272058, 19067, 20065, 20232, 20237, 272057, 19068, 20067, 20235, 20244, 272056 },
+        { "healing_potion", "Healing Potion", 13446, 23579, 3928, 288896, 1710, 287977, 929, 268883, 858, 287967, 268882, 118, 287966, 268881 },
+        { "mana_potion", "Mana Potion", 13444, 23578, 13443, 288897, 6149, 3827, 3385, 287969, 2455, 287968 },
+        { "spellblasting", "Spellblasting Potion", 250937, 250936, 250935, 250934, 250933, 250932 },
+        { "frenzy", "Frenzy Potion", 250943, 250942, 250941, 250940, 250939, 250938 },
+        { "menders", "Mender's Potion", 250949, 250948, 250947, 250946, 250945, 250944 },
+        { "rage", "Rage Potion", 13442, 5633, 5631 },
+        { "rejuvenation", "Rejuvenation Potion", 18253, 2456 },
+        { "discolored_healing", "Discolored Healing Potion", 241650, 247242, 247241, 247240, 247239, 4596 },
+        { "healing_draught", "Healing Draught", 17348, 17349 },
+        { "mana_draught", "Mana Draught", 17351, 17352 },
+        { "wildvine", "Wildvine Potion", 9144 },
+        { "tessas_tonic", "Tessa's Tonic", 274935 },
+        { "restored_healing", "Restored Healing Potion", 282011 },
+        { "restored_mana", "Restored Mana Potion", 282013 },
+        { "swiftness", "Swiftness Potion", 2459, 287975, 288898 },
+        { "free_action", "Free Action Potion", 5634, 287976 },
+        { "living_action", "Living Action Potion", 20008 },
+        { "limited_invulnerability", "Limited Invulnerability Potion", 3387 },
+        { "invisibility", "Invisibility Potion", 9172, 3823 },
+        { "stoneshield", "Stoneshield Potion", 13455, 4623 },
+        { "restorative", "Restorative Potion", 9030 },
+        { "purification", "Purification Potion", 13462 },
+        { "jungle_remedy", "Jungle Remedy", 2633 },
+        { "dreamless_sleep", "Dreamless Sleep Potion", 20002, 12190 },
+        { "fire_protection", "Fire Protection Potion", 13457, 6049 },
+        { "frost_protection", "Frost Protection Potion", 13456, 6050 },
+        { "nature_protection", "Nature Protection Potion", 13458, 6052 },
+        { "shadow_protection", "Shadow Protection Potion", 13459, 6048 },
+        { "holy_protection", "Holy Protection Potion", 13460, 6051 },
+        { "arcane_protection", "Arcane Protection Potion", 13461 },
+        { "magic_resistance", "Magic Resistance Potion", 9036, 3384 },
+        { "beast_slaying", "Potion of Beast Slaying", 250955 },
+        { "elemental_purging", "Potion of Elemental Purging", 250954 },
+        { "venomous_blood", "Potion of Venomous Blood", 250950 },
+        { "dragonfire", "Dragonfire Potion", 250953 },
+        { "caustic_smog", "Caustic Smog Potion", 250951 },
+        { "fervor", "Potion of Fervor", 1450 },
+        { "swim_speed", "Swim Speed Potion", 6372 },
+        { "winterspring_shrouding", "Potion of Winterspring Shrouding", 281234 },
+    }) do
+        local ranks = { unpack(e, 3) }
+        CDM_ITEM_PRESETS[#CDM_ITEM_PRESETS + 1] = {
+            key          = "forever_" .. e[1],
+            name         = e[2],
+            icon         = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(ranks[1])) or 134400,
+            itemID       = ranks[1],
+            altItemIDs   = { unpack(ranks, 2) },
+            displayOrder = ranks,
+        }
+    end
 end
 
 -- WoW Forever has no Pandemic Glow: its auras carry no time over on a refresh, so

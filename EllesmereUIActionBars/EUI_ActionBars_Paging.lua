@@ -118,7 +118,8 @@ end
 -- there, only Cat (bonus bar 1) and Bear and Dire Bear (3) have a bonus bar.
 -- Cat takes its clause only out of stealth: a prowling cat keeps the page
 -- its own bonus bar gives it.
-local FOREVER_FORM_STATE = { [768] = "cat", [5487] = "bear", [9634] = "bear" }
+-- Moonkin has no bonus bar: its clause is its only paging, picked page only.
+local FOREVER_FORM_STATE = { [768] = "cat", [5487] = "bear", [9634] = "bear", [24858] = "moonkin" }
 local FOREVER_FORM_PAGE = { cat = 7, bear = 9 }
 local FOREVER_DRUID = EllesmereUI.IS_FOREVER == true and select(2, UnitClass("player")) == "DRUID"
 
@@ -188,10 +189,11 @@ function EAB_VTABLE.BuildPagingConditions(barKey, pagingConfig, defaultPage)
         -- a specific form is explicit, not auto-paging, so it still applies.
         local defs = (barKey == "MainBar" and not noForm) and CLASS_DEFAULTS[class]
         for _, state in ipairs(classStates) do
+            -- No macro (Forever Moonkin): ForeverFormClauses below pages it.
             local page = pagingConfig[state.id]
-            if page then
+            if page and state.macro then
                 parts[#parts + 1] = state.macro .. " " .. page
-            elseif defs and defs[state.id] then
+            elseif state.macro and defs and defs[state.id] then
                 -- nil and false both mean "no explicit page" (dropdown only
                 -- offers Default or a bar; older saves stored false=Default).
                 parts[#parts + 1] = state.macro .. " " .. defs[state.id]
@@ -248,7 +250,7 @@ local function GetClassPagingConditions()
     end
 
     -- Manual page switching (pages 2-6): [bar:N] responds to the internal page set by
-    -- ChangeActionBarPage() (built-in keybinds + our arrows). Listed BEFORE class form
+    -- SetActionBarPage() (built-in keybinds + our arrows). Listed BEFORE class form
     -- conditions to match the engine's native resolution order (manual page beats form
     -- bonusbar, which only applies on page 1). MainBar keybinds are native
     -- ACTIONBUTTONn commands, so the displayed page must resolve exactly like the
@@ -582,10 +584,12 @@ LayoutPagingFrame = function()
     if f:GetFrameLevel() ~= lvl then f:SetFrameLevel(lvl) end
 
     -- Paging Arrows: always shown. Off: shown only while paged (Show While
-    -- Paged, on unless turned off), through the paged driver above.
+    -- Paged, on unless turned off), through the paged driver above. Bar 1 on
+    -- Never is not tested here: the bar hides them as their parent, and leaving
+    -- Never re-registers the bar's own driver without a layout.
     local always = s.showPagingArrows
     local whilePaged = not always and s.pagingArrowsWhilePaged ~= false
-    if EAB.VisibilityCompat.IsNever(s) or s.enabled == false or not (always or whilePaged) then
+    if s.enabled == false or not (always or whilePaged) then
         SetPagedDriver(f, false)
         f:Hide()
         return
@@ -782,12 +786,15 @@ end
 -- Registered for a WoW Forever druid only.
 if FOREVER_DRUID then
     local lastForms
+    -- Every mapped form under a number of its own, so a form that moves or
+    -- trades its slot with another rebuilds, a default page or not.
+    local ALL_FORMS = { cat = 1, bear = 2, moonkin = 3 }
     local function RebuildFormPaging()
         if InCombatLockdown() then
             ns.CombatQueue.Defer("FormPaging", RebuildFormPaging)
             return
         end
-        local forms = ForeverFormClauses(nil, true) or ""
+        local forms = ForeverFormClauses(ALL_FORMS, false) or ""
         if forms == lastForms then return end
         lastForms = forms
         if not ns.RebuildBarPaging then return end

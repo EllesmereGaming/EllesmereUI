@@ -61,10 +61,11 @@ local CARDS = {
       names = { "ProfessionsBookFrame" } },
     { key = "professions", title = "Profession Crafting",
       desc = "The profession crafting window: recipe list, schematic, specializations, and crafting orders.",
+      search = EUI.IS_FOREVER and { "Profession Tabs", "Unlearned Sort", "Recipe Rows" } or { "Profession Tabs", "Recipe Rows" },
       names = { "ProfessionsFrame" } },
     { key = "worldmap", title = "Map & Quest Log",
       desc = "The world map window chrome and the quest log side panel.",
-      names = { "WorldMapFrame" } },
+      search = EUI.IS_FOREVER and { "Blizzard Quest Log Styling" } or nil, names = { "WorldMapFrame" } },
     { key = "guild", title = "Guild & Communities",
       desc = "The Guild & Communities window: roster, chat, and the community list.",
       names = { "CommunitiesFrame" } },
@@ -143,6 +144,12 @@ local CARDS = {
     { key = "itemtext", title = "Item Text",
       desc = "The reader for books, letters, and other readable items.",
       names = { "ItemTextFrame" } },
+    { key = "flightmap", title = "Flight Map",
+      desc = "The flight master's map: its frame, title and close button. The map and its flight paths stay untouched.",
+      names = { "TaxiFrame", "FlightMapFrame" } },
+    { key = "pvpscoreboard", title = "PvP Scoreboard",
+      desc = "The in-match and end-of-match battleground and arena scoreboards: frame, tabs, scrollbar, and buttons.",
+      names = { "PVPMatchScoreboard", "PVPMatchResults" } },
     { key = "quest", title = "Quest",
       desc = "The NPC quest window: quest detail, progress, and reward panels plus the multi-quest greeting list.",
       search = { "Gossip & Quest Text Size", "Blizzard Quest Styling" }, names = { "QuestFrame" } },
@@ -153,8 +160,10 @@ local CARDS = {
       desc = "Brann's configuration window: role and trinket slots, abilities, and the ability list.",
       names = { "DelvesCompanionConfigurationFrame" } },
     { key = "socialui", title = "Friends List",
-      desc = EUI.IS_FOREVER and "The Social window frame, border, title bar, Battle.net bar, search boxes, filter dropdowns and buttons, and the friend tiles with class icons, class-colored names and region icons. The side tab icons stay untouched." or "The friends window backdrop, frame border, tabs, search boxes, bottom buttons and close button. Friend entries stay untouched; Blizz Default keeps the Friends List module's own flat look.",
-      search = EUI.IS_FOREVER and { "Custom Friends List Tiles", "Tile Height", "Tile Features" } or nil, names = { "FriendsFrame", "SocialUIFrame" } },
+      desc = EUI.IS_FOREVER and "The Social window frame, border, title bar, Battle.net bar, search boxes, filter dropdowns and buttons, and the friend tiles with class icons, class-colored names and region icons. The side tab icons stay untouched."
+          or "The friends window: its backdrop, border, tabs, search boxes and buttons, and friend entries with class icons, class-colored names and region icons. Blizz Default keeps Blizzard's window and adds those to its friend entries.",
+      search = EUI.IS_FOREVER and { "Custom Friends List Tiles", "Tile Height", "Tile Features", "Class Icon Theme", "Auto-Accept Friend Invites" } or { "Tile Features", "Class Icon Theme", "Accent Colors", "Auto-Accept Friend Invites" },
+      names = { "FriendsFrame", "SocialUIFrame" } },
     { key = "queuestatus", title = "Queue Status",
       desc = "The panel the minimap Group Finder eye shows on hover: queue titles, role icons and counts, and time in queue.",
       names = { "QueueStatusFrame" } },
@@ -195,6 +204,16 @@ local function ShownWindows(names)
         end
         for i = #list, n + 1, -1 do list[i] = nil end
         return list
+    end
+end
+
+-- A standalone build's map card has no settings (EUI_BlizzardSkin_Options.lua),
+-- and the standalone Friends List has its one card alone.
+if EUI._IS_STANDALONE then
+    for i = #CARDS, 1, -1 do
+        local c = CARDS[i]
+        if c.key == "worldmap" then c.search = nil end
+        if EUI._FRIENDS_ONLY and c.key ~= "socialui" then table.remove(CARDS, i) end
     end
 end
 

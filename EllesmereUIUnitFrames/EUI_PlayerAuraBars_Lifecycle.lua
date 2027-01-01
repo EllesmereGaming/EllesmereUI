@@ -17,6 +17,7 @@ local PAB, ComputeGrid, DefaultBuffsCfg = I.PAB, I.ComputeGrid, I.DefaultBuffsCf
 local DefaultDebuffsCfg, ApplyDefaultBarShown = I.DefaultDebuffsCfg, I.ApplyDefaultBarShown
 local ApplyLiveConfig, BuffsContentSig = I.ApplyLiveConfig, I.BuffsContentSig
 local CreateBars, RegisterPABUnlock = I.CreateBars, I.RegisterPABUnlock
+local DefaultBarStale = I.DefaultBarStale
 local SetParentShownSafe = I.SetParentShownSafe
 local ShowBlizzardPlayerAuras = I.ShowBlizzardPlayerAuras
 local SyncEnchantEvents, SyncNativeAuras = I.SyncEnchantEvents, I.SyncNativeAuras
@@ -86,6 +87,7 @@ function ns.PAB_SetEnabled(v)
     -- an open unlock session drops every PAB mover immediately.
     RegisterPABUnlock()
     RegisterPABCustomUnlock()
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 
 -- Stock styles (Global Settings > Style) for the aura bars: "eui",
@@ -112,9 +114,9 @@ function ns.PAB_Blizz() return ns.PAB_Style() ~= "eui" end
 -- CURRENT profile's enable/useBlizzard modes across the default-bar
 -- visibility, the native frames and the default unlock movers. Builds the
 -- module late when a swap crosses from a disabled-at-login state into an
--- enabled profile (nothing else would). Deliberately does NOT run
--- ApplyLiveConfig: its size-rebase writes assume lastSize belongs to the
--- SAME profile and would corrupt the new profile's saved positions.
+-- enabled profile (nothing else would). A default bar that still carries
+-- another profile's config takes this one's layout and filters through
+-- ApplyLiveConfig; on an ordinary settings change neither bar is stale.
 function ns.PAB_ProfileResync()
     local s = PAB()
     if s and s.enabled == true and s.useBlizzardBuffs ~= true
@@ -127,9 +129,8 @@ function ns.PAB_ProfileResync()
     -- Content that can only change by rebuilding the container (the resolved
     -- spell set, and the weapon-enchant row the engine cannot undeclare) does
     -- not reach ApplyLiveConfig on a swap, so the new profile's signature is
-    -- reconciled here. CreateBars is the safe lane for it: it applies the new
-    -- profile's sizes and positions outright instead of running
-    -- ApplyLiveConfig's size-rebase against the OLD profile's lastSize.
+    -- reconciled here through CreateBars. Everything else a swap changes lands
+    -- live on the containers there are.
     if s and s.enabled == true and s.useBlizzardBuffs ~= true and buffsParent then
         local buffCfg = DefaultBuffsCfg(s)
         local buffGrid = ComputeGrid(true, buffCfg)
@@ -137,6 +138,8 @@ function ns.PAB_ProfileResync()
             CreateBars()
             return
         end
+        if DefaultBarStale(true, buffCfg) then ApplyLiveConfig(true) end
+        if DefaultBarStale(false, DefaultDebuffsCfg(s)) then ApplyLiveConfig(false) end
     end
     ApplyDefaultBarShown(true)
     ApplyDefaultBarShown(false)

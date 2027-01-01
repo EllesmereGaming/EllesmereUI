@@ -23,7 +23,7 @@ local GetNumGroupMembers    = GetNumGroupMembers
 local CreateFrame           = CreateFrame
 
 local GetFFD, PixelSnap, UpdateButton = I.GetFFD, I.PixelSnap, I.UpdateButton
-local UpdateReadyCheck = I.UpdateReadyCheck
+local UpdateReadyCheck, UpdateDistance = I.UpdateReadyCheck, I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -84,7 +84,7 @@ do
             "healthGradientEnabled", "healthGradientDir", "healthGradientColor", "healthGradientEndMode",
             "bgGradientEnabled", "bgGradientDir", "bgGradientColor", "bgGradientEndMode",
             "customBgColor", "bgClassColored", "bgDarkness", "smoothBars",
-            "healPrediction", "healPredOpacity", "healPredColor",
+            "healPrediction", "healPredictionPets", "healPredOpacity", "healPredColor",
             "healthVerticalFill", "healthInvertFill",
             "textureBg",
             -- Drawn as "Threat Borders" (and its cog) on the Health Bar row, so they file here.
@@ -98,7 +98,7 @@ do
             "healAbsorbBarPosition", "healAbsorbBarHeight", "healAbsorbBarColor",
             "healAbsorbBarGrowDir",
             "healAbsorbStyle", "healAbsorbOpacity", "healAbsorbColor", "healAbsorbEdgeMode",
-            "healAbsorbBgOpacity",
+            "healAbsorbBgOpacity", "healAbsorbOverDispel",
             "maxHealthStyle", "maxHealthOpacity", "maxHealthColor", "maxHealthBgOpacity",
         },
         powerBar = {
@@ -123,7 +123,6 @@ do
         },
         indicators = {
             "roleIconStyle", "roleIconSize", "roleIconPosition", "roleIconOffsetX", "roleIconOffsetY", "roleIconHideInCombat",
-            "roleIconOnNameBar", "roleNameBarPosition", "roleNameBarOffsetX", "roleNameBarOffsetY",
             "roleIconBehindBorder", "roleText",
             "roleTextTankColor", "roleTextHealerColor", "roleTextDPSColor",
             "showRoleForTank", "showRoleForHealer", "showRoleForDPS",
@@ -137,7 +136,7 @@ do
             "missingBuffsGlowType", "missingBuffsGlowColorMode", "missingBuffsGlowR", "missingBuffsGlowG", "missingBuffsGlowB",
             "missingBuffsGlowLines", "missingBuffsGlowThickness", "missingBuffsGlowSpeed", "missingBuffsGlowBackground",
             "missingBuffsGlowBackgroundR", "missingBuffsGlowBackgroundG", "missingBuffsGlowBackgroundB",
-            "showReadyCheck", "showSummonPending", "showIncomingRez",
+            "showReadyCheck", "showSummonPending", "showIncomingRez", "showInOtherPhase", "showInOtherParty",
             "readyCheckSize", "readyCheckPosition", "readyCheckOffsetX", "readyCheckOffsetY",
             "statusTextPosition", "statusTextOffsetX", "statusTextOffsetY", "statusTextSize", "statusTextColor",
             "statusShowAFK",
@@ -174,6 +173,8 @@ do
             "topNameBarTextSize", "topNameBarTextColorMode", "topNameBarTextColor",
             "topNameBarTextOffsetX", "topNameBarTextOffsetY", "topNameBarTextAlign",
             "topNameBarBottom",
+            -- Attach Role Icons and its cog are drawn in this section.
+            "roleIconOnNameBar", "roleNameBarPosition", "roleNameBarOffsetX", "roleNameBarOffsetY",
         },
         rangeTooltip = {
             "oorAlpha", "showTooltip", "tooltipMode", "frameStrata",
@@ -344,6 +345,28 @@ ns._scaledProfile = setmetatable({}, { __index = function(_, key)
     return val
 end })
 
+-- Raid preview at another size (Preview Size): that size tier's frame size and,
+-- with Auto Resize Icons, its indicator scale, as the live frames take them.
+-- s: the settings the preview reads; ov: the size tier override.
+do
+    local src, w, h, scale
+    local proxy = setmetatable({}, { __index = function(_, key)
+        if key == "frameWidth" then return w end
+        if key == "frameHeight" then return h end
+        local val = src[key]
+        if INDICATOR_SCALE_KEYS[key] and type(val) == "number" and scale ~= 1 then
+            return val * scale
+        end
+        return val
+    end })
+    function ns.PvTierProxy(s, ov)
+        local baseW, baseH = s.frameWidth or 72, s.frameHeight or 46
+        local bmSc, indSc = ns.RF_ResolveTierScales(s, ov)
+        src, w, h, scale = s, ov.width or baseW, ov.height or baseH, indSc
+        return proxy, bmSc
+    end
+end
+
 -- Extra Frames proxy: chains through ns._scaledProfile (so the raid tier
 -- indicator scale still applies) and multiplies the scale keys by the Extra
 -- Width/Height offset ratio on top. Selected wherever rendering picks a
@@ -411,6 +434,98 @@ ns._scaledPartyProxy = setmetatable({}, { __index = function(_, key)
     return val
 end })
 
+-- Compare Profiles has the default values live, as Default Editing Mode does. While a
+-- spec's or condition's own Debuff Manager is set aside for it (_ERF_DMTipHold), the
+-- debuffs on the frames keep the spec's overrides of the settings beside the manager
+-- too: an aura button cannot be restyled while auras are secret, so a pull would leave
+-- the default ones on it. ns._heldRF: those values, nil otherwise.
+do
+    local F = "EllesmereUIRaidFrames"
+    local MORE = { hideLustDebuff = true, dispelIconBorderSize = true }
+    local function IsDebuffKey(key)
+        return MORE[key] or key:find("^debuff") ~= nil or key:find("^dispelColor") ~= nil
+    end
+
+    -- Does the current spec or the applied condition hold this key itself? A key only
+    -- another spec overrides stays live, so an import shows on it.
+    local function Owned(path)
+        local gid = EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid()
+        local sid = EllesmereUI.SpecOverrides_CurrentSpecID()
+        for _, h in ipairs(EllesmereUI.SpecOverrides_CapturedBy(F, { path })) do
+            if h.kind == "spec" and h.id == sid or h.kind == "cond" and h.id == gid then return true end
+        end
+        return false
+    end
+
+    -- Read anew by every containers reload while comparing (RFC_ReloadAll). A comparison
+    -- a pull ended: kept to the end of the fight, the live values come back only then.
+    function ns.RF_HeldSync()
+        if not EllesmereUI._soDmHeld then
+            if ns._heldRF and not InCombatLockdown() then ns._heldRF = nil end
+            return
+        end
+        local own
+        for fkey, v in pairs(EllesmereUI.SpecOverrides_PeekEffectiveValues(F) or {}) do
+            local path = fkey:match("^[^\31]+\31(.+)$")
+            local top = path and path:match("^[^\30]+"):gsub("^party_", "")
+            if top and IsDebuffKey(top) and Owned(path) then
+                own = own or {}
+                own[fkey] = v
+            end
+        end
+        ns._heldRF = own and ns.RF_OverlayTable(own) or nil
+    end
+
+    -- found, value: what the held values give for key (party: the party view's rules).
+    local function Held(key, party)
+        local ov = ns._heldRF
+        if not ov or type(key) ~= "string" or not IsDebuffKey(key) then return false end
+        local NIL_SENT = EllesmereUI.SPECOV_NIL
+        local v = ov[key]
+        if party then
+            local kit = ns.RF_PartyKit() and ns.RF_KitViewKeys(ns._partyProxy)
+            if kit and kit[key] ~= nil then return false end
+            local section = ns._PARTY_KEY_SECTION[key]
+            if section and ns._IsPartySectionCustom(section) then
+                local pv = ov["party_" .. key]
+                if pv == nil then pv = rawget(db.profile, "party_" .. key) end
+                if pv ~= nil and pv ~= NIL_SENT then return true, pv end
+                if pv == NIL_SENT and v == nil then return true, db.profile[key] end
+            end
+        end
+        if v == nil then return false end
+        if v == NIL_SENT then v = nil end
+        return true, v
+    end
+
+    local function View(base, party, Scale)
+        return setmetatable({}, { __index = function(_, key)
+            local found, v = Held(key, party)
+            if not found then return base()[key] end
+            if INDICATOR_SCALE_KEYS[key] and type(v) == "number" then return v * Scale() end
+            return v
+        end })
+    end
+    local raid = View(function() return ns._scaledProfile end, false,
+        function() return ns._indicatorScale or 1 end)
+    local extra = View(function() return ns._scaledExtraProxy end, false,
+        function() return (ns._indicatorScale or 1) * (ns._xfExtraRatio or 1) end)
+    local party = View(function() return ns._scaledPartyProxy end, true,
+        function() return ns._partyIndicatorScale or 1 end)
+    local plain = View(function() return db.profile end, false, function() return 1 end)
+
+    -- The settings a button's debuffs read: d's frame kind, or nil for the unscaled profile.
+    function ns.RF_DebuffSettings(d)
+        if ns._heldRF then
+            return not d and plain or d._isParty and party or d._isExtra and extra or raid
+        end
+        if not d then return db and db.profile end
+        if d._isParty then return ns._scaledPartyProxy end
+        if d._isExtra then return ns._scaledExtraProxy end
+        return ns._scaledProfile
+    end
+end
+
 -- Settings with no default that a paint path reads, materialized as false while
 -- unset (no profile and no party value), so the read is a plain table hit and
 -- never the proxies' __index: the Gradients' End modes (EllesmereUI.GradientEndColor;
@@ -443,6 +558,7 @@ end
 function ns._RefreshProxyModes()
     local p = db and db.profile
     if not p then return end
+    ns._proxySrc = p
     local scaleKeys = INDICATOR_SCALE_KEYS
 
     -- _partyProxy: base profile + party_ overrides for custom sections.
@@ -552,6 +668,12 @@ end
 ns._UpdatePartyIndicatorScale = function()
     if not (db and db.profile) then return end
     local s = db.profile
+    -- Custom Icon Scale: fixed percentages in place of the frame-size scale.
+    if s.partyCustomIconScale then
+        ns._partyBmScale, ns._partyIndicatorScale = ns.RF_CustomIconScales(s.partyBmScale, s.partyIndicatorScale)
+        if ns._RefreshProxyModes then ns._RefreshProxyModes() end
+        return
+    end
     local scale
     if ns.RF_PartyKit() then
         -- Party Frames kit: its Frame Scale is the frame size (at 100% the
@@ -575,6 +697,16 @@ ns._UpdatePartyIndicatorScale = function()
     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
 end
 
+-- Compare Profiles draws a preview under the other profile, which fills the
+-- tables above from it: filled from the live profile again right after, since
+-- the real frames read them (tables only, so legal in combat).
+EllesmereUI._compareAfter = EllesmereUI._compareAfter or {}
+EllesmereUI._compareAfter.EllesmereUIRaidFrames = function()
+    if ns._proxySrc == db.profile then return end
+    if ns._RebuildPvOverlay then ns._RebuildPvOverlay() end
+    ns._UpdatePartyIndicatorScale()
+end
+
 -- Create a single SecureGroupHeader for party frames (5 buttons max).
 -- Called once from OnEnable.
 ns._CreatePartyHeader = function()
@@ -588,7 +720,14 @@ ns._CreatePartyHeader = function()
         self:SetHeight(%d)
     ]]):format(bw, bh)
 
-    local hdr = CreateFrame("Frame", "ERFPartyHeader", ns._partyContainerFrame, "SecureGroupHeaderTemplate")
+    -- The header and the self button sit on a plain frame, which carries Show
+    -- Self in Raid's raid hide (see ns._RFSyncVisDrivers).
+    local hider = CreateFrame("Frame", nil, ns._partyContainerFrame)
+    hider:SetAllPoints(ns._partyContainerFrame)
+    hider:SetFrameLevel(ns._partyContainerFrame:GetFrameLevel())
+    ns._partyHider = hider
+
+    local hdr = CreateFrame("Frame", "ERFPartyHeader", hider, "SecureGroupHeaderTemplate")
         hdr:SetAttribute("auraContainerTemplate", "CustomAuraContainerTemplate")
     hdr:SetAttribute("template", "SecureUnitButtonTemplate")
     hdr:SetAttribute("templateType", "Button")
@@ -613,9 +752,9 @@ ns._CreatePartyHeader = function()
 
     -- Pre-create 5 buttons. Container must be visible for SecureGroupHeaderTemplate to
     -- process children (IsVisible checks parent chain). Show temporarily, then hide.
-    -- The header itself stays shown from here on: only the container hides (its
-    -- visibility driver can then show the party frames in combat, the header
-    -- re-reading the roster on that show).
+    -- The header itself stays shown from here on: the container (and, with Show
+    -- Self in Raid, the hider) hides instead (their visibility drivers can then
+    -- show the party frames in combat, the header re-reading the roster on that show).
     ns._partyContainerFrame:Show()
     hdr:SetAttribute("startingIndex", -4)
     hdr:Show()
@@ -640,7 +779,7 @@ ns._CreatePartyHeader = function()
     -- ever move it -- it is always slot 0 and cannot flicker. When self-first
     -- is on, the party header runs showPlayer=false and this button owns the
     -- player frame; when off, it is hidden and the header shows the player.
-    local selfBtn = CreateFrame("Button", "ERFPartySelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    local selfBtn = CreateFrame("Button", "ERFPartySelfButton", hider, "SecureUnitButtonTemplate")
     selfBtn:SetAttribute("unit", "player")
     local sd = GetFFD(selfBtn)
     sd._isParty = true
@@ -651,6 +790,20 @@ ns._CreatePartyHeader = function()
     ns._partySelfButton = selfBtn
 
     ns._partyHeader = hdr
+    if s.partyShowSelfInRaid then ns._EnsureRaidSelfButton() end
+end
+
+-- Show Self in Raid: a second static unit="player" button, built only once the
+-- option is on. ReloadPartyFrames styles one built after login.
+ns._EnsureRaidSelfButton = function()
+    if ns._partyRaidSelfButton or InCombatLockdown() then return end
+    local btn = CreateFrame("Button", "ERFPartyRaidSelfButton", ns._partyContainerFrame, "SecureUnitButtonTemplate")
+    btn:SetAttribute("unit", "player")
+    GetFFD(btn)._isParty = true
+    ns._StyleButtonSecure(btn)
+    btn:Hide()
+    ns._partyAllButtons[#ns._partyAllButtons + 1] = btn
+    ns._partyRaidSelfButton = btn
 end
 
 -- Rebuild party unit map from visible party buttons.
@@ -676,6 +829,7 @@ ns._UpdateAllPartyButtons = function()
         local u = btn:GetAttribute("unit")
         if u and btn:IsVisible() then
             UpdateButton(btn)
+            UpdateDistance(btn, u)
             UpdateReadyCheck(btn, u)
         end
     end
@@ -752,6 +906,15 @@ ns._PositionPartySlots = function(bw, bh, cs, unitGrowth)
     end
     local cShiftX = PixelSnap(slotStepX * centerShift)
     local cShiftY = PixelSnap(slotStepY * centerShift)
+
+    -- Show Self in Raid: your frame stands where it does solo.
+    local me = s.partyShowSelfInRaid and ns._partyRaidSelfButton
+    if me and not InCombatLockdown() then
+        local slot = (centered or s.partyCenterWhenSolo) and 2 or 0
+        me:SetSize(bw, bh)
+        me:ClearAllPoints()
+        me:SetPoint(basePoint, ns._partyContainerFrame, basePoint, PixelSnap(slotStepX * slot), PixelSnap(slotStepY * slot))
+    end
 
     local sb = ns._partySelfButton
     if useSelf then

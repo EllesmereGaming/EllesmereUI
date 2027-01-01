@@ -353,6 +353,9 @@ function EABR.ApplyAllIconBorders()
     if _B.icons then
         for _, f in pairs(_B.icons) do EABR.ApplyIconBorder(f, false) end
     end
+    if EABR._overviewIcons then
+        for _, b in pairs(EABR._overviewIcons) do EABR.ApplyIconBorder(b.icon, false) end
+    end
 end
 
 function EABR.GetIconTextOverlay(f)
@@ -1130,12 +1133,23 @@ do
         sentAt[key] = now
         local rb = db.profile.raidBuffs
         local custom = rb.requestCustom and CleanRequestText(rb.requestText or RequestExample())
+        local tokened = custom and HasRequestToken(custom)
         local msg
         -- Text without the token falls back to the default line.
-        if custom and HasRequestToken(custom) then
+        if tokened then
             msg = custom:gsub(TOKEN_PATTERN, (name:gsub("%%", "%%%%")))
         else
             msg = EllesmereUI.Lf("%1$s, please!", name)
+        end
+        -- A spell link's codes count toward the 255 bytes: a message that long
+        -- goes out with the plain name instead, so the cut never splits a link.
+        local plain = #msg > 255 and name:match("|h%[(.-)%]|h")
+        if plain then
+            if tokened then
+                msg = custom:gsub(TOKEN_PATTERN, (plain:gsub("%%", "%%%%")))
+            else
+                msg = EllesmereUI.Lf("%1$s, please!", plain)
+            end
         end
         C_ChatInfo.SendChatMessage(CutBytes(msg, 255), channel)
     end
@@ -1466,6 +1480,15 @@ local function GetOrCreateIcon(index)
     btn:SetFrameStrata(GetStrata())
     btn:Hide()
 
+    -- An ally buff's click does nothing while you target yourself: no macro
+    -- condition tells you from an ally.
+    btn:HookScript("PreClick", function(self)
+        if not self._allyMacro or InCombat() then return end
+        local onSelf = UnitIsUnit("target", "player")
+        if I.isSecret(onSelf) then onSelf = false end
+        self:SetAttribute("macrotext1", not onSelf and self._allyMacro or nil)
+    end)
+
     -- Middle-click dismiss: hide this reminder until the next loading screen.
     -- Right-click on a multi-pet-cycle reminder previews the next pet without
     -- casting. On a clickable spell group it opens the spell picker, on the
@@ -1566,6 +1589,18 @@ local function SetIconMacro(btn, macrotext, texture, spellID)
     btn._icon:SetTexture(texture or 134400)
     btn._tooltipSpell = spellID
     btn._tooltipItem = nil
+end
+
+-- The click of a buff that belongs on an ally: cast on the friendly target,
+-- nothing without one.
+local allyMacros = {}
+function EABR.AllyCastMacro(spellName)
+    local macro = allyMacros[spellName]
+    if not macro then
+        macro = "/cast [@target,help,nodead] " .. spellName
+        allyMacros[spellName] = macro
+    end
+    return macro
 end
 
 local pickerSpellData = {}
@@ -1915,6 +1950,7 @@ do
 
     ApplySetup = function(btn, m)
         local mode = m.mode
+        btn._allyMacro = m.data and m.data.onAlly and m.macro or nil
         if mode == "spell" then
             SetIconSpell(btn, m.spellID, m.texture or Tex(m.spellID), m.label)
             if m.unit and not InCombat() then

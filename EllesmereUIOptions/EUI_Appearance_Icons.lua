@@ -598,7 +598,7 @@ function _G._EUI_BuildAppearanceIconsPage(pageName, parent, yOffset)
     y = Looks.BuildLookRows(parent, y, TAB)
     y = Looks.BuildPerModule(parent, y, W, TAB)
     -- The active theme (EUI_Appearance_Theme.lua).
-    y = _G._EUI_BuildAppearanceThemeFooter(parent, y)
+    y = Looks.BuildThemeFooter(parent, y)
 
     -- Framework contract: return the positive total content height.
     return math.abs(y)

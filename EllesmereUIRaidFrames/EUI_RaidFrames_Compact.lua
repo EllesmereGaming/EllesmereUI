@@ -70,6 +70,12 @@ function ns.RF_GroupSpacing(s)
     return ns.RF_GridOn(s) and ns.RF_OnePixel(false) or PixelSnap(s.groupSpacing or 8)
 end
 
+-- Extra vertical space between rows of groups in the grid flows, on top of the
+-- group spacing. Grid Mode joins the groups, so it has none.
+function ns.RF_GroupRowSpacing(s)
+    return ns.RF_GridOn(s) and 0 or PixelSnap(s.groupRowSpacing or 0)
+end
+
 -------------------------------------------------------------------------------
 --  Per-frame borders under the mode: the frame's own border stands down for the
 --  shared outline, and hover and target draw a solid border of their own size.

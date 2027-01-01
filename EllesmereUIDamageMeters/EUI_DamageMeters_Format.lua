@@ -17,12 +17,15 @@ local EUI = EllesmereUI
 
 local BAR_TEX, DB, _deathStamps = I.BAR_TEX, I.DB, I._deathStamps
 local _targetsCache, CleanupFeignCache = I._targetsCache, I.CleanupFeignCache
+local IsGroupInCombat = I.IsGroupInCombat
 local GetCurrentViewDuration = I.GetCurrentViewDuration
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._dmInternals, which hands the value to every copy.
 local _inCombat = I._inCombat
 I.inCombatSetters[#I.inCombatSetters + 1] = function(v) _inCombat = v end
+local _needsFinalRefresh = I._needsFinalRefresh
+I.needsFinalRefreshSetters[#I.needsFinalRefreshSetters + 1] = function(v) _needsFinalRefresh = v end
 local StartSharedTicker
 I.startSharedTickerSetters[#I.startSharedTickerSetters + 1] = function(v) StartSharedTicker = v end
 local _sharedTicker
@@ -237,10 +240,6 @@ local function AbbrevNumber(n)
 end
 
 local function FormatBarValue(amt, perSec, numFmt)
-    -- Per-second can drop below 1 on long Overall windows (dumps the raw float); clamp to a min of 1, but only for a plain number -- never compare a secret value (secret sessions are short, so perSec is never sub-1 anyway)
-    if perSec ~= nil and (not issecretvalue or not issecretvalue(perSec)) then
-        if perSec < 1 then perSec = 1 end
-    end
     if numFmt == 0 then
         return AbbrevNumber(perSec)
     end
@@ -383,28 +382,33 @@ local function FormatTimer(seconds)
     return format("%d:%02d", math.floor(seconds / 60), math.floor(seconds % 60))
 end
 
+-- Keeps a listed death's time for the passes that cannot read it: the game's own while
+-- it reads plain (you are dead or out of combat), else the clock at the row's first
+-- appearance. Only for a list of the Current view: a past segment viewed during the next
+-- pull is secret too, and its deaths must not borrow this pull's clock. Published on ns:
+-- CreateDMWindow sits at the 60-upvalue cap and already holds ns.
+function ns._DMNoteDeath(src)
+    local rid, t = src.deathRecapID, src.deathTimeSeconds
+    if not rid or (issecretvalue and issecretvalue(rid)) or rid <= 0 then return end
+    if t ~= nil and not (issecretvalue and issecretvalue(t)) then
+        _deathStamps[rid] = t
+    elseif not _deathStamps[rid] and (_inCombat or _needsFinalRefresh) then
+        local now = GetCurrentViewDuration()
+        -- 0 = no live duration yet; leave unstamped so a later refresh can.
+        if now and now > 0 then _deathStamps[rid] = now end
+    end
+end
+
 -- Deaths row time text. Plain deathTimeSeconds wins; a secret one (in combat)
--- falls back to the placeholder stamped when the row first appeared. Published
--- on ns: CreateDMWindow sits at the 60-upvalue cap and already holds ns.
-function ns._DeathTimeText(src, live)
+-- falls back to the time kept by ns._DMNoteDeath.
+function ns._DeathTimeText(src)
     local t = src.deathTimeSeconds
     if t ~= nil and not (issecretvalue and issecretvalue(t)) then
         return FormatTimer(t)
     end
     local rid = src.deathRecapID
     if not rid or (issecretvalue and issecretvalue(rid)) then return "0:00" end
-    local st = _deathStamps[rid]
-    if not st then
-        -- Only the LIVE Current view may stamp: a past segment viewed during
-        -- the next pull is secret too, and its deaths must not borrow this
-        -- pull's clock.
-        if not (_inCombat and live) then return "0:00" end
-        st = GetCurrentViewDuration()
-        -- 0 = no live duration yet; leave unstamped so a later refresh can.
-        if not st or st <= 0 then return "0:00" end
-        _deathStamps[rid] = st
-    end
-    return FormatTimer(st)
+    return FormatTimer(_deathStamps[rid])
 end
 
 -- A hidden window never paints, but a Deaths row's in-combat time is stamped on first
@@ -412,9 +416,9 @@ end
 -- keeps both moving without a paint, so it reads right the moment it shows. On ns:
 -- CreateDMWindow sits at the 60-upvalue cap.
 function ns._DMHiddenDeathsPass(w, session, feignCacheCleaned)
-    if not _inCombat or w.curDMType ~= Enum.DamageMeterType.Deaths then return end
+    if not (_inCombat or _needsFinalRefresh) or w.curDMType ~= Enum.DamageMeterType.Deaths then return end
     if not feignCacheCleaned then CleanupFeignCache() end
-    -- Only the live Current view stamps (see ns._DeathTimeText)
+    -- Only the live Current view stamps (see ns._DMNoteDeath)
     if w.curSessionID or w.curSession ~= Enum.DamageMeterSessionType.Current then return end
     -- A window switched onto this view while the ticks were off (combat-start auto-Current)
     if not _sharedTicker then StartSharedTicker() end
@@ -424,15 +428,7 @@ function ns._DMHiddenDeathsPass(w, session, feignCacheCleaned)
     end
     local srcs = session and session.combatSources
     if not srcs then return end
-    for i = 1, #srcs do
-        local src = srcs[i]
-        local rid, t = src.deathRecapID, src.deathTimeSeconds
-        -- A readable death time needs no stamp.
-        if rid and not (issecretvalue and issecretvalue(rid)) and rid > 0 and not _deathStamps[rid]
-           and (t == nil or (issecretvalue and issecretvalue(t))) then
-            ns._DeathTimeText(src, true)
-        end
-    end
+    for i = 1, #srcs do ns._DMNoteDeath(srcs[i]) end
 end
 
 local function FormatTimerDecimal(seconds)
@@ -469,9 +465,6 @@ end
 -- Class icon sprite system
 local CLASS_ICON_SPRITE_BASE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\"
 local CLASS_ICON_SPRITE_TEX = {}
-for _, style in ipairs({"modern", "dark", "light", "clean", "pixelsComic"}) do
-    CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
-end
 local CLASS_SPRITE_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 
 local ICON_STYLE_VALUES = {
@@ -491,6 +484,13 @@ local ICON_STYLE_ORDER = {
     "none", "spec", "---", "blizzard", "modern", "pixel", "pixelsComic", "glyph",
     "arcade", "legend", "midnight", "runic",
 }
+-- One sheet path per theme in the list, built once: none, spec, the divider
+-- and blizzard draw without one.
+for _, style in ipairs(ICON_STYLE_ORDER) do
+    if ICON_STYLE_VALUES[style] and style ~= "none" and style ~= "spec" and style ~= "blizzard" then
+        CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
+    end
+end
 _G._EDM_IconStyleValues = ICON_STYLE_VALUES
 _G._EDM_IconStyleOrder  = ICON_STYLE_ORDER
 
@@ -633,13 +633,18 @@ end
 
 -- Damage Done targets: cross-reference EnemyDamageTaken to build a complete map of ALL players'
 -- damage per enemy in one pass. First hover builds it; later hovers are instant cache lookups. _targetsCache
--- (declared with the event state above) is wiped on DAMAGE_METER_RESET and when combat starts or ends.
+-- (declared with the event state above) is wiped on DAMAGE_METER_RESET and when combat starts or ends. A session
+-- update marks it stale: rebuilt at the next read, but only once the group is out of combat (a dead player's open
+-- breakdown reads it at every update of a fight still going on).
 local function BuildAllPlayerTargets(session, sessionID)
 
     local cacheKey = tostring(session) .. "|" .. tostring(sessionID)
-    if _targetsCache.key == cacheKey then return _targetsCache.map end
+    if _targetsCache.key == cacheKey and (not _targetsCache.stale or IsGroupInCombat()) then
+        return _targetsCache.map
+    end
 
     if not C_DamageMeter then return nil end
+    _targetsCache.stale = nil
 
     local enemySession
     if sessionID and C_DamageMeter.GetCombatSessionFromID then

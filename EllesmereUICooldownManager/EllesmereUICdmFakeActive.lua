@@ -43,7 +43,6 @@ local wipe                   = wipe
 local pcall                  = pcall
 local type                   = type
 local tonumber               = tonumber
-local RAID_CLASS_COLORS      = RAID_CLASS_COLORS
 local C_Container            = C_Container
 local GetInventoryItemCooldown = GetInventoryItemCooldown
 local GetPlayerAuraBySpellID = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
@@ -301,7 +300,7 @@ ResolveSwipeColor = function(ss)
     if ss and ss.activeSwipeClassColor then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
         end
     end
@@ -317,7 +316,7 @@ end
 IconTexture = function(iconFrame, o, rule)
     local src = iconFrame.Icon or iconFrame._tex
     if src and src.GetTexture then
-        local t = src:GetTexture()
+        local t = ns.CdmArtOf(src)
         if t then
             o.icon:SetTexture(t)
             o.icon:SetTexCoord(src:GetTexCoord())
@@ -1083,7 +1082,9 @@ UpdateListeners = function()
         else _events:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED") end
         if next(_pendingCastRules) then _events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
         else _events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
-        if _needForms then _events:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+        -- A form change: Hidden Outside Form/Stance, and the stance bar (a
+        -- druid's Humanoid Form, and forms with no page, turn no page).
+        if _needForms or _needStance then _events:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
         else _events:UnregisterEvent("UPDATE_SHAPESHIFT_FORM") end
         if _needStance then
             _events:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
@@ -1228,6 +1229,11 @@ end
 -- tail guard, and comparing a secret raises a Lua error inside the poll ticker.
 local function ReadItemCD(itemID)
     local start, dur
+    -- WoW Forever's bandages wait on a debuff (EUI_CDM_ForeverBandage.lua).
+    if ns.CdmItemWait then
+        start, dur = ns.CdmItemWait(itemID)
+        if start then return start, dur end
+    end
     if C_Container and C_Container.GetItemCooldown then start, dur = C_Container.GetItemCooldown(itemID) end
     if issecretvalue and (issecretvalue(start) or issecretvalue(dur)) then start, dur = nil, nil end
     if not (start and dur and dur > 1.5) and C_Item and C_Item.GetItemCooldown then
@@ -1717,6 +1723,16 @@ function ns.FakeActive_RankChanged(sid)
         if rule.spellID == sid and rule.trigger == "cast" then MapCast(rule) end
     end
     QueueCdStateEval()
+end
+
+-- A talent change can replace a spell: its cast rules map the live override
+-- too. Entries are only added and open windows stay untouched, since a hero
+-- talent proc reaches this in combat as well.
+function ns.FakeActive_MapOverrides()
+    for i = 1, #_rules do
+        local rule = _rules[i]
+        if rule.trigger == "cast" and rule.spellID > 0 then MapCast(rule) end
+    end
 end
 
 local function AddRule(rule)

@@ -323,7 +323,7 @@ do
     Looks.Register({
         tab = "icons", id = "battleres", order = 70, folder = QOL,
         label = EllesmereUI.L("Battle Res & Bloodlust"),
-        open = { QOL, "Raid Tools", "BATTLE RES" },
+        open = { QOL, "QoL", "BATTLE RES" },
         available = function() return B() ~= nil and not EllesmereUI.IS_FOREVER and Profile() ~= nil end,
         profile = Profile,
         instances = function(out)
@@ -766,26 +766,38 @@ end
 
 -- Windows: the Window Skins' one Corner Radius (every reskinned window that
 -- rounds, and the Quest Details window at its next open).
-Looks.Register({
-    tab = "windows", id = "windowskins", order = 30, folder = BSK, theme = false,
-    label = EllesmereUI.L("Window Skins"),
-    open = { BSK, "Blizzard Window Skins", "GLOBAL SETTINGS" },
-    available = BSKAvailable,
-    instances = Root,
-    refresh = function() if EllesmereUI._WSkinRefreshStyles then EllesmereUI._WSkinRefreshStyles() end end,
-    controls = {
-        radius = {
-            get = function() return tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0 end,
-            keys = function(inst, v, add) add("blizzWinCornerRadius") end,
-            set = function(inst, v) BLook().WindowRadius(v) end,
-            skip = function()
-                if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
-                    return { note = EllesmereUI.L("window skins are off for this profile") }
-                end
-            end,
+do
+    local WB = PrefixBorder("blizzWin", nil, false, true)
+    Looks.Register({
+        tab = "windows", id = "windowskins", order = 30, folder = BSK, theme = false,
+        label = EllesmereUI.L("Window Skins"),
+        sub = EllesmereUI.L("corner radius only"),
+        -- The skin's own border for the preview (nil on Default); the look never writes it.
+        ownBorder = function()
+            if not EllesmereUIDB.blizzWinBorderTexture then return nil end
+            return WB.borderStyle.get(), WB.borderSize.get(), WB.borderColor.get()
+        end,
+        open = { BSK, "Blizzard Window Skins", "GLOBAL SETTINGS" },
+        available = BSKAvailable,
+        instances = Root,
+        refresh = function() if EllesmereUI._WSkinRefreshStyles then EllesmereUI._WSkinRefreshStyles() end end,
+        controls = {
+            radius = {
+                get = function() return tonumber(EllesmereUIDB.blizzWinCornerRadius) or 0 end,
+                keys = function(inst, v, add) add("blizzWinCornerRadius") end,
+                set = function(inst, v) BLook().WindowRadius(v) end,
+                skip = function()
+                    if EllesmereUI.BlizzWindowSkinsKilled and EllesmereUI.BlizzWindowSkinsKilled() then
+                        return { note = EllesmereUI.L("window skins are off for this profile") }
+                    end
+                    -- Unset is the EllesmereUI style (the atlas edge), which rounds.
+                    local style = EllesmereUIDB.blizzWinBorderTexture
+                    if style ~= "default" and not StyleRounds(style) then return NeedsRound() end
+                end,
+            },
         },
-    },
-})
+    })
+end
 
 -- Bars: Timer Bars (Blizzard's breath, fatigue and feign death bars). Reskin
 -- Timer Bars is opt-in: skipped while off. Its border is configured only once
@@ -877,8 +889,8 @@ do
     })
 end
 
--- Bars: the Skyriding HUD's speed bar and pips (one border and radius for
--- all; the HUD's own style key, so a stock look keeps its frame art).
+-- Bars: the Skyriding HUD's speed bar, pips and Whirling Surge icon (one border
+-- and radius for all; the HUD's own style key, so a stock look keeps its frame art).
 do
     local function Profile() local ns = MNS(BSK); return ns and ns.edrDB and ns.edrDB.profile end
     Looks.Register({
@@ -1010,8 +1022,8 @@ end
 
 -------------------------------------------------------------------------------
 --  Windows: Quest Tracker (its background; the border is opt-in: Border Size
---  0 draws none, and the border controls skip it while it is off). The WoW
---  Forever EUI tracker always draws its own look (no style gate then).
+--  0 draws none, and the border controls skip it while it is off). The EUI
+--  tracker always draws its own look (no style gate then).
 -------------------------------------------------------------------------------
 do
     local QT = "EllesmereUIQuestTracker"
@@ -1020,17 +1032,32 @@ do
     local function DB() local p = Profile(); return p and p.questTracker end
     local function Custom_() local ns = MNS(QT); return ns and ns.UseCustomTracker and ns.UseCustomTracker() or false end
     local function BorderOff(inst) if not Look().BorderOn(inst.tbl) then return "optin" end end
+    -- A profile the setup wizard made starts with a border (cleanBorderSize): its
+    -- Clean look is the module's defaults with that border. nil: the defaults alone.
+    local clean
+    local function CleanDefaults(t)
+        local size = t.cleanBorderSize
+        if not size then return nil end
+        if not clean or clean.bgBorderSize ~= size then
+            clean = EllesmereUI.Lite.DeepCopy(MNS(QT).QT_DEFAULTS.profile.questTracker)
+            clean.bgBorderSize = size
+        end
+        return clean
+    end
     Looks.Register({
         tab = "windows", id = "questtracker", order = 50, folder = QT,
         label = EllesmereUI.L("Quest Tracker"),
         open = function()
-            return QT, (EllesmereUI.IS_FOREVER and Custom_()) and "EUI Quest Tracker" or "Quest Tracker", "DISPLAY"
+            return QT, Custom_() and "EUI Quest Tracker" or "Quest Tracker", "DISPLAY"
         end,
         available = function() return Look() ~= nil and DB() ~= nil end,
         profile = Profile,
         instances = function(out)
             local t = DB()
-            if t then out[1] = { tbl = t, style = (not Custom_()) and "questtracker" or nil, bankPath = { "questTracker" } } end
+            if t then
+                out[1] = { tbl = t, style = (not Custom_()) and "questtracker" or nil, bankPath = { "questTracker" },
+                    defaults = CleanDefaults(t) }
+            end
         end,
         refresh = function()
             local ns = MNS(QT)

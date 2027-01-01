@@ -542,6 +542,10 @@ SetUpdateGCDBar(function(_dt)
     local bar = gcdBarFrame._bar
 
     if g.instanceOnly and not IsInInstance() then
+        -- Close the window so the GCD ticker stops. _gcdActualStart stays: it
+        -- keeps cooldown chatter from capturing this same GCD again.
+        gcdBarFrame._gcdStart = nil
+        gcdBarFrame._gcdDur = nil
         ns.GCDIdleFill(g)
         gcdBarFrame._barActive = nil
         gcdBarFrame._nativeGCD = nil

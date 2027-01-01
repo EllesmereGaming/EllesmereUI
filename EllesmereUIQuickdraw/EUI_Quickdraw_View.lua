@@ -300,6 +300,9 @@ local function CreateSlotWidget(view, index)
     w.cd:SetAllPoints(w.icon)
     w.cd:SetHideCountdownNumbers(false)
     w.cd:SetDrawEdge(false)
+    -- The countdown wears the module font; PaintCell sizes it to the icon.
+    w.cdText = w.cd.GetCountdownFontString and w.cd:GetCountdownFontString()
+    if w.cdText then AdoptFontString(w.cdText, true) end
 
     -- The suite's pixel-perfect border system, INSET: snap-managed strips at
     -- exactly borderSize PHYSICAL pixels whatever the scale chain (the

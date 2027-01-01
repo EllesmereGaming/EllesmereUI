@@ -65,6 +65,7 @@ ns.RefreshColors = function()
         or (c.windowBorderGradientEnabled and c.windowBorderGradientEndMode == "class") then
         ns.ApplyWindowBorder()
     end
+    if ns.RefreshBarHistoryRows then ns.RefreshBarHistoryRows() end
 end
 -- Exposed on the shared table so the parent addon's ApplyColorsToOUF can repaint damage meters when global custom class colors change
 EllesmereUI._DM_RefreshColors = ns.RefreshColors

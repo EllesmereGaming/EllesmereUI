@@ -36,7 +36,6 @@ local buffUp = false
 local timer
 local inCombat, inInstance = false, false
 local listening, combatOn, zoneOn = false, false, false
-local scanned = false
 
 -- The menu shows its rows for these spells only.
 function ns.CDM_IsFrigidPowerSpell(sid)
@@ -45,7 +44,7 @@ end
 
 local function Known()
     for sid in pairs(ICE_BARRIER) do
-        if IsPlayerSpell(sid) then return true end
+        if C_SpellBook.IsSpellKnown(sid) then return true end
     end
     return false
 end
@@ -185,7 +184,7 @@ function ns.CDM_FrigidPowerSync()
                     local sid = fc and fc.spellID
                     if sid and (ICE_BARRIER[sid] or ICE_BARRIER[fc.baseSpellID])
                        and not ns.CdmIsInjectedFrame(icon) then
-                        local s = ns.ResolveSpellSettings(icon, sid, false, barKey)
+                        local s = ns.ResolveSpellSettings(icon, sid, false, ns.CdmSettingsBar(icon, barKey))
                         local mode = s and s.frigidGlow
                         if mode == "always" or mode == "instance" or mode == "combat" then
                             seen[icon] = true
@@ -214,9 +213,9 @@ end
 -- Frigid Power Glow gate: set ns._cdmAnyFrigidPower once if any saved spell
 -- (any spec) has the setting. Monotonic, scanned once, as the Swing Timer gate.
 function ns.RescanFrigidPowerFlag()
-    if ns._cdmAnyFrigidPower or scanned then return end
+    if ns._cdmAnyFrigidPower or ns._frigidPowerFlagScanned then return end
     if not EllesmereUIDB then return end
-    scanned = true
+    ns._frigidPowerFlagScanned = true
     ns.ForEachSavedSettingsBlock(function(ss)
         if rawget(ss, "frigidGlow") then
             ns._cdmAnyFrigidPower = true

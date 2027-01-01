@@ -1122,20 +1122,24 @@ ns._castingCastbars = {}
 local activeCastbarCount = 0
 local _ufCastColorTicker
 local ufKickWatcher = CreateFrame("Frame")
-ufKickWatcher:SetScript("OnEvent", function(_, event)
-    if event == "SPELL_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_USABLE" then
-        for cb in pairs(ns._castingCastbars) do
-            if cb:IsShown() and cb.__owner and cb.__owner._euiUnit then
-                ApplyUnitFrameCastColor(cb)
-                -- Light refresh once the kick bars are set up; re-run the full geometry/
-                -- fill setup only when not shown (kick learned mid-cast, CD info late,
-                -- toggle flipped on). Stops SetFillStyle from re-minting the inner fill
-                -- textures every cooldown event, which re-snapped them to the pixel grid.
-                if cb.kickPositioner and not cb.kickPositioner:IsShown() then
-                    UpdateUnitFrameKickTick(cb)
-                else
-                    RefreshUnitFrameKickTick(cb)
-                end
+ufKickWatcher:Hide()
+-- SPELL_UPDATE_COOLDOWN and SPELL_UPDATE_USABLE (the only events this frame
+-- holds) can fire several times in one frame: each only shows the frame, and
+-- its next OnUpdate makes ONE pass for them all.
+ufKickWatcher:SetScript("OnEvent", function(self) self:Show() end)
+ufKickWatcher:SetScript("OnUpdate", function(self)
+    self:Hide()
+    for cb in pairs(ns._castingCastbars) do
+        if cb:IsShown() and cb.__owner and cb.__owner._euiUnit then
+            ApplyUnitFrameCastColor(cb)
+            -- Light refresh once the kick bars are set up; re-run the full geometry/
+            -- fill setup only when not shown (kick learned mid-cast, CD info late,
+            -- toggle flipped on). Stops SetFillStyle from re-minting the inner fill
+            -- textures every cooldown event, which re-snapped them to the pixel grid.
+            if cb.kickPositioner and not cb.kickPositioner:IsShown() then
+                UpdateUnitFrameKickTick(cb)
+            else
+                RefreshUnitFrameKickTick(cb)
             end
         end
     end
@@ -1169,6 +1173,7 @@ local function NotifyCastbarEnded(castbar)
         wipe(ns._castingCastbars)
         ufKickWatcher:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
         ufKickWatcher:UnregisterEvent("SPELL_UPDATE_USABLE")
+        ufKickWatcher:Hide()
         if _ufCastColorTicker then
             _ufCastColorTicker:Cancel()
             _ufCastColorTicker = nil

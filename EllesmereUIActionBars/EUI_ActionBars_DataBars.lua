@@ -296,7 +296,12 @@ function ns.StyleDataBarFrame(frame, s)
     end
 
     -- XP bar art style and profession fill (both opt-in; EUI_ActionBars_XPBar.lua).
-    if frame._isXP then ns.ApplyXPBarStyle(frame, s) end
+    -- WoW Forever: the Reputation Bar can wear the XP bar's art styles.
+    if frame._isXP then
+        ns.ApplyXPBarStyle(frame, s)
+    elseif frame._isRep and (frame._xpArtOn or ns.RepBarArt(s)) then
+        ns.ApplyDataBarArt(frame, s, ns.RepBarArt(s))
+    end
 
     -- Per-bar Text Size (default 9) and the readout's placement (anchor,
     -- offsets, rotation, background). Re-applied here so the options take
@@ -367,6 +372,8 @@ local function ApplyDataBarLayout(barKey)
         EllesmereUI.MatchPadChanged(barKey)
         if frame._updateFunc then frame._updateFunc() end
     end
+    -- Also under Blizzard's bars, where no frame of ours runs its update.
+    if barKey == "RepBar" then ns.ArmRepWatch() end
     ns.RefreshDataBarPreview(barKey)
 end
 ns.ApplyDataBarLayout = ApplyDataBarLayout
@@ -390,6 +397,7 @@ local function CreateDataBarFrame(barKey, updateFunc, parent)
     if not parent then holder:SetClampedToScreen(true) end
     holder._preview = parent and true or nil
     holder._isXP = (barKey == "XPBar") or nil
+    holder._isRep = (barKey == "RepBar") or nil
 
     -- Pixel-perfect background
     local bg = holder:CreateTexture(nil, "BACKGROUND")
@@ -496,7 +504,319 @@ end
 -------------------------------------------------------------------------------
 --  Reputation Bar
 -------------------------------------------------------------------------------
+-- WoW Forever only, all on Rep (the file-scope local budget is near the cap):
+-- Rep Bar Style (s.repArt), Follow Last Gained Rep (s.watchLastGained),
+-- Fade When Unchanged (s.fadeIdle, s.fadeIdleDelay) and Bar Text (s.textItems).
+-- Follow and Fade only ever act on a gain; a loss changes nothing. With
+-- Combat Gains Only (s.combatGainsOnly), only on a gain made in combat: a
+-- mob's comes before combat ends, a quest's out of it.
+local Rep = {}
+do
+    local REP_ON = EllesmereUI.IS_FOREVER == true
+
+    -- Rep Bar Style -------------------------------------------------------
+    -- An XP bar s.xpArt value, nil for the EllesmereUI bar.
+    function ns.RepBarArt(s)
+        if not REP_ON then return nil end
+        local v = s and s.repArt
+        if v == "xp" then
+            local xs = EAB.db and EAB.db.profile.bars.XPBar
+            v = xs and xs.xpArt
+        end
+        if v == "eui" then return nil end
+        return v
+    end
+
+    -- A gain counts: always, or only in combat with Combat Gains Only.
+    local function Counts(s)
+        if not s.combatGainsOnly then return true end
+        local c = UnitAffectingCombat("player")
+        return EllesmereUI.IsSecret(c) or c
+    end
+
+    -- Follow Last Gained Rep ------------------------------------------------
+    local ev, armed
+    local seen = {}  -- factionID -> the last standing seen
+
+    local function Seed()
+        for i = 1, C_Reputation.GetNumFactions() do
+            local d = C_Reputation.GetFactionDataByIndex(i)
+            if d then seen[d.factionID] = d.currentStanding end
+        end
+    end
+
+    local pending = {}  -- the factions changed this frame, in event order
+
+    -- A frame after the first FACTION_STANDING_CHANGED of a frame (a quest's
+    -- gains all come in one): switches to the faction with the biggest gain;
+    -- on a tie the watched one stays. A faction not seen yet (under a collapsed
+    -- header, inactive, newly met) is recorded but not followed: its first
+    -- change has nothing to compare with, so a loss could pass for a gain.
+    local function Flush()
+        if not armed then
+            wipe(pending)
+            return
+        end
+        local w = C_Reputation.GetWatchedFactionData()
+        local watched = w and w.factionID
+        local counts = Counts(EAB.db.profile.bars.RepBar)
+        local best, bestGain = nil, -1
+        for i = 1, #pending do
+            local id = pending[i]
+            local d = C_Reputation.GetFactionDataByID(id)
+            local now = d and d.currentStanding
+            if now ~= nil and not EllesmereUI.IsSecret(now) then
+                local last = seen[id]
+                seen[id] = now
+                local gain = last and now - last or 0
+                if counts and last and gain > 0 and (gain > bestGain or (gain == bestGain and id == watched)) then
+                    best, bestGain = id, gain
+                end
+            end
+        end
+        wipe(pending)
+        if best and best ~= watched then
+            -- Fade When Unchanged: the switched-to faction's first look is a
+            -- gain, not the login look.
+            Rep.woke = true
+            C_Reputation.SetWatchedFactionByID(best)
+        end
+    end
+
+    local function OnEvent(self, event, factionID)
+        if event == "PLAYER_ENTERING_WORLD" then
+            self:UnregisterEvent(event)
+            Seed()
+            return
+        end
+        if factionID == nil or EllesmereUI.IsSecret(factionID) then return end
+        if #pending == 0 then C_Timer_After(0, Flush) end
+        pending[#pending + 1] = factionID
+    end
+
+    function Rep.Arm()
+        local s = EAB.db.profile.bars.RepBar
+        local want = (REP_ON and s and s.watchLastGained and not EAB.VisibilityCompat.IsNever(s)) and true or false
+        if want == (armed or false) then return end
+        armed = want
+        if not want then
+            ev:UnregisterAllEvents()
+            return
+        end
+        if not ev then
+            ev = ns.TakeShell()
+            ev:SetScript("OnEvent", OnEvent)
+        end
+        ev:RegisterEvent("FACTION_STANDING_CHANGED")
+        ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+        Seed()
+    end
+    ns.ArmRepWatch = Rep.Arm
+
+    -- Fade When Unchanged ---------------------------------------------------
+    local FADE_IN, FADE_OUT = 0.3, 0.6
+    local lastID, lastReaction, lastValue  -- what the bar last showed (nil: not looked yet)
+    local timer     -- the delay running since the last gain
+    local fading    -- the fade-out is under way
+    local out       -- faded out: hidden until the next gain
+    local wakeFrom  -- the alpha a fade-in starts from (set by a wake, used once)
+    local gen = 0   -- bumped by every wake and stop: a stale fade-out's end does nothing
+
+    local function Frame() return dataBarFrames.RepBar end
+    -- The delay, held to the options' range (10 seconds to 10 minutes).
+    local function Delay(s) return math.min(600, math.max(10, s.fadeIdleDelay or 120)) end
+
+    local function OnDelay()
+        timer = nil
+        local f = Frame()
+        local s = EAB.db.profile.bars.RepBar
+        if not (f and s and s.fadeIdle) then return end
+        if f:IsShown() and f:IsMouseOver() then
+            timer = C_Timer.NewTimer(Delay(s), OnDelay)
+            return
+        end
+        gen = gen + 1
+        if not f:IsShown() then
+            out = true
+            return
+        end
+        local mine = gen
+        fading = true
+        I.FadeTo(f, 0, FADE_OUT)
+        C_Timer_After(FADE_OUT, function()
+            if mine ~= gen then return end
+            fading, out = nil, true
+            if f._updateFunc then f._updateFunc() end
+        end)
+    end
+
+    local function Stop()
+        gen = gen + 1
+        if timer then timer:Cancel() end
+        timer, out, wakeFrom = nil, nil, nil
+        if fading then
+            fading = nil
+            local f = Frame()
+            if f then I.StopFade(f) end
+        end
+    end
+
+    local function Wake(s)
+        local f = Frame()
+        if out then
+            wakeFrom = 0
+        elseif fading and f then
+            wakeFrom = f:GetAlpha()
+            I.StopFade(f)
+        end
+        gen = gen + 1
+        fading, out = nil, nil
+        if timer then timer:Cancel() end
+        timer = C_Timer.NewTimer(Delay(s), OnDelay)
+    end
+
+    -- "hide" while faded out; a gain shows the bar for the delay.
+    function Rep.Idle(s, factionID, reaction, value)
+        if not (REP_ON and s.fadeIdle) then
+            if timer or fading or out then Stop() end
+            lastID, lastReaction, lastValue = nil, nil, nil
+            return nil
+        end
+        if EllesmereUI.IsSecret(factionID) or EllesmereUI.IsSecret(value) then
+            return out and "hide" or nil
+        end
+        -- Since login, the first look is not a gain: the bar waits for one.
+        if not Rep.woke and lastID == nil then
+            Rep.woke = true
+            lastID, lastReaction, lastValue = factionID, reaction, value
+            out = true
+            return "hide"
+        end
+        local gained = lastID == nil or factionID ~= lastID
+            or ((reaction > lastReaction or (reaction == lastReaction and value > lastValue)) and Counts(s))
+        lastID, lastReaction, lastValue = factionID, reaction, value
+        if gained then Wake(s) end
+        return out and "hide" or nil
+    end
+
+    function Rep.FadeIn(f)
+        local from = wakeFrom
+        if not from then return end
+        wakeFrom = nil
+        local to = f:GetAlpha()
+        I.StopFade(f, from)
+        I.FadeTo(f, to, FADE_IN)
+    end
+
+    -- An options change shows the bar for the delay.
+    function ns.RepBarWake()
+        local s = EAB.db.profile.bars.RepBar
+        if not (REP_ON and s and s.fadeIdle) then return end
+        lastID, Rep.woke = nil, true
+        local f = Frame()
+        if f and f._updateFunc then f._updateFunc() end
+    end
+
+    -- Bar Text ------------------------------------------------------------
+    local ITEMS = { name = true, standing = true, pct = true, cur = true, curMax = true, curMaxRem = true }
+    local items, parts = {}, {}
+    local itemsOf  -- the string items was parsed from
+
+    -- The picked items, in order; nil for the default text.
+    function Rep.Items(s)
+        local v = REP_ON and s.textItems
+        if type(v) ~= "string" then return nil end
+        if v == itemsOf then return items end
+        itemsOf = v
+        wipe(items)
+        for id in v:gmatch("[^,]+") do
+            if ITEMS[id] then
+                local dup
+                for i = 1, #items do
+                    if items[i] == id then dup = true; break end
+                end
+                if not dup then items[#items + 1] = id end
+            end
+        end
+        return items
+    end
+    ns.RepBarTextItems = Rep.Items
+
+    function Rep.Text(list, noName, name, standing, current, maximum)
+        local Value = ns.DataBarValueText
+        local n = 0
+        for i = 1, #list do
+            local id, t = list[i], nil
+            if id == "name" then
+                if not noName then t = name end
+            elseif id == "standing" then
+                t = standing
+            else
+                t = Value(id, current, maximum)
+            end
+            if t and t ~= "" then
+                n = n + 1
+                parts[n] = t
+            end
+        end
+        return table.concat(parts, " - ", 1, n)
+    end
+end
+
+-- Value and text, shared by the live bar and the options preview.
+function Rep.Paint(frame, s, name, standing, current, maximum)
+    local bar, text = frame._bar, frame._text
+    bar:SetMinMaxValues(0, maximum)
+    bar:SetValue(current)
+
+    local pct = (current / maximum) * 100
+    -- The tooltip must show the same numbers the bar shows. Recomputing them
+    -- from the raw watched-faction payload there breaks on paragon/renown
+    -- factions (negative reputation, wrong standing), so stash the resolved
+    -- values for the OnEnter handler below.
+    frame._tipStanding, frame._tipCurrent, frame._tipMaximum = standing, current, maximum
+    -- Bar Text (WoW Forever): the items picked, else the text as it was.
+    local items = Rep.Items(s)
+    if items then
+        text:SetText(Rep.Text(items, false, name, standing, current, maximum))
+    else
+        text:SetText(format("%s: %.0f%% [%s]", name, pct, standing))
+    end
+
+    -- Auto-size text if bar is too narrow (too short, for text rotated to
+    -- run along a vertical bar)
+    local room = (s.rotateText and s.orientation == "VERTICAL") and frame:GetHeight() or frame:GetWidth()
+    if text:GetStringWidth() > room - 4 then
+        if items then
+            text:SetText(Rep.Text(items, true, name, standing, current, maximum))
+        else
+            text:SetText(format("%.0f%%", pct))
+        end
+    end
+    if frame._textPost then ns.DataBarPlaceText(frame, s) end
+    -- Every item unchecked: no Text Background box either.
+    if items and #items == 0 and frame._textBg then frame._textBg:Hide() end
+end
+
+-- WoW Forever: the options preview, at sample values (Revered, 62%).
+function ns.PaintRepPreview(frame, s)
+    ns.StyleDataBarFrame(frame, s)
+    local data = C_Reputation.GetWatchedFactionData and C_Reputation.GetWatchedFactionData()
+    local name = data and data.name
+    if not name or EllesmereUI.IsSecret(name) then
+        name = nil
+        for i = 1, C_Reputation.GetNumFactions() do
+            local d = C_Reputation.GetFactionDataByIndex(i)
+            if d and d.name and not d.isHeader then name = d.name; break end
+        end
+    end
+    local color = DATA_BAR_COLORS.rep[7]
+    ns.PaintDataBarFill(frame._bar, s, ns.ResolveDataBarColor(s, color.r, color.g, color.b))
+    Rep.Paint(frame, s, name or "", _G.FACTION_STANDING_LABEL7 or "", 13020, 21000)
+end
+
 local function UpdateRepBar()
+    Rep.Arm()
     local frame, s = EAB_VTABLE.ExtraBars.BeginManagedDataBarUpdate("RepBar")
     if not frame then return end
 
@@ -574,30 +894,22 @@ local function UpdateRepBar()
         return
     end
 
+    if Rep.Idle(s, factionID, reaction, currentStanding) == "hide" then
+        EAB_VTABLE.ExtraBars.ApplyManagedNonSecurePresentation(BAR_LOOKUP["RepBar"], frame, s, false, true)
+        return
+    end
+
     local current = currentStanding - currentReactionThreshold
     local maximum = nextReactionThreshold - currentReactionThreshold
     if maximum <= 0 then maximum = 1 end
-
-    bar:SetMinMaxValues(0, maximum)
-    bar:SetValue(current)
-
-    local pct = (current / maximum) * 100
-    -- The tooltip must show the same numbers the bar shows. Recomputing them
-    -- from the raw watched-faction payload there breaks on paragon/renown
-    -- factions (negative reputation, wrong standing), so stash the resolved
-    -- values for the OnEnter handler below.
-    frame._tipStanding, frame._tipCurrent, frame._tipMaximum = standing, current, maximum
-    text:SetText(format("%s: %.0f%% [%s]", name, pct, standing))
-
-    -- Auto-size text if bar is too narrow (too short, for text rotated to
-    -- run along a vertical bar)
-    local room = (s.rotateText and s.orientation == "VERTICAL") and frame:GetHeight() or frame:GetWidth()
-    if text:GetStringWidth() > room - 4 then
-        text:SetText(format("%.0f%%", pct))
-    end
-    if frame._textPost then ns.DataBarPlaceText(frame, s) end
+    -- WoW Forever: the standing after this one, for the tooltip (a plain
+    -- faction short of Exalted only).
+    frame._tipNext = EllesmereUI.IS_FOREVER and not isFriendship and not isParagon and reaction < 8
+        and _G["FACTION_STANDING_LABEL" .. (reaction + 1)] or nil
+    Rep.Paint(frame, s, name, standing, current, maximum)
 
     EAB_VTABLE.ExtraBars.FinishManagedDataBarUpdate("RepBar", frame, s)
+    Rep.FadeIn(frame)
 end
 
 local function CreateRepBar()
@@ -628,6 +940,11 @@ local function CreateRepBar()
         if maximum <= 0 then maximum = 1 end
         local pct = (current / maximum) * 100
         GameTooltip:AddDoubleLine(EllesmereUI.L("Reputation"), format("%s / %s (%.1f%%)", BreakUpLargeNumbers(current), BreakUpLargeNumbers(maximum), pct), 1, 1, 1, 1, 1, 1)
+        -- WoW Forever: the next standing and the reputation still needed.
+        if self._tipNext and self._tipCurrent then
+            GameTooltip:AddDoubleLine(EllesmereUI.L("Next Standing"),
+                format(EllesmereUI.L("%s (%s to go)"), self._tipNext, BreakUpLargeNumbers(maximum - current)), 1, 1, 1, 1, 1, 1)
+        end
         GameTooltip:Show()
     end)
     holder:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
@@ -660,6 +977,7 @@ end
 -- so no bar is built, nothing registers and ns._CreateFavorBar stays nil.
 if not EllesmereUI.IS_FOREVER then
 local favorState  -- { level, displayLevel, favor, base, needed } from the last payload
+local favorHouse  -- GUID of the house the bar asked about (nil: none known yet)
 local favorEv, favorArmed
 local ArmFavorEvents  -- forward: mutual recursion with UpdateFavorBar
 
@@ -720,11 +1038,17 @@ end
 local function OnFavorEvent(_, event, arg1)
     if FavorBlocked() then return end
     if not (C_Housing and C_Housing.GetPlayerOwnedHouses) then return end
-    if event == "PLAYER_ENTERING_WORLD" then
+    if event == "PLAYER_ENTERING_WORLD" or event == "TRACKED_HOUSE_CHANGED" then
         C_Housing.GetPlayerOwnedHouses()
     elseif event == "PLAYER_HOUSE_LIST_UPDATED" then
-        local info = type(arg1) == "table" and arg1[1]
-        local guid = info and info.houseGUID
+        local houses = type(arg1) == "table" and arg1 or {}
+        local guid = houses[1] and houses[1].houseGUID
+        -- The house watched in the housing dashboard wins over the first one.
+        local watched = C_Housing.GetTrackedHouseGuid()
+        for _, info in ipairs(houses) do
+            if watched and info.houseGUID == watched then guid = watched end
+        end
+        favorHouse = guid
         if guid and C_Housing.GetCurrentHouseLevelFavor then
             C_Housing.GetCurrentHouseLevelFavor(guid)
         else
@@ -732,6 +1056,9 @@ local function OnFavorEvent(_, event, arg1)
             UpdateFavorBar()
         end
     elseif event == "HOUSE_LEVEL_FAVOR_UPDATED" then
+        -- The game also sends this for the player's other house.
+        local guid = type(arg1) == "table" and arg1.houseGUID
+        if guid and favorHouse and guid ~= favorHouse then return end
         if type(arg1) == "table" and arg1.houseLevel ~= nil then
             local level = arg1.houseLevel or 0
             local needed = C_Housing.GetHouseLevelFavorForLevel
@@ -766,6 +1093,7 @@ ArmFavorEvents = function()
         favorEv:RegisterEvent("PLAYER_ENTERING_WORLD")
         favorEv:RegisterEvent("PLAYER_HOUSE_LIST_UPDATED")
         favorEv:RegisterEvent("HOUSE_LEVEL_FAVOR_UPDATED")
+        favorEv:RegisterEvent("TRACKED_HOUSE_CHANGED")
         -- Kick the async chain now; if inside blocked content the next
         -- world-enter re-kicks instead.
         if not FavorBlocked() then
@@ -861,6 +1189,10 @@ local function RegisterDataBarsWithUnlockMode()
                     local PPab = EllesmereUI and EllesmereUI.PP
                     if s then s.height = PPab and PPab.Snap(h) or math.floor(h + 0.5) end
                     ApplyDataBarLayout(bk)
+                end,
+                sizeStore = function()
+                    return EAB.db.profile.bars[bk], { "width", "height" },
+                        function() ApplyDataBarLayout(bk) end
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     if point and x and y then
@@ -979,18 +1311,27 @@ function EAB_VTABLE.ExtraBars.EnsureManagedDataBarRuntimeState()
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame = ns.TakeShell()
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    -- A dead player is out of combat: a death can come with no PLAYER_REGEN_ENABLED.
+    EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:RegisterEvent("PLAYER_DEAD")
     EAB_VTABLE.ExtraBars._managedDataBarCombatFrame:SetScript("OnEvent", function(_, event)
         -- Rely on the combat event direction here instead of sampling
         -- `InCombatLockdown()` during the transition. That keeps the managed
         -- non-secure bars in sync with the same edge that triggered the event.
-        EAB_VTABLE.ExtraBars._managedNonSecureInCombat = (event == "PLAYER_REGEN_DISABLED")
-        EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility()
+        local starting = event == "PLAYER_REGEN_DISABLED"
+        EAB_VTABLE.ExtraBars._managedNonSecureInCombat = starting
+        EAB_VTABLE.ExtraBars.RefreshManagedNonSecureVisibility(starting)
     end)
 end
 
 local function SetupDataBars()
     -- Skip creating custom bars entirely if user wants Blizzard to control them
-    if EAB.db.profile.useBlizzardDataBars then return end
+    -- (Watch Last Gained Rep still follows gains on Blizzard's bar).
+    if EAB.db.profile.useBlizzardDataBars then
+        Rep.Arm()
+        -- The Micro Menu Bar and Bag Bar still follow combat.
+        EAB_VTABLE.ExtraBars.EnsureManagedDataBarRuntimeState()
+        return
+    end
 
     -- Phase 1: create the frames and their update callbacks.
     EAB_VTABLE.ExtraBars.CreateManagedDataBarFrames()
@@ -1055,6 +1396,20 @@ function ns.SetUseBlizzardDataBars(v)
         end
     end
     return needsReload
+end
+
+-- Profiles (ProfileChangesStyle's `extra`, handed the incoming Action Bars
+-- table): true when that profile's data bar choice needs a reload. Our bars
+-- are built only in a session that took Blizzard's down at login; the dropped
+-- flag alone misses a login in combat, which never sets it. A stored profile
+-- leaves out a value equal to the default.
+function ns.DataBarsNeedReload(ab)
+    local blizz
+    if ab then blizz = ab.useBlizzardDataBars end
+    if blizz == nil then blizz = EllesmereUI.IS_FOREVER == true end
+    local built = dataBarFrames.XPBar ~= nil
+    if blizz then return built or ns._eabBlizzDataBarsDropped == true end
+    return not built
 end
 
 I.SetupDataBars = SetupDataBars -- called by EUI_ActionBars_ExtraBars.lua

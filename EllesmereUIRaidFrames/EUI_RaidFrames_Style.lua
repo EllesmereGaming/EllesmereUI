@@ -404,6 +404,18 @@ function ns.RF_TintMatchedPowerBorder(host, r, g, b, a)
     end
 end
 
+-- The plain power border: a line along the top (line) or all four edges. The
+-- edges a line leaves out are flags the border's own snap reads: a one-time
+-- alpha would come back with the next re-snap (a new scale, a loading screen).
+function ns.RF_PaintPowerBorder(host, line, size, r, g, b, a)
+    local edges = PP.GetBorders(host)
+    if edges then
+        line = line or nil
+        edges._hideBottom, edges._hideLeft, edges._hideRight = line, line, line
+    end
+    PP.UpdateBorder(host, size, r, g, b, a)
+end
+
 function ns.RF_ClearPowerBorderArt(host)
     if not host or not host._powerArtKey then return end
     if host._powerArtTex then host._powerArtTex:Hide() end
@@ -523,28 +535,23 @@ function ns.RF_ApplyTopNameDivider(tnb, s, preview)
     ns.RF_ApplyPowerBorderArt(host, s, true, preview, true)
 end
 
--- Unit tooltip and hover border for a raid/party button; the detached
--- portrait's click button replays them (EUI_RaidFrames_Portrait.lua).
-local function ButtonOnEnter(self)
-    local fd = GetFFD(self)
-    fd._hovered = true
-    if fd.ApplyBorderColor then fd.ApplyBorderColor() end
+local function ShowUnitTooltip(button)
     -- Aura icons enable mouse and propagate motion up to this button, so entering an icon fires
     -- its OnEnter (aura tooltip) then bubbles here, clobbering it with the unit tooltip. Bail
     -- when the cursor is over one of our aura icons (stashed _tipIID).
     local foci = GetMouseFoci()
     if foci then
         for _, mf in ipairs(foci) do
-            if mf ~= self and mf._tipIID ~= nil then return end
+            if mf ~= button and mf._tipIID ~= nil then return end
         end
     end
     -- Unit-tooltip gating: see ns.RaidFrameTooltipAllowed. It reads through the party-aware
     -- proxy, NOT raw db.profile -- else party_<key> overrides from a custom party
     -- "Range & Tooltip" section are never seen.
-    if not ns.RaidFrameTooltipAllowed(self) then return end
-    local u = self:GetAttribute("unit")
+    if not ns.RaidFrameTooltipAllowed(button) then return end
+    local u = button:GetAttribute("unit")
     if u and UnitExists(u) then
-        GameTooltip_SetDefaultAnchor(GameTooltip, self)
+        GameTooltip_SetDefaultAnchor(GameTooltip, button)
         -- Populate with a freshly-built clean literal token (GUID-matched) rather than the
         -- secure unit attribute: a literal "raidN"/"partyN"/"player" string lacks the
         -- secure-frame origin that makes GameTooltip:GetUnit() return a secret, so external
@@ -570,6 +577,15 @@ local function ButtonOnEnter(self)
         GameTooltip:SetUnit(tip)
         GameTooltip:Show()
     end
+end
+
+-- Unit tooltip and hover border for a raid/party button; the detached
+-- portrait's click button replays them (EUI_RaidFrames_Portrait.lua).
+local function ButtonOnEnter(self)
+    local fd = GetFFD(self)
+    fd._hovered = true
+    if fd.ApplyBorderColor then fd.ApplyBorderColor() end
+    ShowUnitTooltip(self)
 end
 local function ButtonOnLeave(self)
     local fd = GetFFD(self)
@@ -887,7 +903,7 @@ local function StyleButton(button)
     AnchorRaidMarker()
     d.AnchorRaidMarker = AnchorRaidMarker
 
-    -- Ready check icon (shared with incoming-summon / incoming-rez; above name text)
+    -- Ready check icon (shared with incoming-summon / incoming-rez / other phase / other party; above name text)
     local readyCheck = markerCarrier:CreateTexture(nil, "OVERLAY")
     readyCheck:SetSize(PixelSnap(s.readyCheckSize or 20), PixelSnap(s.readyCheckSize or 20))
     readyCheck:Hide()
@@ -927,6 +943,57 @@ local function StyleButton(button)
     end
     AnchorReadyCheck()
     d.AnchorReadyCheck = AnchorReadyCheck
+
+    -- The In Other Phase / In Other Party reason tooltip: the icon takes mouse scripts only
+    -- while either option is on, passing motion and clicks through to the unit button. The
+    -- mouse calls are refused in combat, so the change is checked first (nothing runs
+    -- while the state already matches), and one wanted in combat waits for combat end
+    -- (PLAYER_REGEN_ENABLED in EUI_RaidFrames_Events.lua walks the buttons). The handlers
+    -- are built once, on the first enable.
+    local rcEnter, rcLeave
+    local function ToggleReadyCheckMouseHandlers()
+        local s = LiveS()
+        local enable = (s.showInOtherPhase or s.showInOtherParty) and true or false
+        if (readyCheck.mouseHandlersEnabled == true) == enable then return end
+        if InCombatLockdown() then
+            ns._rcMouseHandlersDirtyInCombat = true
+            return
+        end
+        if not enable then
+            readyCheck:SetPropagateMouseMotion(false)
+            readyCheck:SetPropagateMouseClicks(false)
+            readyCheck:SetScript("OnEnter", nil)
+            readyCheck:SetScript("OnLeave", nil)
+            readyCheck:EnableMouse(false)
+            readyCheck.mouseHandlersEnabled = false
+            return
+        end
+        if not rcEnter then
+            rcEnter = function(self)
+                if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
+                    local tooltip = GetAppropriateTooltip()
+                    tooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    tooltip:SetText(self.tooltip, nil, nil, nil, nil, true)
+                    tooltip:Show()
+                end
+            end
+            rcLeave = function(self)
+                if ns.RaidFrameTooltipAllowed(button) and self.tooltip then
+                    GetAppropriateTooltip():Hide()
+                    if button:IsMouseOver() then ShowUnitTooltip(button) end
+                end
+            end
+        end
+        readyCheck.mouseHandlersEnabled = true
+        readyCheck:SetScript("OnEnter", rcEnter)
+        readyCheck:SetScript("OnLeave", rcLeave)
+        -- Motion back on explicitly: the off branch's EnableMouse(false) outlives the scripts.
+        readyCheck:EnableMouseMotion(true)
+        readyCheck:SetPropagateMouseMotion(true)
+        readyCheck:SetPropagateMouseClicks(true)
+    end
+    ToggleReadyCheckMouseHandlers()
+    d.ToggleReadyCheckMouseHandlers = ToggleReadyCheckMouseHandlers
 
     -- Combat icon (marker carrier, above the border): members currently affecting combat; 9-position anchor mirrors the role icon.
     local combatIcon = markerCarrier:CreateTexture(nil, "OVERLAY", nil, 1)
@@ -1179,15 +1246,8 @@ local function StyleButton(button)
         local style = s.powerBorderStyle or "eui"
         if style == "eui" then
             -- EUI style: 1px divider, white at 20% opacity
-            PP.UpdateBorder(d.powerBorderFrame, 1, 1, 1, 1, 0.2)
+            ns.RF_PaintPowerBorder(d.powerBorderFrame, true, 1, 1, 1, 1, 0.2)
             d.powerBorderFrame:Show()
-            local ppC = PP.GetBorders(d.powerBorderFrame)
-            if ppC then
-                if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                if ppC._left then ppC._left:SetAlpha(0) end
-                if ppC._right then ppC._right:SetAlpha(0) end
-                if ppC._top then ppC._top:SetAlpha(0.2) end
-            end
             return
         end
         local bs = s.powerBorderSize or 1
@@ -1196,23 +1256,9 @@ local function StyleButton(button)
             return
         end
         local bc = s.powerBorderColor
-        local ba = s.powerBorderAlpha or 1
-        PP.UpdateBorder(d.powerBorderFrame, bs, bc.r, bc.g, bc.b, ba)
+        ns.RF_PaintPowerBorder(d.powerBorderFrame, style == "divider", bs, bc.r, bc.g, bc.b,
+            s.powerBorderAlpha or 1)
         d.powerBorderFrame:Show()
-        local ppC = PP.GetBorders(d.powerBorderFrame)
-        if ppC then
-            if style == "divider" then
-                if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                if ppC._left then ppC._left:SetAlpha(0) end
-                if ppC._right then ppC._right:SetAlpha(0) end
-                if ppC._top then ppC._top:SetAlpha(ba) end
-            else -- "border"
-                if ppC._top then ppC._top:SetAlpha(ba) end
-                if ppC._bottom then ppC._bottom:SetAlpha(ba) end
-                if ppC._left then ppC._left:SetAlpha(ba) end
-                if ppC._right then ppC._right:SetAlpha(ba) end
-            end
-        end
     end
     UpdatePowerBorder()
     d.UpdatePowerBorder = UpdatePowerBorder

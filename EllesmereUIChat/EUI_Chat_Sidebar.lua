@@ -526,7 +526,13 @@ local function BoxUp(box)
     local focused = box:HasFocus()
     if issecretvalue and issecretvalue(focused) then focused = focusEdge[box] end
     if focused then return true end
-    return box == ChatFrameUtil.GetActiveWindow() and not box:ShouldDeactivateChatOnEditFocusLost()
+    if box ~= ChatFrameUtil.GetActiveWindow() then return false end
+    -- Blizzard's rule (ShouldDeactivateChatOnEditFocusLost) compares the
+    -- text with "", which errors from our code once lockdown makes the text
+    -- secret; read it here and take a secret text as a draft.
+    local text = box:GetText()
+    if issecretvalue and issecretvalue(text) then return true end
+    return text ~= ""
 end
 
 local function DockedEditBoxShown()

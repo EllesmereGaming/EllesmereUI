@@ -345,12 +345,7 @@ end
 
 local function ItemQualityColor(quality)
     if quality and not (issecretvalue and issecretvalue(quality)) then
-        local r, g, b
-        if C_Item and C_Item.GetItemQualityColor then
-            r, g, b = C_Item.GetItemQualityColor(quality)
-        elseif GetItemQualityColor then
-            r, g, b = GetItemQualityColor(quality)
-        end
+        local r, g, b = C_Item.GetItemQualityColor(quality)
         if r then return r, g, b end
     end
 end
@@ -668,21 +663,18 @@ local function StackWeaponText(d, anchor)
         -- three lines do not fit, so under the middle slot the stats and the
         -- dps share one row, centred as a pair, and the enchant goes above.
         -- The item level heads the row.
-        local top = -MID_GAP
         local row, gaps = rowLines, rowGaps
         wipe(row); wipe(gaps)
         if d.hasIlvl then row[#row + 1] = ilvl end
         if d.hasStats then row[#row + 1] = stats; gaps[#row] = ILVL_GAP end
         if d.hasDps then row[#row + 1] = dps; gaps[#row] = 6 end
         if #row > 0 then
-            local w, rh = 0, 0
+            local w = 0
             for i = 1, #row do
                 w = w + row[i]:GetStringWidth() + (i > 1 and gaps[i] or 0)
-                rh = math.max(rh, row[i]:GetStringHeight())
             end
-            row[1]:SetPoint("TOPLEFT", anchor, "BOTTOM", -w / 2, top)
+            row[1]:SetPoint("TOPLEFT", anchor, "BOTTOM", -w / 2, -MID_GAP)
             for i = 2, #row do row[i]:SetPoint("LEFT", row[i - 1], "RIGHT", gaps[i], 0) end
-            top = top - rh - 1
         end
         ench:SetPoint("BOTTOM", anchor, "TOP", 0, MID_GAP)
         ench:SetJustifyH("CENTER")
@@ -1020,7 +1012,7 @@ local function SuppressSlotChrome(slot)
     VisitSlotChrome(slot, HideSlotTexture)
 end
 
-local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\"
+local ACTION_BAR_MEDIA = "Interface\\AddOns\\EllesmereUIBlizzardSkin\\Media\\"  -- our own copies of the action bars' slot art
 local GLOW_GOLD = { r = 1, g = 0.75, b = 0.24 }
 local function BuildSlotHover(slot, bounds)
     local glow = slot:CreateTexture(nil, "HIGHLIGHT")
@@ -1195,6 +1187,7 @@ end
 
 -- Options-page refresh: the Icon Zoom slider lands here (the retail sheet's
 -- own refresher is replaced, it walks the retail slot list).
+local refreshEquipmentPickerIcons
 function EllesmereUI._refreshCharSheetIconZoom()
     local z = Zoom()
     for _, d in pairs(FFD) do
@@ -1203,6 +1196,7 @@ function EllesmereUI._refreshCharSheetIconZoom()
             ns.WSkin.SetIconCrop(d.cropIcon, z)
         end
     end
+    if refreshEquipmentPickerIcons then refreshEquipmentPickerIcons() end
 end
 
 --------------------------------------------------------------------------------
@@ -1233,6 +1227,9 @@ function ns.ForeverHideSceneArt(scene)
         local art = scene[SCENE_ART[i]]
         if art then art:Hide() end
     end
+    -- The pet page's own backdrop (WoW Forever 1.60.2), which Blizzard shows
+    -- and hides with the page: only see-through.
+    if scene.PetOverlay then scene.PetOverlay:SetAlpha(0) end
 end
 
 local function CreateSideArrow(button)
@@ -1718,9 +1715,14 @@ local function BuildModeTabSkin(frame, WSkin, inspect)
     end, host
 end
 
+-- Use Side Tabs: a saved pick wins; never picked, the Gamepad interface
+-- style takes the side tabs (its controller bar covers the bottom ones;
+-- owner 2026-12-05).
 function ns.ForeverSideTabsEnabled()
     local db = EllesmereUIDB
-    return db ~= nil and db.charSheetForeverTabs == true
+    local v = db and db.charSheetForeverTabs
+    if v ~= nil then return v == true end
+    return EllesmereUI.PadGamepadUI() == true
 end
 
 -- The sheets built this session (the character and inspect windows), by
@@ -1787,6 +1789,8 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
             if tab:IsForbidden() or tab:IsProtected() then return end
             if tab:IsShown() then
                 local size = labelSizes[i]
+                -- Fresh and unbounded each pass: a skin-time measure can be short, and a clipped label reads its clip.
+                size.text = size.label:GetUnboundedStringWidth()
                 count = count + 1
                 textWidth = textWidth + size.text
                 minPad = math.min(minPad, size.minPad)
@@ -1808,7 +1812,12 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
                 local labelWidth = math.max(1, size.text * fit)
                 local width = math.max(1, 2 * pad + labelWidth - rightTrim)
                 if tab:GetWidth() ~= width then tab:SetWidth(width) end
-                if size.label:GetWidth() ~= labelWidth then size.label:SetWidth(labelWidth) end
+                -- Clip only when the row is short; a fitting label stays unbounded.
+                local clip = fit < 1 and labelWidth or 0
+                if size.clip ~= clip then
+                    size.clip = clip
+                    size.label:SetWidth(clip)
+                end
                 local point, relative, relativePoint, offset, y = tab:GetPoint(1)
                 if tab:GetNumPoints() ~= 1 or point ~= "TOPLEFT" or relative ~= host
                     or relativePoint ~= "TOPLEFT" or offset ~= x or y ~= 0 then
@@ -1834,7 +1843,7 @@ local function BuildBottomModeTabs(frame, WSkin, inspect)
         local label = art.label
         label:SetWordWrap(false)
         local minPad = math.max(0, (height - label:GetStringHeight()) / 2)
-        labelSizes[i] = { label = label, text = label:GetStringWidth(), minPad = minPad }
+        labelSizes[i] = { label = label, text = 0, minPad = minPad }
         label:ClearAllPoints()
         label:SetPoint("CENTER", tab, "CENTER", 0, 0)
         label:SetJustifyH("CENTER")
@@ -2179,6 +2188,9 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
         for _, entry in ipairs(tabs) do
             if entry.tab:IsShown() then
                 if entry.tab:IsProtected() then return end
+                -- Fresh and unbounded each pass: a skin-time measure can be short, and a clipped label reads its clip.
+                entry.width = math.max(1, entry.label:GetUnboundedStringWidth())
+                entry.underline:SetWidth(entry.width)
                 total = total + entry.width
                 count = count + 1
             end
@@ -2191,6 +2203,8 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
             if tab:IsShown() then
                 local w = entry.width * ratio + gap
                 tab:SetWidth(w)
+                -- Clip only when the row is short; a fitting label stays unbounded.
+                entry.label:SetWidth(ratio < 1 and entry.width * ratio or 0)
                 tab:ClearAllPoints()
                 tab:SetPoint("TOPLEFT", tabHost, "TOP", x, tabTop)
                 x = x + w
@@ -2207,8 +2221,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
             label:SetWordWrap(false)
             label:SetText(name)
             local width = math.max(1, label:GetStringWidth())
-            label:SetPoint("LEFT", tab, "LEFT", gap / 2, 0)
-            label:SetPoint("RIGHT", tab, "RIGHT", -gap / 2, 0)
+            label:SetPoint("CENTER", tab, "CENTER", 0, 0)
             label:SetJustifyH("CENTER")
             local underline = tab:CreateTexture(nil, "OVERLAY")
             underline:SetSize(width, OnePixel(tab))
@@ -2234,6 +2247,7 @@ local function SkinPaperDollHeader(WSkin, modelBg, sidebarBg, tabSize, levelSize
     end
     hooksecurefunc("PaperDollFrame_UpdateSidebarTabLayout", Layout)
     hooksecurefunc("PaperDollFrame_UpdateSidebarTabs", Sync)
+    tabHost:HookScript("OnShow", Layout)
     Layout()
     Sync()
 end
@@ -2287,8 +2301,8 @@ local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
 -- (the quest window's lists; owner 2026-11-30: "should match the alpha of the
 -- character sheet stat sidebar scrollbar for not hovered and hovered"): a
 -- quarter strength, half while the list or the bar is under the pointer, the
--- thumb never brightened. Blizzard shows the bar only while the list scrolls
--- (SetHideIfUnscrollable), so only its strength is ours. ... : frames whose
+-- thumb never brightened. A list that cannot scroll keeps its bar faded out
+-- (ns.UnscrollableBars, set by the quest skin). ... : frames whose
 -- enter means the pointer may have moved on or off the list (its panel, the
 -- window: a row inside the list takes the window's leave).
 --
@@ -2299,12 +2313,14 @@ local SHEET_BAR_STEADY_IDLE, SHEET_BAR_STEADY_HOVER = 0.25, 0.5
 -- no quest could be picked from an NPC offering several. A hooked frame's
 -- click state is put back as it was read.
 function ns.ForeverSteadyBar(bar, area, ...)
-    if not (bar and area) or GetFFD(bar).steadyBar then return end
-    GetFFD(bar).steadyBar = true
+    if not bar then return end
+    local made = GetFFD(bar).steadyBar
+    if made or not area then return made end
     local track = bar.Track
     local thumb = track and track.Thumb
     local function Update()
         local alpha = (area:IsMouseOver() or bar:IsMouseOver()) and SHEET_BAR_STEADY_HOVER or SHEET_BAR_STEADY_IDLE
+        if ns.UnscrollableBars and ns.UnscrollableBars[bar] then alpha = 0 end
         if bar:GetAlpha() ~= alpha then bar:SetAlpha(alpha) end
     end
     for _, region in pairs({ area, bar, track, thumb, ... }) do
@@ -2315,7 +2331,9 @@ function ns.ForeverSteadyBar(bar, area, ...)
             if region:IsMouseClickEnabled() ~= clicks then region:SetMouseClickEnabled(clicks) end
         end
     end
+    GetFFD(bar).steadyBar = Update
     Update()
+    return Update
 end
 
 local function SkinSheetScroll(box, WSkin, nativeArt, fadeContent, hoverArea, steady, barTop)
@@ -3579,8 +3597,8 @@ local function HookEquipmentSkin(WSkin, sheet)
                 Paint(surface)
             end
             surface.layout()
-            -- Retain the center half of each icon.
-            if math.abs(icon:GetTexCoord() - 0.25) > 0.0001 then WSkin.SetIconCrop(icon, 0.25) end
+            local z = Zoom()
+            if math.abs(icon:GetTexCoord() - z) > 0.0001 then WSkin.SetIconCrop(icon, z) end
         end
         local area, grid = box.SelectedIconArea, popup.IconSelector
         local preview = area and area.SelectedIconButton
@@ -3637,6 +3655,7 @@ local function HookEquipmentSkin(WSkin, sheet)
             if preview then DressIcon(preview) end
             if grid and grid.ScrollBox then grid.ScrollBox:ForEachFrame(DressIcon) end
         end)
+        refreshEquipmentPickerIcons = refreshPickerIcons
         if grid and grid.ScrollBox then hooksecurefunc(grid.ScrollBox, "Update", refreshPickerIcons) end
         if preview and preview.SetIconTexture then hooksecurefunc(preview, "SetIconTexture", refreshPickerIcons) end
 

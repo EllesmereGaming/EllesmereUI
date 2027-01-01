@@ -127,6 +127,25 @@ local TABS = {
 }
 Looks.TABS = TABS
 
+-- Whether a tab's control reaches a module of this build (a standalone build
+-- has one: EllesmereUI._Offers, EllesmereUI_Panel.lua; the suite has them all).
+local function Offered(tab, ctl) return EllesmereUI._Offers(tab, ctl) end
+Looks.Offered = Offered
+if EllesmereUI._IS_STANDALONE then
+    -- The rows again from the controls the module has, two by two, no slot left open between them.
+    for tab, t in pairs(TABS) do
+        local ctls = {}
+        for _, pair in ipairs(t.rows) do
+            for _, ctl in ipairs(pair) do
+                if Offered(tab, ctl) then ctls[#ctls + 1] = ctl end
+            end
+        end
+        t.rows = {}
+        for i = 1, #ctls, 2 do t.rows[#t.rows + 1] = { ctls[i], ctls[i + 1] } end
+        if t.cogs and not Offered(tab, "corners") then t.cogs = nil end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  The adapter registry
 -------------------------------------------------------------------------------
@@ -751,6 +770,7 @@ Looks.UndoRecord = {
         return changed
     end,
     holds = function(u, side) return Valid(u, side == "old" and "had" or "now") end,
+    writes = function(u, t, k) return u.idx[t] ~= nil and u.idx[t][k] ~= nil end,
     apply = function(u, side)
         if flushFrame and flushFrame:IsShown() then Flush() end
         Looks.WriteSide(u, side == "old" and "had" or "now")
@@ -805,9 +825,11 @@ end
 -- One entry per available adapter of the tab: its state ("follows",
 -- "differs", "style", "skipped"), the style label while one keeps it, and
 -- its own most common value per control (values) with the controls where it
--- differs from the shown value (differs). One answer per frame and engine
--- write (the summary, the rows and the preview of one repaint share it):
--- callers read it and never change it.
+-- differs from the shown value (differs). A module is "style" once every part
+-- with a style key keeps its style's art, whatever its Bar Texture and its
+-- parts with no key (the GCD bar). One answer per frame and engine write (the
+-- summary, the rows and the preview of one repaint share it): callers read it
+-- and never change it.
 local rowsMemo = {}   -- [tab] = { t, gen, rows }
 function Looks.Rows(tab)
     local now = GetTime()
@@ -820,7 +842,7 @@ function Looks.Rows(tab)
     for _, def in ipairs(list) do
         if Available(def) then
             local r = { def = def, values = {}, differs = {} }
-            local covered, styled = false, false
+            local covered, shaped, styled = false, false, false
             for _, ctl in ipairs(tdef.ctls) do
                 local c = def.controls and def.controls[ctl]
                 if c then
@@ -833,6 +855,7 @@ function Looks.Rows(tab)
                             styled = true
                             r.styleLabel = r.styleLabel or lbl
                         elseif c.get then
+                            if shape and (insts[i].style or def.style) then shaped = true end
                             o = o + 1
                             Tally(t, ctl, Call(c.get, insts[i]), o)
                         end
@@ -847,9 +870,9 @@ function Looks.Rows(tab)
                     end
                 end
             end
-            if #r.differs > 0 then r.state = "differs"
+            if styled and not shaped then r.state = "style"
+            elseif #r.differs > 0 then r.state = "differs"
             elseif covered then r.state = "follows"
-            elseif styled then r.state = "style"
             else r.state = "skipped" end
             out[#out + 1] = r
         end
@@ -1206,20 +1229,49 @@ local function ColorSwatches(tab)
     return out
 end
 
+-- Corner Radius (and its Sides cog) greyed only while a radius set-all would
+-- reach no module: every instance of every available module on the tab meets
+-- a gate (a Border Style that cannot round, Pixels or Pixels Textured, a
+-- module switched off). While one module still rounds, the slider stays live
+-- and the others are named in the skip note. The page's refresh after a
+-- Border Style set-all re-reads it.
+local RADIUS_STYLE_REQ = "This option requires the Solid, Glow or Shadow border style."
+function Looks.RadiusBlocked(tab)
+    local list = adapters[tab]
+    if not list then return false end
+    local v = tonumber(Looks.Shown(tab, "radius"))
+    if not v or v <= 0 then v = 4 end
+    local any = false
+    for _, def in ipairs(list) do
+        local c = def.controls and def.controls.radius
+        if c and Available(def) then
+            local insts = Instances(def, c)
+            for i = 1, #insts do
+                any = true
+                if not Gate(def, c, "radius", insts[i], v) then return false end
+            end
+        end
+    end
+    return any
+end
+
 -- A DualRow half for one control of a tab. Its getValue shows Looks.Shown;
 -- its setValue runs the set-all.
 function Looks.ControlCfg(tab, ctl)
     if ctl == "radius" then
         return { type = "slider", text = "Corner Radius", min = 0, max = EllesmereUI.ROUNDED_MAX_RADIUS, step = 1,
+            disabled = function() return Looks.RadiusBlocked(tab) end,
+            disabledTooltip = RADIUS_STYLE_REQ, rawTooltip = true,
             getValue = function() return Looks.Shown(tab, ctl) end,
             setValue = function(v) Looks.SetAll(tab, ctl, math.floor(v + 0.5)) end }
     elseif ctl == "crop" then
         local row = EllesmereUI.CropRow(function() return Looks.Shown(tab, ctl) end, function() end)
         -- Live only while the icons crop (Icon Shape: Cropped, as most modules
-        -- show it); the page's refresh after a set-all re-reads it.
+        -- show it); the page's refresh after a set-all re-reads it. A standalone
+        -- build with no Icon Shape has its cropping on the module's own pages.
         return { type = "slider", text = row.label, min = row.min, max = row.max, step = 1,
             tooltip = row.tooltip,
-            disabled = function() return Looks.Shown(tab, "shape") ~= "cropped" end,
+            disabled = function() return Offered(tab, "shape") and Looks.Shown(tab, "shape") ~= "cropped" end,
             disabledTooltip = "This option requires the Icon Shape to be Cropped.",
             getValue = function() return EllesmereUI.CropPercent(Looks.Shown(tab, ctl)) end,
             setValue = function(v) Looks.SetAll(tab, ctl, math.floor(v + 0.5)) end }
@@ -1290,6 +1342,8 @@ function Looks.BuildControlCog(rgn, tab, ctl, cogCtl)
     if not rgn or cogCtl ~= "corners" then return end
     EllesmereUI.BuildInlineCog(rgn, {
         title = ControlLabel(ctl), tip = ControlLabel(cogCtl),
+        disabled = function() return Looks.RadiusBlocked(tab) end,
+        disabledTooltip = RADIUS_STYLE_REQ,
         rows = EllesmereUI.RoundedCornerRows({},
             function() return Looks.Shown(tab, cogCtl) end,
             function(v) Looks.SetAll(tab, cogCtl, v) end),
@@ -1370,6 +1424,13 @@ function Looks.BuildStyleBanner(parent, y, tab, suffix)
     return y - 10
 end
 
+-- The look tabs' last line, the active theme (EUI_Appearance_Theme.lua; not in
+-- a standalone build whose module takes no theme).
+function Looks.BuildThemeFooter(parent, y)
+    local build = _G._EUI_BuildAppearanceThemeFooter
+    return build and build(parent, y) or y
+end
+
 -------------------------------------------------------------------------------
 --  The preview host: built once, placed in the page's content header on every
 --  header build (the panel's preview strip, as every module's preview: the
@@ -1390,7 +1451,8 @@ end
 -- dropped.
 function Looks.HeaderBuilder(tab)
     local p = previews[tab]
-    if not p then return nil end
+    -- A look tab whose preview draws nothing of a standalone build's module has none.
+    if not p or (TABS[tab] and not EllesmereUI._Offers("samples", tab)) then return nil end
     if p.header then return p.header end
     p.header = function(header, width)
         local h = p.spec.height or 120

@@ -35,9 +35,10 @@ I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 -- Party Targets (opt-in, Party-only)
 --
 -- Secure buttons attached to party-header children and (Include Own Target
--- with Show Self First / Last) the self button. Their unit resolves as the
--- owner's current target at click time, so no protected unit mutation is
--- needed in combat.
+-- with Show Self First / Last) the self button. Each carries its own unit
+-- ("party1target"), which the party frames' unit snippet writes with the
+-- owner's, in combat too (PF.OWNER_SNIPPET), so mouseover, click casting and
+-- the target and menu proxies see it.
 -- Placement: the Position setting (unset: beside stacked frames, below
 -- horizontal ones) plus its offsets. Across the stack (left/right of stacked
 -- frames, above/below horizontal ones) the frames move off the Party Frames
@@ -156,14 +157,14 @@ end
 
 -- The Classic gradient at the unit's current health (the engine evaluates the curve, secret-safe).
 local function PT_PaintClassic(health, u)
-    local c = UnitHealthPercent(u, true, GetClassicHealthCurve())
+    local c = ns.RF_HealthCurveColor(u, GetClassicHealthCurve())
     if c and c.GetRGB then health:SetStatusBarColor(c:GetRGB()) end
 end
 
 -- The Custom Dynamic gradient at the unit's current health (secret-safe curve evaluation).
 local function PT_PaintDynamic(health, u)
     if PT.curve then
-        local c = UnitHealthPercent(u, true, PT.curve)
+        local c = ns.RF_HealthCurveColor(u, PT.curve)
         if c and c.GetRGB then health:SetStatusBarColor(c:GetRGB()) end
     end
 end
@@ -340,8 +341,9 @@ local function PT_OnOwnEvent(_, event)
     end
 end
 
--- Include Own Target off: the header frame showing you drops its target frame's unit. Written here
--- out of combat by the rule the party frames' unit snippet applies in combat (PF.OWNER_SNIPPET).
+-- The target frames' units, written here out of combat by the rule the party frames' unit snippet
+-- applies in combat (PF.OWNER_SNIPPET). Include Own Target off: the header frame showing you drops
+-- its target frame's unit.
 local function PT_SeedAttrs()
     local noself = (ns._ptEnabled and not PT.include) and true or nil
     local me = PT.me
@@ -350,8 +352,9 @@ local function PT_SeedAttrs()
             if frame:GetAttribute("pt-noself") ~= noself then frame:SetAttribute("pt-noself", noself) end
             if frame:GetAttribute("pt-me") ~= me then frame:SetAttribute("pt-me", me) end
             local u = frame._ptOwner:GetAttribute("unit")
-            local show = not (noself and u ~= nil and (u == "player" or u == me))
-            if frame:GetAttribute("useparent-unit") ~= show then frame:SetAttribute("useparent-unit", show) end
+            local tu
+            if u and not (noself and (u == "player" or u == me)) then tu = PT_TargetOf(u) end
+            if frame:GetAttribute("unit") ~= tu then frame:SetAttribute("unit", tu) end
         end
     end
 end
@@ -749,8 +752,6 @@ end
 
 local function PT_Build(owner, globalName)
     local frame = CreateFrame("Button", globalName, owner, "SecureUnitButtonTemplate")
-    frame:SetAttribute("useparent-unit", true)
-    frame:SetAttribute("unitsuffix", "target")
     ns.EllesmereUI.SetLeftClickTarget(frame)
     frame:RegisterForClicks("AnyUp")
     frame:Hide()
@@ -778,6 +779,7 @@ local function PT_Build(owner, globalName)
         SecureHandlerSetFrameRef(owner, "ptframe", frame)
         owner:HookScript("OnAttributeChanged", PT_OwnerAttr)
     end
+    if ns.CC_RegisterFrame then ns.CC_RegisterFrame(frame) end
     table.insert(ns._partyTargetFrames, frame)
     return frame
 end
@@ -788,6 +790,7 @@ end
 local function PT_EnsureSelf()
     if PT.selfFrame or not ns._partySelfButton then return false end
     PT.selfFrame = PT_Build(ns._partySelfButton, "ERFPartyTargetSelf")
+    PT.selfFrame:SetAttribute("unit", "playertarget")
     -- New frames take the next restyle in full.
     ns._PF.fp.pt = nil
     return true
@@ -835,7 +838,6 @@ local function PT_ApplyInclude()
             sf:Hide()
         end
     end
-    ns._ptNoSelf = (ns._ptEnabled and not inc) and true or nil
     PT_SeedAttrs()
     ns.PF_SyncUnitSnippet()
     PT_Recount()
@@ -896,10 +898,10 @@ ns._PT_Apply = function()
             UnregisterUnitWatch(frame)
             frame:Hide()
         end
-        PT.include, PT.selfWatched, ns._ptNoSelf = nil, nil, nil
+        PT.include, PT.selfWatched = nil, nil
         ns._ptLayoutDirty, ns._ptSelfDirty = nil, nil
-        -- Every listener and the ticker off; the gate attributes cleared, so a unit snippet kept for
-        -- the pets leaves the target frames alone.
+        -- Every listener and the ticker off; the gate attributes cleared and the unit snippet gone,
+        -- unless the pets keep it (the target frames stay hidden and unwatched).
         PT_Recount()
         PT_SeedAttrs()
         ns.PF_SyncUnitSnippet()

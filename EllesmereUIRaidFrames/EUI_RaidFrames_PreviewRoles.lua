@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 --  EUI_RaidFrames_PreviewRoles.lua
 --
---  Role and class assignment of the 20 preview slots.
+--  Role and class assignment of the preview slots.
 --  Reads the earlier preview files through ns and ns._previewInternals.
 -------------------------------------------------------------------------------
 local _, ns = ...
@@ -27,13 +27,13 @@ local previewClassTokens = I.previewClassTokens
 local db
 RF.dbSetters[#RF.dbSetters + 1] = function(v) db = v end
 
--- Preview role assignments: 2 tanks, 4 healers, 14 DPS.
+-- Preview role assignments: 2 tanks, 4 healers, 14 DPS in a 20-man.
 -- Player (slot 1) uses their real role and counts toward the total.
-local previewRoles = {}  -- [1..20] = "TANK"/"HEALER"/"DAMAGER"
+local previewRoles = {}  -- [slot] = "TANK"/"HEALER"/"DAMAGER"
 
 local function BuildPreviewRoles()
     -- Clear numeric role assignments but preserve random state (underscore keys)
-    for i = 1, 20 do previewRoles[i] = nil end
+    for i = 1, 40 do previewRoles[i] = nil end
     wipe(previewClassTokens)
 
     -- Effective role: the player's spec wins over a stale assigned role
@@ -74,16 +74,20 @@ local function BuildPreviewRoles()
     end
     ns._pvNames = ns._pvNames or {}
     ns._pvNames[1] = nil  -- slot 1 = the player's real name
-    for i = 2, 20 do
-        local e = ns._PV_ROSTER[i - 1]
+    local count = ns.PvRaidCount()
+    local roster = ns._PV_ROSTER
+    for i = 2, count do
+        -- The roster fills a 20-man; larger sizes repeat its roles under other names.
+        local ri = (i - 2) % #roster + 1
+        local e = roster[ri]
         local role, class = e.role, e.class
-        local reroll = previewRoles._hpalPick[i - 1]
+        local reroll = previewRoles._hpalPick[ri]
         if reroll then
             role, class = "DAMAGER", reroll
         end
         previewRoles[i] = role
         previewClassTokens[i] = class
-        ns._pvNames[i] = e.name
+        ns._pvNames[i] = i <= #roster + 1 and e.name or ns._PV_NAMES[(i - 1) % #ns._PV_NAMES + 1]
     end
 
     -- Sort within each group based on sort settings
@@ -101,7 +105,7 @@ local function BuildPreviewRoles()
     previewRoles._playerSlot = 1  -- default: player is slot 1
 
     if sortMode == "ROLE" or showSelfFirst or prioritizeClass then
-        for g = 0, 3 do
+        for g = 0, count / 5 - 1 do
             local base = g * 5
             -- Build sortable list for this group
             local group = {}
@@ -201,33 +205,33 @@ local function BuildPreviewRoles()
 
         -- Pick a random tank for the aggro indicator
         local tanks = {}
-        for i = 1, 20 do
+        for i = 1, count do
             if previewRoles[i] == "TANK" then tanks[#tanks + 1] = i end
         end
         previewRoles._threatIndex = tanks[math.random(#tanks)] or 1
 
-        -- Pick random players for raid markers: 1 in group 1, 1 in group 4
-        previewRoles._markerSlot1 = math.random(5)          -- slot 1-5 (group 1)
-        previewRoles._markerSlot2 = 15 + math.random(5)     -- slot 16-20 (group 4)
-
-        -- Ready check: 3 not ready, 11 ready, 6 pending (randomized)
-        local rcStatuses = {}
-        for i = 1, 3 do rcStatuses[#rcStatuses + 1] = "notready" end
-        for i = 1, 8 do rcStatuses[#rcStatuses + 1] = "ready" end
-        for i = 1, 6 do rcStatuses[#rcStatuses + 1] = "pending" end
-        rcStatuses[#rcStatuses + 1] = "summon_pending"
-        rcStatuses[#rcStatuses + 1] = "summon_accepted"
-        rcStatuses[#rcStatuses + 1] = "summon_declined"
+        -- Indicators (randomized)
+        local indicators = {}
+        for i = 1, 2 do indicators[#indicators + 1] = "rc_notready" end
+        for i = 1, 5 do indicators[#indicators + 1] = "rc_ready" end
+        for i = 1, 2 do indicators[#indicators + 1] = "rc_pending" end
+        indicators[#indicators + 1] = "summon_pending"
+        indicators[#indicators + 1] = "summon_accepted"
+        indicators[#indicators + 1] = "summon_declined"
+        indicators[#indicators + 1] = "other_phase"
+        indicators[#indicators + 1] = "other_party"
+        indicators[#indicators + 1] = "dead" -- plain corpse
+        indicators[#indicators + 1] = "rez" -- corpse with incoming rez icon
+        indicators[#indicators + 1] = "offline"
+        indicators[#indicators + 1] = "afk"
+        indicators[#indicators + 1] = "marker1"
+        indicators[#indicators + 1] = "marker2"
         -- Shuffle
-        for i = #rcStatuses, 2, -1 do
+        for i = #indicators, 2, -1 do
             local j = math.random(i)
-            rcStatuses[i], rcStatuses[j] = rcStatuses[j], rcStatuses[i]
+            indicators[i], indicators[j] = indicators[j], indicators[i]
         end
-        -- Clear readycheck/summon on marker slots so they don't overlap
-        local ms1, ms2 = previewRoles._markerSlot1, previewRoles._markerSlot2
-        if ms1 then rcStatuses[ms1] = nil end
-        if ms2 then rcStatuses[ms2] = nil end
-        previewRoles._readyCheck = rcStatuses
+        previewRoles._indicators = indicators
 
         -- Dispel types: one of each in group 1 (slots 1-5)
         local dispelTypes = { "Magic", "Curse", "Disease", "Poison", "" }
@@ -236,30 +240,6 @@ local function BuildPreviewRoles()
             dispelMap[i] = dt
         end
         previewRoles._dispelMap = dispelMap
-
-        -- Dead/offline/rez: one of each, random non-player slots. Two of them are
-        -- corpses -- a plain dead body and a separate one that's being resurrected --
-        -- so the showcase shows both states side by side.
-        local statePool = {}
-        for i = 2, 20 do statePool[#statePool + 1] = i end
-        for i = #statePool, 2, -1 do
-            local j = math.random(i)
-            statePool[i], statePool[j] = statePool[j], statePool[i]
-        end
-        previewRoles._deadSlot    = statePool[1]  -- plain corpse
-        previewRoles._offlineSlot = statePool[2]
-        previewRoles._rezSlot     = statePool[3]  -- corpse with an incoming-rez icon
-        -- Plain dead + offline bodies carry no readycheck/summon icon (looks wrong there).
-        if rcStatuses[statePool[1]] then rcStatuses[statePool[1]] = nil end
-        if rcStatuses[statePool[2]] then rcStatuses[statePool[2]] = nil end
-        -- The rez corpse gets the incoming-rez icon. But markers win the shared icon
-        -- slot (same as the readycheck de-confliction above): if the rez slot landed
-        -- on a marker slot, skip the icon (the frame is still shown as a dead body).
-        if statePool[3] ~= ms1 and statePool[3] ~= ms2 then
-            rcStatuses[statePool[3]] = "rez"
-        else
-            rcStatuses[statePool[3]] = nil
-        end
     end
 end
 

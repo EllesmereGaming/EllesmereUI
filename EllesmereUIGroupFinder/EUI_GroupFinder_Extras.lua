@@ -865,7 +865,7 @@ end
 -------------------------------------------------------------------------------
 --  menu icons: role icons and region flags
 -------------------------------------------------------------------------------
-local ROLE_DIR = "Interface\\AddOns\\EllesmereUIRaidFrames\\media\\"
+local ROLE_DIR = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\"
 -- same art for the results list's open slots
 local ROLE_FILE = { TANK = "tank.png", HEALER = "healer.png", DAMAGER = "dps.png" }
 function ns.RoleIconTex(role)

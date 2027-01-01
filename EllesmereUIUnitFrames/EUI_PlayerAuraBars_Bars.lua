@@ -43,7 +43,7 @@ I.debuffsParentSetters[#I.debuffsParentSetters + 1] = function(v) debuffsParent 
 -- ApplyGroupConfig): reset only when a container is (re-)created, never on a live
 -- settings change.
 local declared = { buffs = {}, debuffs = {} } -- buffs: only the "Show All Buffs" catch-all key ("all"); debuffs: every class-token chain key
-local lastSize = { buffs = nil, debuffs = nil } -- {w=,h=} last-applied grid size, for fixed-edge compensation (see ApplyLiveConfig)
+local lastSize = { buffs = nil, debuffs = nil } -- {w=,h=,cfg=} last-applied grid size and the bar config it belongs to, for fixed-edge compensation (see ApplyLiveConfig)
 local buffsSlotSig -- signature of the default Buffs bar's last-applied resolved spell list (ns.PAB_ResolveSpells), mirrors customBuffSig[barId] for the per-bar slots model
 I.buffsSlotSigSetters[#I.buffsSlotSigSetters + 1] = function(v) buffsSlotSig = v end
 local RegisterPABUnlock -- forward-declared; defined after CreateBars, called from it
@@ -589,6 +589,11 @@ do
     end
 end
 
+-- WoW Forever: the hole the buff groups leave for its imbue cells (0 elsewhere).
+local function BuffLead()
+    return ns.PAB_FvImbueGap and ns.PAB_FvImbueGap() or 0
+end
+
 local function ApplyEnchants(container, cfg, pad, grid)
     local on = ns.PAB_EnchantsOn(cfg)
     SyncEnchantEvents(on)
@@ -684,14 +689,14 @@ local function CreateBars()
     ApplyBarPosition(buffsParent, true, buffGrid)
     lastSize.buffs = { w = buffGrid.width, h = buffGrid.height, dw = buffGrid.designWidth,
         dh = buffGrid.designHeight, lw = buffGrid.legacyWidth, lh = buffGrid.legacyHeight,
-        gd = buffCfg.growDirection, wd = buffCfg.iconWrapDirection }
+        gd = buffCfg.growDirection, wd = buffCfg.iconWrapDirection, cfg = buffCfg }
 
     if not debuffsParent then SetDebuffsParent(CreateFrame("Frame", "EllesmereUIPlayerAuraBars_Debuffs", UIParent)) end
     debuffsParent:SetSize(debuffGrid.width, debuffGrid.height)
     ApplyBarPosition(debuffsParent, false, debuffGrid)
     lastSize.debuffs = { w = debuffGrid.width, h = debuffGrid.height, dw = debuffGrid.designWidth,
         dh = debuffGrid.designHeight, lw = debuffGrid.legacyWidth, lh = debuffGrid.legacyHeight,
-        gd = debuffCfg.growDirection, wd = debuffCfg.iconWrapDirection }
+        gd = debuffCfg.growDirection, wd = debuffCfg.iconWrapDirection, cfg = debuffCfg }
 
     -- Enable toggles (cfg.enabled, nil = enabled): containers and groups still
     -- build below so a live re-enable needs no reload; a disabled bar just
@@ -752,7 +757,7 @@ local function CreateBars()
         ApplyContainerAnchorAndGrowth(container, buffsParent, buffCfg, buffGrid)
         ApplyEnchants(container, buffCfg, buffPad, buffGrid)
         declared.buffs = {}
-        ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg))
+        ApplyGroupConfig(container, buffAllChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(buffGrid), buffPad, buffGrid.rowGap, buffCfg, BuffCandidateExtras(buffCfg), BuffLead())
         if #buffSpells > 0 then
             local includeMap = {}
             for i = 1, #buffSpells do includeMap[buffSpells[i]] = true end
@@ -764,7 +769,7 @@ local function CreateBars()
                 candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(buffCfg)),
                 sortMethod = ResolveSortMethod(buffCfg),
                 sortDirection = ResolveSortDirection(buffCfg),
-                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap),
+                layout = BuildGroupLayout(buffCfg, buffPad, buffGrid.rowGap, nil, BuffLead()),
             })
             declared.buffs.spells = true
         end
@@ -870,14 +875,14 @@ function RegisterPABUnlock()
             -- Spec-override unlock layers bank and restore the STORED table through
             -- these, not the visual position loadPos returns: a layer harvested at
             -- one resolution stays valid at another and keeps the design flag.
-            loadRawPosition = function()
+            loadRawPos = function()
                 local s = PAB()
                 local pos = s and s[BarPositionKey(isBuff)]
                 if not pos then return nil end
                 return { point = pos.point, relPoint = pos.relPoint, x = pos.x, y = pos.y,
                     design = pos.design }
             end,
-            saveRawPosition = function(_, p)
+            saveRawPos = function(_, p)
                 local s = PAB()
                 if not (s and p and p.point) then return end
                 s[BarPositionKey(isBuff)] = { point = p.point, relPoint = p.relPoint or p.point,
@@ -1008,6 +1013,13 @@ function SyncCancelCVar()
     end
 end
 
+-- True while the bar still carries another config table's layout and filters: a
+-- profile switch re-points db.profile, an edit writes into the same table.
+function I.DefaultBarStale(isBuff, cfg)
+    local last = lastSize[isBuff and "buffs" or "debuffs"]
+    return not (last and last.cfg == cfg)
+end
+
 -- Public hook for the Options UI: live counterpart to RestyleBars for everything
 -- spec-level (class toggles, grid: iconsPerRow/maxRows/padding/maxBuffs-or-Debuffs,
 -- grow direction). Applies to ONE polarity's container; callers touching a shared
@@ -1025,6 +1037,12 @@ local function ApplyLiveConfig(isBuff)
     if not container or not parent then return end
 
     local cfg = isBuff and DefaultBuffsCfg(s) or DefaultDebuffsCfg(s)
+    local sizeKey = isBuff and "buffs" or "debuffs"
+    -- A size applied for another profile is no resize of this bar: forget it, and
+    -- the pass below takes this profile's size and saved position outright. Also
+    -- for a disabled bar: its return below turns the weapon-enchant row off, so the
+    -- way back to the other profile has to count as stale and run the full pass.
+    if I.DefaultBarStale(isBuff, cfg) then lastSize[sizeKey] = nil end
     -- Enable toggle: a disabled bar hides its parent and skips every live
     -- apply below (geometry, enchant layout, group work) -- re-enabling runs
     -- the full pass. Same shape as the custom bars' early return. Use
@@ -1037,7 +1055,6 @@ local function ApplyLiveConfig(isBuff)
         return
     end
     local grid = ComputeGrid(isBuff, cfg)
-    local sizeKey = isBuff and "buffs" or "debuffs"
     local prev = lastSize[sizeKey]
 
     -- Edge-growing containers use a fixed parent corner, so move a CENTER-saved parent
@@ -1067,7 +1084,9 @@ local function ApplyLiveConfig(isBuff)
             QueuePABRegenApply(sizeKey, function() ApplyLiveConfig(isBuff) end)
         end
     else
-        if centered then
+        -- Without a previous size the frame may still sit at another profile's
+        -- spot; ApplyBarPosition below seats it first and then rebases.
+        if centered and prev then
             pos = RebaseBarPositionToCenter(parent, pos)
             s[posKey] = pos
         end
@@ -1090,7 +1109,7 @@ local function ApplyLiveConfig(isBuff)
         local turned = prev and (prev.gd ~= cfg.growDirection or prev.wd ~= cfg.iconWrapDirection)
         lastSize[sizeKey] = { w = grid.width, h = grid.height, dw = grid.designWidth,
             dh = grid.designHeight, lw = grid.legacyWidth, lh = grid.legacyHeight,
-            gd = cfg.growDirection, wd = cfg.iconWrapDirection }
+            gd = cfg.growDirection, wd = cfg.iconWrapDirection, cfg = cfg }
         parent:SetSize(grid.width, grid.height)
         -- Re-seated AFTER SetSize so SnapBarPos snaps against the new size and the
         -- rounding shift follows the new grid, or the new origin after a grow/wrap
@@ -1099,7 +1118,7 @@ local function ApplyLiveConfig(isBuff)
         -- a size change.
         local anchored = EllesmereUI.IsUnlockAnchored
             and EllesmereUI.IsUnlockAnchored(isBuff and "PAB_Buffs" or "PAB_Debuffs")
-        if (resized or turned) and not anchored then ApplyBarPosition(parent, isBuff, grid) end
+        if (resized or turned or not prev) and not anchored then ApplyBarPosition(parent, isBuff, grid) end
     end
 
     local pad = cfg.padding or 5
@@ -1135,7 +1154,7 @@ local function ApplyLiveConfig(isBuff)
                 ApplyContainerAnchorAndGrowth(newContainer, parent, cfg, grid)
                 ApplyEnchants(newContainer, cfg, pad, grid)
                 declared.buffs = {}
-                ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg))
+                ApplyGroupConfig(newContainer, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
                 if #spells > 0 then
                     local includeMap = {}
                     for i = 1, #spells do includeMap[spells[i]] = true end
@@ -1147,7 +1166,7 @@ local function ApplyLiveConfig(isBuff)
                         candidateFilters = MergeCandidateFilters({ includeSpellIDs = includeMap }, BuffCandidateExtras(cfg)),
                         sortMethod = ResolveSortMethod(cfg),
                         sortDirection = ResolveSortDirection(cfg),
-                        layout = BuildGroupLayout(cfg, pad, grid.rowGap),
+                        layout = BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()),
                     })
                     declared.buffs.spells = true
                 end
@@ -1164,10 +1183,10 @@ local function ApplyLiveConfig(isBuff)
             -- rebuild path the container here is the one about to be retired,
             -- and declaring three engine frames on it would leak them.
             ApplyEnchants(container, cfg, pad, grid)
-            ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg))
+            ApplyGroupConfig(container, allChain, declared.buffs, STYLE_BUFFS, BuffAuraMax(grid), pad, grid.rowGap, cfg, BuffCandidateExtras(cfg), BuffLead())
             if declared.buffs.spells then
                 EllesmereUI.AuraKit.SetGroupCap(container, "spells", BuffAuraMax(grid))
-                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap))
+                container:SetAuraGroupLayout("spells", BuildGroupLayout(cfg, pad, grid.rowGap, nil, BuffLead()))
                 local liveIncludeMap = {}
                 for i = 1, #spells do liveIncludeMap[spells[i]] = true end
                 container:SetAuraGroupCandidateFilters("spells",

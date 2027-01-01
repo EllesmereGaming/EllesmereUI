@@ -89,7 +89,13 @@ function ns.DMO_PickWindowBorderStyle(dm, v)
     dm.windowBorderTexture = v
     dm.windowBorderOffsetX = 0; dm.windowBorderOffsetY = 0
     local color, behind = EllesmereUI.GetBorderStyleSelectDefaults(v)
-    dm.windowBorderColor = { r = color.r, g = color.g, b = color.b, a = 1 }
+    -- Into the table it holds: an undo step keeps the table it recorded.
+    local c = dm.windowBorderColor
+    if type(c) == "table" then
+        c.r, c.g, c.b, c.a = color.r, color.g, color.b, 1
+    else
+        dm.windowBorderColor = { r = color.r, g = color.g, b = color.b, a = 1 }
+    end
     dm.windowBorderBehind = behind
     local defaultSize = EllesmereUI.GetBorderDefaultSize("damagemeters", v)
     if defaultSize then dm.windowBorderSize = defaultSize end
@@ -311,7 +317,10 @@ initFrame:SetScript("OnEvent", function(self)
         local windowTexValues, windowTexOrder = EllesmereUI.GetBorderTextureDropdown()
         local windowBorderRow
         windowBorderRow, h = W:DualRow(parent, y,
-            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style",
+            -- undoAfter: the replayed pick painted the style's defaults before
+            -- undo put the rest back. undoCogShallow: the cog's sliders write one key.
+            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style", undoDeep=true,
+              undoAfter=ApplyWindowBrd, undoCogShallow=true,
               values=windowTexValues, order=windowTexOrder,
               getValue=function() return Cfg("windowBorderTexture") or "solid" end,
               setValue=function(v)
@@ -641,10 +650,24 @@ initFrame:SetScript("OnEvent", function(self)
                   EllesmereUI:RefreshPage()
               end },
             -- Auto is Blizzard's own setting (Advanced Options), so the game decides
-            -- what a new instance is; Ask is EllesmereUI's popup.
+            -- what a new instance is; Ask is EllesmereUI's popup. Auto and Ask explain
+            -- themselves while hovered in the menu.
             { type="dropdown", text="Reset on New Instance",
-              tooltip="Auto: the game resets all damage meter data when you enter a new instance. Ask: a popup offers the reset when you enter an instance. Reloads and corpse runs never reset.",
-              values = { off = "Off", auto = "Auto", ask = "Ask" },
+              tooltip="Clears the damage meters when you enter a new instance.",
+              values = { off = "Off", auto = "Auto", ask = "Ask",
+                  _menuOpts = {
+                      onItemHover = function(key, item)
+                          if not item then return end
+                          if key == "auto" then
+                              EllesmereUI.ShowWidgetTooltip(item, "Blizzard's own Auto Reset Damage Meter option.")
+                          elseif key == "ask" then
+                              EllesmereUI.ShowWidgetTooltip(item, "A popup offers the reset. Reloads and corpse runs never ask.")
+                          end
+                      end,
+                      onItemLeave = function(key)
+                          if key == "auto" or key == "ask" then EllesmereUI.HideWidgetTooltip() end
+                      end,
+                  } },
               order  = { "off", "auto", "ask" },
               getValue = function()
                   if GetCVarBool("damageMeterResetOnNewInstance") then return "auto" end
@@ -653,6 +676,7 @@ initFrame:SetScript("OnEvent", function(self)
               setValue = function(v)
                   if InCombatLockdown() then return end
                   EllesmereUI.SetCVar("damageMeterResetOnNewInstance", v == "auto" and "1" or "0", "EllesmereUIDamageMeters")
+                  if v == "ask" and not Cfg("resetAskOnInstance") then ns.DMAskResetForget() end
                   Set("resetAskOnInstance", v == "ask")
               end })
         y = y - h
@@ -672,20 +696,23 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return Cfg("hdrBgAlpha") or 1 end,
               setValue = function(v) Set("hdrBgAlpha", v); ApplyHdr() end })
         -- Inline color swatch on Opacity
+        local hdrBgColorGet = function()
+            local c = Cfg("hdrBgColor")
+            if c then return c.r or 0x1B/255, c.g or 0x1B/255, c.b or 0x1B/255 end
+            return 0x1B/255, 0x1B/255, 0x1B/255
+        end
+        local hdrBgColorSet = function(r, g, b)
+            Set("hdrBgColor", { r = r, g = g, b = b })
+            ApplyHdr()
+        end
+        EllesmereUI.PrebuildSwatchCapture(hdrRow1._rightRegion, hdrBgColorGet, hdrBgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = hdrRow1._rightRegion
             local ctrl = rgn._control
             local hdrSwatch, hdrSwatchRefresh = EllesmereUI.BuildColorSwatch(
                 rgn, hdrRow1:GetFrameLevel() + 3,
-                function()
-                    local c = Cfg("hdrBgColor")
-                    if c then return c.r or 0x1B/255, c.g or 0x1B/255, c.b or 0x1B/255 end
-                    return 0x1B/255, 0x1B/255, 0x1B/255
-                end,
-                function(r, g, b)
-                    Set("hdrBgColor", { r = r, g = g, b = b })
-                    ApplyHdr()
-                end,
+                hdrBgColorGet,
+                hdrBgColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(hdrSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() hdrSwatchRefresh() end)
@@ -720,18 +747,20 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             }))
         end
+        local hdrBottomBorderColorGet = function()
+            local c = Cfg("hdrBottomBorderColor") or {}
+            return c.r or 0, c.g or 0, c.b or 0, c.a or 1
+        end
+        local hdrBottomBorderColorSet = function(r, g, b, a)
+            Set("hdrBottomBorderColor", { r=r, g=g, b=b, a=a or 1 })
+            ApplyHdr()
+        end
+        EllesmereUI.PrebuildSwatchCapture(hdrBorderRow._leftRegion, hdrBottomBorderColorGet, hdrBottomBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn, ctrl = hdrBorderRow._leftRegion, hdrBorderRow._leftRegion._control
             local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, hdrBorderRow:GetFrameLevel() + 3,
-                function()
-                    local c = Cfg("hdrBottomBorderColor") or {}
-                    return c.r or 0, c.g or 0, c.b or 0, c.a or 1
-                end,
-                function(r, g, b, a)
-                    Set("hdrBottomBorderColor", { r=r, g=g, b=b, a=a or 1 })
-                    ApplyHdr()
-                end,
+                hdrBottomBorderColorGet, hdrBottomBorderColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(refreshSwatch)
@@ -992,7 +1021,8 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local bsRow
         bsRow, h = W:DualRow(parent, y,
-            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style",
+            EllesmereUI.BlizzStyle.Gate("damagemeters", { type="dropdown", text="Border Style", undoDeep=true,
+              undoAfter=ApplyBrd, undoCogShallow=true,
               values=texValues, order=texOrder,
               getValue=function() return Cfg("borderTexture") or "solid" end,
               setValue=function(v)
@@ -1112,18 +1142,21 @@ initFrame:SetScript("OnEvent", function(self)
             -- sliders are harmless no-ops for solid).
         end
         -- Inline color swatch on Border Size (right region)
+        local borderColorGet = function()
+            return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
+        end
+        local borderColorSet = function(r, g, b, a)
+            ns.DMO_PickRowBorderColor(DB(), r, g, b, a)
+            ApplyBrd()
+        end
+        EllesmereUI.PrebuildSwatchCapture(bsRow._rightRegion, borderColorGet, borderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = bsRow._rightRegion
             local ctrl = rgn._control
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, bsRow:GetFrameLevel() + 3,
-                function()
-                    return Cfg("borderR") or 0, Cfg("borderG") or 0, Cfg("borderB") or 0, Cfg("borderA") or 1
-                end,
-                function(r, g, b, a)
-                    ns.DMO_PickRowBorderColor(DB(), r, g, b, a)
-                    ApplyBrd()
-                end,
+                borderColorGet,
+                borderColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
@@ -1136,7 +1169,8 @@ initFrame:SetScript("OnEvent", function(self)
         if Cfg("customIconBorder") then
         local ibsRow
         ibsRow, h = W:DualRow(parent, y,
-            { type="dropdown", text="Icon Border Style",
+            { type="dropdown", text="Icon Border Style", undoDeep=true,
+            undoAfter=ApplyIconBrd, undoCogShallow=true,
             values=texValues, order=texOrder,
             getValue=function() return Cfg("iconBorderTexture") or "solid" end,
             setValue=function(v)
@@ -1228,18 +1262,21 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
         -- Inline color swatch on Border Size (right region)
+        local iconBorderColorGet = function()
+            return Cfg("iconBorderR") or 0, Cfg("iconBorderG") or 0, Cfg("iconBorderB") or 0, Cfg("iconBorderA") or 1
+        end
+        local iconBorderColorSet = function(r, g, b, a)
+            Set("iconBorderR", r); Set("iconBorderG", g); Set("iconBorderB", b); Set("iconBorderA", a)
+            ApplyIconBrd()
+        end
+        EllesmereUI.PrebuildSwatchCapture(ibsRow._rightRegion, iconBorderColorGet, iconBorderColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = ibsRow._rightRegion
             local ctrl = rgn._control
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, ibsRow:GetFrameLevel() + 3,
-                function()
-                    return Cfg("iconBorderR") or 0, Cfg("iconBorderG") or 0, Cfg("iconBorderB") or 0, Cfg("iconBorderA") or 1
-                end,
-                function(r, g, b, a)
-                    Set("iconBorderR", r); Set("iconBorderG", g); Set("iconBorderB", b); Set("iconBorderA", a)
-                    ApplyIconBrd()
-                end,
+                iconBorderColorGet,
+                iconBorderColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
@@ -1572,7 +1609,7 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return Cfg("standaloneTimer") or false end,
               setValue = EllesmereUI.SectionToggleSetValue(function(v)
                   Set("standaloneTimer", v); ApplySAT()
-                  -- Timer unlock element rides this toggle: (un)register live
+                  -- Re-register so an open Unlock Mode adds or hides the timer's mover
                   if ns.RegisterDMUnlock then ns.RegisterDMUnlock() end
                   if v and ns.ShowSATimerPreview then ns.ShowSATimerPreview()
                   elseif not v and ns.HideSATimerPreview then ns.HideSATimerPreview() end
@@ -1668,6 +1705,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return c.r, c.g, c.b, c.a
                       end,
                       set = function(r, g, b, a)
+                          EllesmereUI._PickerKeys(DB(), nil, "standaloneTimerBackgroundColor")
                           Set("standaloneTimerBackgroundColor", { r = r, g = g, b = b, a = a }); ApplySAT()
                       end },
                     { type = "colorpicker", label = "Border Color", hasAlpha = true,
@@ -1676,6 +1714,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return c.r, c.g, c.b, c.a
                       end,
                       set = function(r, g, b, a)
+                          EllesmereUI._PickerKeys(DB(), nil, "standaloneTimerBorderColor")
                           Set("standaloneTimerBorderColor", { r = r, g = g, b = b, a = a }); ApplySAT()
                       end },
                     { type = "slider", label = "Border Size", min = 0, max = 4, step = 1,
@@ -1863,13 +1902,16 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end }
         );  y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local function ShVisOn(k) return SHDB()[k] or false end
+        EllesmereUI.CompareCheckItems(iconVisRow._rightRegion, "Visibility Options", SH_ICON_VIS_ITEMS, ShVisOn)
         if not EllesmereUI._prebuilding then
             local rgn = iconVisRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 SH_ICON_VIS_ITEMS,
-                function(k) return SHDB()[k] or false end,
+                ShVisOn,
                 function(k, v) SHDB()[k] = v; RefreshSH() end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
@@ -1932,7 +1974,7 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "dropdown", text = "Animation Style",
               disabled = iconOff, disabledTooltip = "Icon History",
               values = shAnimValues, order = shAnimOrder,
-              getValue = function() return SHDB().iconAnimation or "slide" end,
+              getValue = function() return SHDB().iconAnimation or "none" end,
               setValue = function(v) SHDB().iconAnimation = v end },
             { type = "slider", text = "Fade-Out Time",
               tooltip = "Seconds until icons fade. Paused in combat; 0 = never.",
@@ -1976,13 +2018,15 @@ initFrame:SetScript("OnEvent", function(self)
               getValue = function() return "__placeholder" end,
               setValue = function() end }
         );  y = y - h
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(barVisRow._rightRegion, "Visibility Options", SH_BAR_VIS_ITEMS, ShVisOn)
         if not EllesmereUI._prebuilding then
             local rgn = barVisRow._rightRegion
             if rgn._control then rgn._control:Hide() end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 SH_BAR_VIS_ITEMS,
-                function(k) return SHDB()[k] or false end,
+                ShVisOn,
                 function(k, v) SHDB()[k] = v; RefreshSH() end, nil, nil, nil, nil, nil, { undo = true })
             EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
             rgn._control = cbDD
@@ -2005,17 +2049,20 @@ initFrame:SetScript("OnEvent", function(self)
         );  y = y - h
         -- Background color swatch on the opacity slider; none in the search
         -- pre-build (it indexes nothing, and the row is a stand-in there)
+        local bgColorGet = function()
+            return (SHDB().bgR or 0), (SHDB().bgG or 0), (SHDB().bgB or 0)
+        end
+        local bgColorSet = function(r, g, b)
+            SHDB().bgR = r; SHDB().bgG = g; SHDB().bgB = b; RefreshSH()
+        end
+        EllesmereUI.PrebuildSwatchCapture(bgRow._leftRegion, bgColorGet, bgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = bgRow._leftRegion
             local ctrl = rgn._control
             local swatch, swatchRefresh = EllesmereUI.BuildColorSwatch(
                 rgn, bgRow:GetFrameLevel() + 3,
-                function()
-                    return (SHDB().bgR or 0), (SHDB().bgG or 0), (SHDB().bgB or 0)
-                end,
-                function(r, g, b)
-                    SHDB().bgR = r; SHDB().bgG = g; SHDB().bgB = b; RefreshSH()
-                end,
+                bgColorGet,
+                bgColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -8, 0)
             -- Blizzard Style paints the stock window art (color unused); the
@@ -2044,7 +2091,7 @@ initFrame:SetScript("OnEvent", function(self)
             { type = "slider", text = "Bar Height",
               min = 12, max = 32, step = 1,
               disabled = barOff, disabledTooltip = "Bar History",
-              getValue = function() return SHDB().shBarHeight or 18 end,
+              getValue = function() return SHDB().shBarHeight or 20 end,
               setValue = function(v) SHDB().shBarHeight = v; RefreshSH() end },
             { type = "slider", text = "Max Bars",
               min = 1, max = 10, step = 1,
@@ -2180,6 +2227,14 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    -- Off: the preview goes too, a Compare peek may have shown the other
+    -- profile's (EUI_DamageMeters_Timer.lua hides nothing in combat).
+    local function SyncTimerPreview()
+        if Cfg("standaloneTimer") then
+            if ns.ShowSATimerPreview then ns.ShowSATimerPreview() end
+        elseif ns.HideSATimerPreview then ns.HideSATimerPreview() end
+    end
+
     local function ShowMeterWindows()
         for _, w in ipairs(ns._windows or {}) do
             if w._emptyVis ~= nil then
@@ -2205,7 +2260,7 @@ initFrame:SetScript("OnEvent", function(self)
             -- normally during the hidden pass.
             if not EllesmereUI._prebuilding then
                 ns._optionsOpen = true
-                if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
+                SyncTimerPreview()
                 if ns.ApplySpellHistory then ns.ApplySpellHistory() end
                 ShowMeterWindows()
             end
@@ -2217,10 +2272,12 @@ initFrame:SetScript("OnEvent", function(self)
         onPageCacheRestore = function(pageName)
             SyncTestBarsButton(pageName)
             ns._optionsOpen = true
-            if ns.ShowSATimerPreview and Cfg("standaloneTimer") then ns.ShowSATimerPreview() end
+            SyncTimerPreview()
             if ns.ApplySpellHistory then ns.ApplySpellHistory() end
             ShowMeterWindows()
         end,
+        -- Reset on New Instance: Auto
+        resetGame = function() EllesmereUI.ResetCVar("damageMeterResetOnNewInstance", "EllesmereUIDamageMeters") end,
         onReset = function()
             local d = _G._EDM_DB
             if d and d.ResetProfile then d:ResetProfile() end

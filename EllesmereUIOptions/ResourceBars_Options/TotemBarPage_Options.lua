@@ -34,6 +34,8 @@ local TIMER_OUTLINE_ORDER = { "__global", "none", "outline", "thick" }
 -- (Icon Size). mapIcon / mapTimer: the preview's click mapping keys.
 -- flyoutCog: the Flyout Settings cog on Orientation (the call totem bar).
 -- cornerRadius: the Corner Radius cog on Border Size (the active totem bar).
+-- rangeRow: the Red When Out of Range row (the active totem bar, WoW Forever
+-- Shamans).
 local function BuildTotemSection(parent, y, S)
     local env = ns._ERB_OptEnv
     local DB = env.DB
@@ -249,8 +251,7 @@ local function BuildTotemSection(parent, y, S)
                           local t = T(); if not t then return 0 end
                           local v = t.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", t.borderTexture or "solid", t.borderSize or 0)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(t, 3)
                       end,
                       set = function(v)
                           local t = T(); if not t then return end
@@ -261,8 +262,7 @@ local function BuildTotemSection(parent, y, S)
                           local t = T(); if not t then return 0 end
                           local v = t.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", t.borderTexture or "solid", t.borderSize or 0)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(t, 4)
                       end,
                       set = function(v)
                           local t = T(); if not t then return end
@@ -349,6 +349,23 @@ local function BuildTotemSection(parent, y, S)
         })
     end
 
+    -- Row 5 (WoW Forever Shamans, the active totem bar): Red When Out of Range
+    -- (totemBar.rangeTint, unset = on: the toggle saves false to turn it off).
+    if S.rangeRow then
+        _, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Red When Out of Range",
+              tooltip = "Tints a totem red while you are out of range of its buff. Only totems that buff you.",
+              disabled = totemOff,
+              disabledTooltip = req, rawTooltip = raw,
+              getValue = function() local t = T(); return t and t.rangeTint ~= false end,
+              setValue = function(v)
+                  local t = T(); if not t then return end
+                  t.rangeTint = (not v) and false or nil
+                  RefreshTotem()
+              end },
+            EllesmereUI.BlankRowCfg());  y = y - h
+    end
+
     -- Click mappings for the preview's hit overlays (never from a hidden pre-build)
     if not EllesmereUI._prebuilding then
         _clickMappings[S.mapIcon] = { section = section, target = row1, slotSide = "right" }
@@ -382,6 +399,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
     y = BuildTotemSection(parent, y, {
         title = forever and "ACTIVE TOTEM BAR" or "LAYOUT",
         key = "totemBar", unlockKey = "ERB_TotemBar", cornerRadius = true,
+        rangeRow = ns.ERB_HasCallTotemSection(),
         mapIcon = "totemIcon", mapTimer = "totemTimer",
         off = function()
             local p = DB()
@@ -406,6 +424,17 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
             end
 
             local row1, rh = W:DualRow(parent, ry, { type = "label", text = "Enabled Classes" }, sizeCfg)
+            local function ClassOn(key)
+                local p = DB()
+                if not p then return false end
+                if key == "NONE" then return not p.totemBar.enabledClasses end
+                return p.totemBar.enabledClasses and p.totemBar.enabledClasses[key] or false
+            end
+            -- Compare Profiles reads the class boxes (None follows from them);
+            -- the dropdown lends its setter.
+            local cmpItems = {}
+            for i = 2, #classItems do cmpItems[#cmpItems + 1] = classItems[i] end
+            EllesmereUI.CompareCheckItems(row1._leftRegion, "Enabled Classes", cmpItems, ClassOn)
 
             -- Class dropdown on left region
             if not EllesmereUI._prebuilding then
@@ -414,12 +443,7 @@ function ns.ERB_BuildTotemBarPage(pageName, parent, yOffset)
             cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 leftRgn, 210, leftRgn:GetFrameLevel() + 2,
                 classItems,
-                function(key)
-                    local p = DB()
-                    if not p then return false end
-                    if key == "NONE" then return not p.totemBar.enabledClasses end
-                    return p.totemBar.enabledClasses and p.totemBar.enabledClasses[key] or false
-                end,
+                ClassOn,
                 function(key, v)
                     local p = DB()
                     if not p then return end

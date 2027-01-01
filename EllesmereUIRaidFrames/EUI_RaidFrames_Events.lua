@@ -26,6 +26,7 @@ local UpdateReadyCheck, LayoutGroups = I.UpdateReadyCheck, I.LayoutGroups
 local ReloadFrames, RangeUpdate = I.ReloadFrames, I.RangeUpdate
 local UpdateVisibility, SetInCombat = I.UpdateVisibility, I.SetInCombat
 local SetReadyCheckActive = I.SetReadyCheckActive
+local UpdateDistance = I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -102,6 +103,16 @@ local function RcAfter()
     end
 end
 
+-- One button's repaint on an incoming rez edge: the status text (DEAD hides while
+-- rezzing / reappears after) and the shared rez icon. Nil or hidden = nothing.
+local function PaintRezEdge(btn, unit)
+    if not (btn and btn:IsVisible()) then return end
+    ns._UpdateButtonHealth(btn)
+    if M then RcBefore(btn) end
+    UpdateReadyCheck(btn, unit)
+    if M then RcAfter() end
+end
+
 -------------------------------------------------------------------------------
 --  Event handlers
 -------------------------------------------------------------------------------
@@ -112,29 +123,32 @@ local function OnEvent(self, event, arg1, ...)
     -- they did behind the visibility guard further down.
     if event == "UNIT_HEALTH" then
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        -- Latched rez offer: the accept lands as a health edge (no further
+        -- INCOMING_RESURRECT_CHANGED). This edge OWNS the alive-clear (the
+        -- predicate is deliberately pure), then repaints the shared icon, on the
+        -- unit's Extra Frames duplicate too (which can show a unit whose own
+        -- group is hidden). Clearing here also stops a lingering offer window
+        -- from painting a fresh, unrezzed corpse if the unit dies again. Nil
+        -- lookup for everyone else.
+        local hadRez = ns._rezPend[arg1]
+        if hadRez ~= nil and hadRez ~= true and not UnitIsDeadOrGhost(arg1) then
+            ns._rezPend[arg1] = nil
+        end
         if btn then
-            -- Latched rez offer: the accept lands as a health edge (no further
-            -- INCOMING_RESURRECT_CHANGED). This edge OWNS the alive-clear (the
-            -- predicate is deliberately pure), then repaints the shared icon.
-            -- Clearing here also stops a lingering offer window from painting a
-            -- fresh, unrezzed corpse if the unit dies again. Nil lookup for
-            -- everyone else.
-            local hadRez = ns._rezPend[arg1]
-            if hadRez ~= nil and hadRez ~= true and not UnitIsDeadOrGhost(arg1) then
-                ns._rezPend[arg1] = nil
-            end
             ns._UpdateButtonHealth(btn, arg1)
             if hadRez then UpdateReadyCheck(btn, arg1) end
         end
+        local xf = hadRez and ns._xfUnitToButton[arg1]
+        if xf then UpdateReadyCheck(xf, arg1) end
     elseif event == "UNIT_MAXHEALTH" then
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        -- Same latch ownership as UNIT_HEALTH: on accept both fire in
+        -- unguaranteed order, and whichever runs first must fix the icon.
+        local hadRez = ns._rezPend[arg1]
+        if hadRez ~= nil and hadRez ~= true and not UnitIsDeadOrGhost(arg1) then
+            ns._rezPend[arg1] = nil
+        end
         if btn then
-            -- Same latch ownership as UNIT_HEALTH: on accept both fire in
-            -- unguaranteed order, and whichever runs first must fix the icon.
-            local hadRez = ns._rezPend[arg1]
-            if hadRez ~= nil and hadRez ~= true and not UnitIsDeadOrGhost(arg1) then
-                ns._rezPend[arg1] = nil
-            end
             ns._UpdateButtonHealth(btn, arg1)
             ns._ResettleButtonHealth(btn)
             -- Max moves the absorb bars' range (see the header dispatcher's
@@ -143,6 +157,8 @@ local function OnEvent(self, event, arg1, ...)
             if dmx._absActive then ns._MarkAbsorbDirty(btn, arg1) end
             if hadRez then UpdateReadyCheck(btn, arg1) end
         end
+        local xf = hadRez and ns._xfUnitToButton[arg1]
+        if xf then UpdateReadyCheck(xf, arg1) end
     elseif event == "UNIT_ABSORB_AMOUNT_CHANGED" or event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED"
         or event == "UNIT_HEAL_PREDICTION" or event == "UNIT_MAX_HEALTH_MODIFIERS_CHANGED" then
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
@@ -183,11 +199,7 @@ local function OnEvent(self, event, arg1, ...)
         -- (SetAlpha on our own containers; Hide/SetParent on our own non-secure
         -- preview frames), so it can never be blocked or deferred. This forces
         -- the frames fully visible the instant combat begins, even if a preview
-        -- or size preview was still active, independent of the panel auto-close.
-        if ns._sizePreviewTier then
-            ns._sizePreviewTier = nil
-            if ns._HideSizePreview then ns._HideSizePreview() end
-        end
+        -- was still active, independent of the panel auto-close.
         if ns.EnsureRealFramesRestored then ns.EnsureRealFramesRestored() end
         -- Combat starting: hide role/leader icons on frames using the in-combat cogs.
         if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
@@ -288,6 +300,19 @@ local function OnEvent(self, event, arg1, ...)
         elseif kitDirty and ns.ReloadPartyFrames then
             ns.ReloadPartyFrames()
         end
+        -- Status icon mouse scripts (In Other Phase / Party) a pass wanted switched in
+        -- combat: each button's toggle, a no-op where the state already matches.
+        if ns._rcMouseHandlersDirtyInCombat then
+            ns._rcMouseHandlersDirtyInCombat = nil
+            for _, btn in ipairs(allButtons) do
+                local t = GetFFD(btn).ToggleReadyCheckMouseHandlers
+                if t then t() end
+            end
+            for _, btn in ipairs(ns._partyAllButtons) do
+                local t = GetFFD(btn).ToggleReadyCheckMouseHandlers
+                if t then t() end
+            end
+        end
         -- Pet frames: the roster changes and applies deferred through combat, after the layout above.
         ns.PF_Flush()
     elseif event == "ENCOUNTER_START" then
@@ -313,9 +338,20 @@ local function OnEvent(self, event, arg1, ...)
         end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" then
         -- Unit tokens reindex on roster changes; a latched rez offer keyed by the
-        -- old token would paint on the wrong player, so drop them all.
+        -- old token would paint on the wrong player, so drop them all and repaint
+        -- the frames on those tokens (the roster pass leaves this icon alone).
         if event == "GROUP_ROSTER_UPDATE" then
-            wipe(ns._rezPend)
+            local dropped = ns._rezPend
+            if next(dropped) then
+                -- A new table: the repaint marks a cast still in flight again.
+                ns._rezPend = {}
+                for unit in pairs(dropped) do
+                    local btn = unitToButton[unit] or ns._partyUnitToButton[unit]
+                    -- A token that left the group can still map to a reassigned button.
+                    if btn and btn:GetAttribute("unit") == unit then PaintRezEdge(btn, unit) end
+                    PaintRezEdge(ns._xfUnitToButton[unit], unit)
+                end
+            end
             -- Pet frames: flushed once by the roster pass below, or at combat end.
             ns.PF_MarkDirty()
         end
@@ -356,8 +392,9 @@ local function OnEvent(self, event, arg1, ...)
             -- Party frames: rebuild unit map during combat
             if ns._partyFramesVisible then
                 wipe(ns._partyUnitToButton)
+                local me, meWanted = ns._partyRaidSelfButton, ns._RaidSelfWanted()
                 for _, btn in ipairs(ns._partyAllButtons) do
-                    if btn:IsVisible() then
+                    if btn:IsVisible() and (btn ~= me or meWanted) then
                         local u = btn:GetAttribute("unit")
                         if u then
                             ns._partyUnitToButton[u] = btn
@@ -372,6 +409,8 @@ local function OnEvent(self, event, arg1, ...)
                 -- own shown flag (set out of combat) says whether it owns the player.
                 local sb = ns._partySelfButton
                 if sb and sb:IsShown() then ns._partyUnitToButton.player = sb end
+                -- Likewise the Show Self in Raid button, by the roster.
+                if me and meWanted then ns._partyUnitToButton.player = me end
             end
             -- Combat zone-ins deliver GROUP_ROSTER_UPDATE in storms; unit maps stay
             -- per-fire (routing must be correct immediately) but the paint coalesces to
@@ -381,6 +420,9 @@ local function OnEvent(self, event, arg1, ...)
                 ns._rosterArmAt = GetTime()
                 ns._crPaintTimer = C_Timer.NewTimer(0, function()
                     ns._crPaintTimer = nil
+                    -- The members' power events and the Healer Mana rows follow
+                    -- their tokens (event registration is combat-safe).
+                    if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration(inCombat) end
                     if framesVisible then
                         for _, btn in ipairs(allButtons) do
                             local u = btn:GetAttribute("unit")
@@ -391,9 +433,13 @@ local function OnEvent(self, event, arg1, ...)
                         end
                     end
                     if ns._partyFramesVisible then
+                        -- The Show Self in Raid button is painted once the roster wants it,
+                        -- shown or not: its driver may show it after this pass, and nothing
+                        -- painted it while it stood hidden.
+                        local me = ns._RaidSelfWanted() and ns._partyRaidSelfButton
                         for _, btn in ipairs(ns._partyAllButtons) do
                             local u = btn:GetAttribute("unit")
-                            if u and btn:IsVisible() then
+                            if u and (btn == me or btn:IsVisible()) then
                                 ns._RosterPassPaint(btn, u)
                                 ns._UpdateButtonRange(u, btn)
                             end
@@ -501,9 +547,24 @@ local function OnEvent(self, event, arg1, ...)
                 if pt and pt._state == false then ns.RF_PtPaint(bd, arg1, "Probe") end
             end
         end
+    elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+        -- Registered only while In Other Phase is on: repaint on a 250-yard flip.
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn and UpdateDistance(btn, arg1) then UpdateReadyCheck(btn, arg1) end
+    elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+        -- Registered only while In Other Party is on.
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then UpdateReadyCheck(btn, arg1) end
     elseif event == "UNIT_PHASE" then
         -- Phasing doesn't fire UNIT_IN_RANGE_UPDATE; re-evaluate all (rare).
         if ns._RangeSeedAll then ns._RangeSeedAll() end
+        -- In Other Phase: repaint the status icon only on a button that shows it.
+        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
+        if btn then
+            local d = GetFFD(btn)
+            local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+            if s.showInOtherPhase then UpdateReadyCheck(btn, arg1) end
+        end
     elseif event == "UNIT_POWER_UPDATE" then
         -- Healer Mana Display rides the same per-unit registration: one hash
         -- lookup when off/empty, one text repaint when this unit has a row.
@@ -531,6 +592,9 @@ local function OnEvent(self, event, arg1, ...)
     elseif event == "UNIT_DISPLAYPOWER" then
         -- The displayed power type changed (forms, spec swaps, vehicles):
         -- re-derive type + color + bounds once (Power Text's color too), then push the value.
+        -- Healer Mana Display: a Druid leaving a form shows their mana again at once.
+        local hmRows = ns._hmUnitRows
+        if hmRows and hmRows[arg1] then ns._HMUpdateValue(arg1) end
         local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
         local d = btn and GetFFD(btn)
         if d and d.power then
@@ -690,26 +754,16 @@ local function OnEvent(self, event, arg1, ...)
                     C_Timer.After(60.1, function()
                         if ns._rezPend[unit] ~= exp then return end
                         ns._rezPend[unit] = nil
-                        local b = unitToButton[unit] or ns._partyUnitToButton[unit]
-                        if b and b:IsVisible() then
-                            if ns._UpdateButtonHealth then ns._UpdateButtonHealth(b) end
-                            UpdateReadyCheck(b, unit)
-                        end
+                        PaintRezEdge(unitToButton[unit] or ns._partyUnitToButton[unit], unit)
+                        PaintRezEdge(ns._xfUnitToButton[unit], unit)
                     end)
                 else
                     ns._rezPend[arg1] = nil
                 end
             end
         end
-        -- Refresh the status text (so DEAD hides while rezzing / reappears after)
-        -- as well as the shared rez icon.
-        local btn = unitToButton[arg1] or ns._partyUnitToButton[arg1]
-        if btn and btn:IsVisible() then
-            if ns._UpdateButtonHealth then ns._UpdateButtonHealth(btn) end
-            if M then RcBefore(btn) end
-            UpdateReadyCheck(btn, arg1)
-            if M then RcAfter() end
-        end
+        PaintRezEdge(unitToButton[arg1] or ns._partyUnitToButton[arg1], arg1)
+        PaintRezEdge(ns._xfUnitToButton[arg1], arg1)
     elseif event == "PLAYER_SPECIALIZATION_CHANGED" then
         if ns.BM_RebuildLookup then ns.BM_RebuildLookup(db) end
         -- The player's effective role is spec-derived (EllesmereUI.UnitEffectiveRole),
@@ -727,6 +781,10 @@ local function OnEvent(self, event, arg1, ...)
                 ns._LayoutPartyFrames()
             end
             if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
+            -- The power events your role wants, with the Healer Mana Display
+            -- rows that ride them, then the bar itself.
+            if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration() end
+            ns._RefreshOwnRole()
         end
     elseif event == "PLAYER_DIFFICULTY_CHANGED" then
         -- Hide Groups 5-8 in Mythic Raid (heard only while on): a switch inside
@@ -744,7 +802,7 @@ local function OnEvent(self, event, arg1, ...)
         -- ENCOUNTER_START already fired and will not fire again), so "Out of Boss
         -- Combat" keeps suppressing; otherwise this clears a stale flag from a
         -- missed ENCOUNTER_END so tooltips are not stuck hidden.
-        ns._inBossCombat = (IsEncounterInProgress and IsEncounterInProgress()) or false
+        ns._inBossCombat = C_InstanceEncounter.IsEncounterInProgress() or false
         -- 3D party portraits: a world transition can reset a model at the
         -- same guid.
         if ns._ptModelEv and ns.RF_PtRepaintAll then ns.RF_PtRepaintAll("PLAYER_ENTERING_WORLD") end

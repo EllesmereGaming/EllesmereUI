@@ -168,27 +168,23 @@ local function BuildPartyPreviewRoles()
             if ns._partyPvRoles[i] == "TANK" then tanks[#tanks + 1] = i end
         end
         ns._partyPvRoles._threatIndex = tanks[math.random(#tanks)] or 1
-        -- Marker on the player (slot 1) so each of the four status indicators
-        -- gets its own non-player frame (clean 1-per-frame showcase, no overlap).
-        ns._partyPvRoles._markerSlot1 = 1
-        ns._partyPvRoles._markerSlot2 = nil  -- only 1 marker in 5-man
+        -- Indicators (randomized)
+        local indicators = {
+            [1] = "marker1",
+            [2] = "summon_accepted",
+            [3] = "dead",
+            [4] = "offline",
+            [5] = "afk",
+        }
+        -- Shuffle
+        for i = #indicators, 2, -1 do
+            local j = math.random(i)
+            indicators[i], indicators[j] = indicators[j], indicators[i]
+        end
+        ns._partyPvRoles._indicators = indicators
         local dispelTypes = { "Magic", "Curse", "Disease", "Poison", "" }
         ns._partyPvRoles._dispelMap = {}
         for i, dt in ipairs(dispelTypes) do ns._partyPvRoles._dispelMap[i] = dt end
-        -- Status showcase: 1 dead, 1 offline, 1 AFK, 1 summon-accepted, one each on
-        -- the four non-player slots (2-5). No ready-check ticks. (Incoming-rez isn't
-        -- previewed here: a 5-man has only four non-player slots and they're all
-        -- taken, so there's no room for a separate rez corpse the way the raid
-        -- preview has one. The live indicator still shows on party frames.)
-        local statusSlots = { 2, 3, 4, 5 }
-        for i = #statusSlots, 2, -1 do
-            local j = math.random(i)
-            statusSlots[i], statusSlots[j] = statusSlots[j], statusSlots[i]
-        end
-        ns._partyPvRoles._deadSlot    = statusSlots[1]
-        ns._partyPvRoles._offlineSlot = statusSlots[2]
-        ns._partyPvRoles._afkSlot     = statusSlots[3]
-        ns._partyPvRoles._readyCheck  = { [statusSlots[4]] = "summon_accepted" }
     end
 end
 
@@ -305,14 +301,14 @@ local function ApplyPartyPreviewData(f, index)
         -- (Greyed only while the preview actually shows that slot offline.)
         ns.RF_KitPreviewPortrait(f, ns._partyPvCT[index],
             index == (roles._playerSlot or 1),
-            ns._indicatorsVisible ~= false and index == roles._offlineSlot)
+            ns._indicatorsVisible ~= false and roles._indicators[index] == "offline")
     elseif ns.RF_PtPreview then
         -- Party portrait: the frame takes the box width, the bars move beside
         -- the portrait, then a mock paint (same slots as the kit's).
         local roles = ns._partyPvRoles
         ns.RF_PtPreview(f, ns._scaledPartyProxy, ns._partyPvCT[index],
             index == (roles._playerSlot or 1),
-            ns._indicatorsVisible ~= false and index == roles._offlineSlot)
+            ns._indicatorsVisible ~= false and roles._indicators[index] == "offline")
     end
 end
 
@@ -491,7 +487,6 @@ local function RefreshPartyPreview()
     -- it. A plain TOPLEFT anchor misaligned the flipped preview by a full
     -- stack height/width versus the edit-mode location.
     if mode == "real" and ns._partyContainerFrame then
-        local pos = s.partyUnlockPos
         -- Editing an override with a custom unlock mode: anchor the preview at the
         -- LAYER's recorded party-container position (a lightweight proxy frame stands
         -- in for the real container, which sits at the REAL spec's position).
@@ -508,7 +503,6 @@ local function RefreshPartyPreview()
             proxy:SetPoint(se.point, UIParent, se.relPoint or se.point,
                 PixelSnap(se.x or 0), PixelSnap(se.y or 0))
             anchorTo = proxy
-            pos = pos or se
         end
         local cw, ch = anchorTo:GetSize()
         local realPets = ns.PF_PreviewSpec(true, s, w, h, spacing, cw, ch, ptSpec)
@@ -521,7 +515,7 @@ local function RefreshPartyPreview()
         end
         if ptSpec and realPets and realPets.owner then ptSpec = ns.PT_PreviewSpec(s, w, h, realPets) end
         ns.PT_ShowPreview(ptSpec, s, UIParent, ptSkip)
-        if pos then
+        do
             local stepX, stepY = 0, 0
             local basePoint = "TOPLEFT"
             if unitGrowth == "RIGHT" then
@@ -569,11 +563,6 @@ local function ShowPartyPreview()
     -- are out of combat. Guards against deferred post-close ShowPartyPreview.
     if not ns._testMode and not (EllesmereUI:IsShown()) then return end
     if InCombatLockdown() then return end
-    -- Kill any active size preview
-    if ns._sizePreviewTier then
-        ns._sizePreviewTier = nil
-        if ns._HideSizePreview then ns._HideSizePreview() end
-    end
     if ns._partyPvActive then
         RefreshPartyPreview()
         return

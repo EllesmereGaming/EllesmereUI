@@ -413,7 +413,12 @@ Looks.Register({
             end),
             get = function(inst)
                 local s, kind = inst.tbl, inst.kind
-                if kind == "mini" then return MiniPx(UFNS(), inst.unit, s.borderSizeOverride) end
+                if kind == "mini" then
+                    -- Unset only over its defaults (a theme's Clean): it follows
+                    -- its main frame, 1 px there.
+                    if s.borderSizeOverride == nil then return 1 end
+                    return MiniPx(UFNS(), inst.unit, s.borderSizeOverride)
+                end
                 if kind == "cast" then
                     if s.castBorderCustom ~= true then return nil end
                     return DrawnPx(s.castBorderSize or 1, s.castBorderStyle or "solid", s.castBorderSizePx)
@@ -616,10 +621,11 @@ Looks.Register({
             end,
         },
         crop = {
-            -- Each frame's buffs and debuffs; the pet keeps its own crop (its
+            -- Each frame's buffs and debuffs; a mini frame keeps its own crop (its
             -- other aura settings come from the frame it copies auras from).
             instances = UFEach(function(out, ns, p)
-                local units = { UF_AURA_UNITS[1], UF_AURA_UNITS[2], UF_AURA_UNITS[3], UF_AURA_UNITS[4], "pet" }
+                local units = { UF_AURA_UNITS[1], UF_AURA_UNITS[2], UF_AURA_UNITS[3], UF_AURA_UNITS[4],
+                    UF_MINI[1], UF_MINI[2], UF_MINI[3] }
                 for i = 1, #units do
                     local s = p[units[i]]
                     if type(s) == "table" and UFLive(ns, units[i]) then

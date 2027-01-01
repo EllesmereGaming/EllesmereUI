@@ -167,6 +167,17 @@ local function FadeNineSlice(nsl)
 end
 WSkin.FadeNineSlice = FadeNineSlice
 
+-- A BackdropTemplate frame's nine pieces (regions on the frame itself) hidden,
+-- for a backdrop whose shell fade does not hold. Only a new SetBackdrop shows
+-- them again, so the caller runs this from its show pass as well.
+function WSkin.HideBackdrop(frame)
+    if not frame or frame:IsForbidden() then return end
+    for i = 1, #NINESLICE_PIECES do
+        local p = frame[NINESLICE_PIECES[i]]
+        if p and p.Hide then p:Hide() end
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Restrip registry: frames Blizzard repaints get re-faded on demand. Every
 --  texture the engine itself created is protected via the frame's FFD entry.
@@ -321,6 +332,21 @@ local function ShellLayers(d, border)
     return list, moved
 end
 
+-- A shell's ring (a frame of ours) -> the shell it rounds with. The ring is
+-- fitted to its size at the pass (a Glow / Shadow ring caps its corners at
+-- half its short side), and a shell is often skinned before Blizzard lays it
+-- out (the Game Menu sizes itself to its buttons on show): the ring kept the
+-- corners of the small frame, nearly square around the rounded body. Each
+-- ring is hooked once, whichever shells it serves in turn; a resize fits the
+-- shell again only while that ring is its rounded one, and only when the
+-- corners change at the new size (EUI.RoundedResized).
+local ringShell = setmetatable({}, { __mode = "k" })
+local function RingResized(ring)
+    local frame = ringShell[ring]
+    local d = frame and FFD[frame]
+    if d and d.rounded and d.roundRing == ring then EUI.RoundedResized(frame) end
+end
+
 local function RoundShell(frame, d)
     if not (frame and d) or frame:IsForbidden() then return end
     local avoid = d.roundAvoid
@@ -347,9 +373,14 @@ local function RoundShell(frame, d)
     if d.rounded and not moved and d.roundKey == radius and d.roundRing == border
         and d.roundStyleKey == style and d.roundCorners == corners then return end
     _roundOpts.textures, _roundOpts.border, _roundOpts.style, _roundOpts.corners = list, border, style, corners
+    _roundOpts.rect = d.shellRect
     EUI.RoundCorners(frame, radius, _roundOpts)
-    _roundOpts.textures, _roundOpts.border, _roundOpts.corners = nil, nil, nil
+    _roundOpts.textures, _roundOpts.border, _roundOpts.corners, _roundOpts.rect = nil, nil, nil, nil
     d.rounded, d.roundKey, d.roundRing, d.roundStyleKey, d.roundCorners = true, radius, border, style, corners
+    if border then
+        if not ringShell[border] then border:HookScript("OnSizeChanged", RingResized) end
+        ringShell[border] = frame
+    end
 end
 
 -- A shell whose Blizzard content reaches some of its corners (region: the
@@ -393,7 +424,10 @@ function WSkin.ShellRoundLayers(frame, a, b, c)
     local extra = d.roundExtra
     if not extra then extra = {}; d.roundExtra = extra end
     extra[1], extra[2], extra[3] = a, b, c
-    if d.atlasBorderTex then d.roundShell = true end
+    if d.atlasBorderTex and not d.roundShell then
+        d.roundShell = true
+        WSkin.HandShellRing(d)
+    end
     RoundShell(frame, d)
 end
 
@@ -757,7 +791,14 @@ local function ApplyShellStyle(winKey)
                 -- Region alpha is show/hide only; the darken strength lives in
                 -- the overlay's color alpha (they multiply).
                 if d.bgOverlay then
-                    if tint then d.bgOverlay:SetColorTexture(tint.r, tint.g, tint.b, tint.a or 0.62) end
+                    if tint then
+                        d.bgOverlay:SetColorTexture(tint.r, tint.g, tint.b, tint.a or 0.62)
+                        d.overlayTinted = true
+                    elseif d.overlayTinted then
+                        -- only over our own tint: an adopted overlay keeps its file's color
+                        d.bgOverlay:SetColorTexture(0, 0, 0, 0.62)
+                        d.overlayTinted = nil
+                    end
                     d.bgOverlay:SetAlpha(opacity)
                 end
                 if d.modernBg then d.modernBg:SetColorTexture(0, 0, 0, 0) end
@@ -767,8 +808,8 @@ local function ApplyShellStyle(winKey)
     end
 end
 
--- Outside painters that follow a window's style (the Friends module's own
--- window chrome) repaint on the same live refresh as the shells.
+-- Outside painters that follow a window's style (retail's friends window)
+-- repaint on the same live refresh as the shells.
 local _styleCallbacks = {}
 function WSkin.OnStylesChanged(fn)
     _styleCallbacks[#_styleCallbacks + 1] = fn
@@ -909,6 +950,22 @@ function WSkin.RegisterWindowBorder(host, defaultEdge, body, topLeft, bottomRigh
     end
 end
 
+-- A shell is marked round (roundShell) after its atlas border registered, and
+-- that registration painted a configured ring which HandRoundBorder skipped
+-- (the body was not round yet): the body then rounded with no ring and a
+-- Solid, Glow or Shadow ring kept square corners. Paint the ring again once
+-- the mark is set, so it is handed in as it is on a live border change.
+function WSkin.HandShellRing(d)
+    local host = d.atlasBorderFrame
+    local hd = host and windowBorders[host]
+    if not (hd and EllesmereUIDB and EllesmereUIDB.blizzWinBorderTexture) then return end
+    if InCombatLockdown() then
+        ns.CombatQueue.Defer("WindowSkinBorders", WSkin.RefreshBorders)
+    else
+        PaintWindowBorder(host, hd)
+    end
+end
+
 function WSkin.RegisterWindowIconBorder(host, defaultEdge, tint, modeTab, pixelSampling)
     local d = GetFFD(host)
     d.windowItemQuality = tint ~= nil
@@ -970,7 +1027,7 @@ function WSkin.AdoptShell(winKey, frame, atlasTex, overlayTex)
     if not d.modernBg then
         d.modernBg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
         d.modernBg:SetColorTexture(0, 0, 0, 0)
-        d.modernBg:SetAllPoints(frame)
+        d.modernBg:SetAllPoints(d.shellRect or frame)
     end
     local entry = _shells[winKey]
     if not entry then entry = {}; _shells[winKey] = entry end
@@ -1043,10 +1100,13 @@ end
 
 -- Full shell build for a window pack: fade Blizzard art, lay both backdrop
 -- variants, border it, apply the current style. opts.noBorder skips the frame
--- border (for frames whose rect extends past their visible panel).
+-- border (for frames whose rect extends past their visible panel). opts.rect: a
+-- frame the backdrops, border and rounding cover in place of the window's own rect.
 function WSkin.Shell(winKey, frame, opts)
     if not frame or frame:IsForbidden() then return end
     local d = GetFFD(frame)
+    if opts and opts.rect then d.shellRect = opts.rect end
+    local rect = d.shellRect or frame
     if not NO_SHOW_FADE[winKey] and not motionShells[frame] then
         motionShells[frame] = true
         if Motion and Motion.ArriveBlizzard then HookShellFade(frame) end
@@ -1060,14 +1120,14 @@ function WSkin.Shell(winKey, frame, opts)
     if not d.bg then
         local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
         bg:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\modern_blizz.png")
-        bg:SetAllPoints(frame)
+        bg:SetAllPoints(rect)
         d.bg = bg
         local overlay = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
         overlay:SetColorTexture(0, 0, 0, 0.62)
-        overlay:SetAllPoints(frame)
+        overlay:SetAllPoints(rect)
         d.bgOverlay = overlay
 
-        WSkin.FitBackdropOnResize(frame, bg)
+        WSkin.FitBackdropOnResize(rect, bg)
 
         -- Black top bar behind the window title. Sits above both style backdrops
         -- (-8/-7/-6) and below all content and the border overlay. opts.noTopBar skips
@@ -1076,8 +1136,8 @@ function WSkin.Shell(winKey, frame, opts)
         if not (opts and opts.noTopBar) then
             local topBar = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
             topBar:SetColorTexture(0, 0, 0, 0.5)
-            topBar:SetPoint("TOPLEFT")
-            topBar:SetPoint("TOPRIGHT")
+            topBar:SetPoint("TOPLEFT", rect)
+            topBar:SetPoint("TOPRIGHT", rect)
             topBar:SetHeight(25)
             d.topBar = topBar
         end
@@ -1090,8 +1150,8 @@ function WSkin.Shell(winKey, frame, opts)
         if bb then
             local bottomBar = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
             bottomBar:SetColorTexture(0, 0, 0, 0.5)
-            bottomBar:SetPoint("BOTTOMLEFT")
-            bottomBar:SetPoint("BOTTOMRIGHT")
+            bottomBar:SetPoint("BOTTOMLEFT", rect)
+            bottomBar:SetPoint("BOTTOMRIGHT", rect)
             bottomBar:SetHeight(type(bb) == "number" and bb or 25)
             d.bottomBar = bottomBar
         end
@@ -1100,7 +1160,10 @@ function WSkin.Shell(winKey, frame, opts)
         WSkin.AtlasBorder(frame)
         -- Every layer this shell draws at the corners is the engine's own
         -- (the 1px line a missing atlas falls back to stays square).
-        if d.atlasBorderTex then d.roundShell = true end
+        if d.atlasBorderTex and not d.roundShell then
+            d.roundShell = true
+            WSkin.HandShellRing(d)
+        end
     end
     WSkin.AdoptShell(winKey, frame)
 end
@@ -1117,7 +1180,7 @@ function WSkin.AtlasBorder(frame, body)
     d.atlasBorder = true
     local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(BORDER_ATLAS)
     local ov = CreateFrame("Frame", nil, frame)
-    ov:SetAllPoints(frame)
+    ov:SetAllPoints(d.shellRect or frame)
     ov:SetFrameLevel(frame:GetFrameLevel() + 6)
     d.atlasBorderFrame = ov
     local edge
@@ -1455,7 +1518,8 @@ function WSkin.SortHeaderBar(list)
                     local t2 = col[k2]
                     if t2 and t2.SetTexture then t2:SetTexture("") end
                 end
-                WSkin.FadeRegions(col)
+                -- Blizzard's sort arrow stays: it shows and flips on the sorted column.
+                WSkin.FadeRegions(col, col.Arrow and { [col.Arrow] = true })
                 local bg = SolidTex(col, "BACKGROUND", 0.02, 0.02, 0.02, 0)
                 bg:SetPoint("TOPLEFT", 1, -1)
                 bg:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -2105,8 +2169,11 @@ local function TabIsSelected(tab)
         return parent.selectedTabID == tab.tabID
     end
     if tab.isSelected ~= nil then return tab.isSelected and true or false end
-    if parent and PanelTemplates_GetSelectedTab and tab.GetID then
-        local ok, s = pcall(PanelTemplates_GetSelectedTab, parent)
+    -- The tabs' owner: the parent, or the window named by WSkin.Tab's opts.owner
+    -- where the tabs sit in a group frame that carries no selection.
+    local owner = od and od.tabOwner or parent
+    if owner and PanelTemplates_GetSelectedTab and tab.GetID then
+        local ok, s = pcall(PanelTemplates_GetSelectedTab, owner)
         if ok and s ~= nil then return s == tab:GetID() end
     end
     return false
@@ -2173,6 +2240,7 @@ function WSkin.Tab(tab, opts)
     local d = GetFFD(tab)
     if opts and opts.darkActive then d.darkActive = true end
     if opts and opts.paintSelection then d.paintSelection = opts.paintSelection end
+    if opts and opts.owner then d.tabOwner = opts.owner end
     if d.bg then
         UpdateTabVisual(tab)
         if d.label and d.blizLabel and d.blizLabel.GetText then

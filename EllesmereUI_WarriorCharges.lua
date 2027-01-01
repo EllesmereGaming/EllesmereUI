@@ -6,6 +6,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- can ever hold the real count):
 --   Fury - Whirlwind stacks (85739, max 4)
 --   Arms - Sweeping Strikes charges (260708; 18 with Broad Strokes, else 12)
+-- plus the WoW Forever Buff Stack Bar (BUFF_STACKS, any class): one buff the
+-- user picks by spell ID, set through _EWC.SetBuffStacks;
+-- plus, on 12.2 alone, Vengeance Soul Fragments (SOUL_FRAGMENTS_VENGEANCE).
 --
 -- This REPLACED the old cast-count simulator (UNIT_SPELLCAST_SUCCEEDED
 -- prediction plus range probes whose edges were unmeasurable). One-slot aura
@@ -39,9 +42,12 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local EllesmereUI = _G.EllesmereUI
 
 -- hosts[key] = { key, proxy, emptyTex, sepHost, seps = {}, armed (power key),
---   syncFrame/syncOpts, lastR/G/B/A, pendR/G/B/A, dirty,
---   ph[powerKey] = { container, btn, bar, bft, tc, fs, built, queued, err,
---                    textErr, regMax } }
+--   cells, emptyCells (per-cell borders and backdrops, once on),
+--   syncFrame/syncOpts, lastR/G/B/A, pendR/G/B/A, dirty, lastDir/ER/EG/EB,
+--   pendDir/ER/EG/EB (fill Gradient: direction and end color, nil = flat),
+--   ph[powerKey] = { container, btn, bar, bft, texPath, ori, cellN,
+--                    gtex, gcells, cellsOn, laidN/Len/Coords (Gradient, once on),
+--                    tc, fs, built, queued, err, textErr, regMax } }
 local S = { hosts = {} }
 S.class = select(2, UnitClass("player"))
 
@@ -57,6 +63,14 @@ local PHASES = {
         include = { [260708] = true },
     },
 }
+
+-- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: no bar takes the hidden Soul
+-- Fragments count there. It is the stack count of this buff, so the game fills
+-- the row from the buff itself. Once a bar takes the count, delete the phase and
+-- every 12.2 branch tagged the same: the pips of live are back.
+if EllesmereUI.IS_122 == true then
+    PHASES.SOUL_FRAGMENTS_VENGEANCE = { maxApps = 6, include = { [203981] = true } }
+end
 
 local function Host(key)
     local H = S.hosts[key]
@@ -111,7 +125,7 @@ local function EnsureLift()
                     local key = H.armed
                     local r, g, b, a = H.pendR, H.pendG, H.pendB, H.pendA
                     H.lastR = nil -- force the change gate open
-                    HostRecolor(H, key, r, g, b, a)
+                    HostRecolor(H, key, r, g, b, a, H.pendDir, H.pendER, H.pendEG, H.pendEB)
                 end
                 if H.armed and H.syncFrame then
                     HostSyncByKey(H, H.syncFrame, H.armed, H.syncOpts)
@@ -121,18 +135,115 @@ local function EnsureLift()
     end)
 end
 
+-- A texture made after the row's rounding pass joins its Corner Radius.
+local function JoinRow(H, t)
+    if not H.syncOpts.manualAttach then EllesmereUI.RoundedAttach(H.syncFrame, t) end
+end
+
+-- One texture of the fill Gradient, over the engine fill and under the mask riding
+-- it, so only the reached part shows. Made by the first Gradient that draws it (in
+-- the creation window when one is on by then, else out of restriction under the
+-- callers' pcall): a bar without a Gradient makes and lays out nothing.
+local function GradientPiece(H, st)
+    local t = st.bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    t:Hide()
+    t:SetTexture(st.texPath)
+    t:AddMaskTexture(st.thMask)
+    JoinRow(H, t)
+    return t
+end
+
+-- The stepped Gradient's cells, one per stack: the row's uniform fractions from the
+-- fill origin, as the thresholds. Nothing is written while the row stays as it is.
+local function LayoutCells(H, st, n)
+    local opts = H.syncOpts
+    local frame = opts.manualAttach and H.proxy or H.syncFrame
+    local ori, coords = st.ori, opts.cellCoords
+    local vertical = ori ~= "HORIZONTAL"
+    local len = (vertical and frame:GetHeight() or frame:GetWidth()) or 0
+    if st.laidN == n and st.laidLen == len and st.laidCoords == coords then return end
+    st.laidN = nil
+    local cells = st.gcells
+    if not cells then cells = {}; st.gcells = cells end
+    local size = len / n
+    for i = 1, n do
+        local c, off = cells[i], size * (i - 1)
+        if not c then c = GradientPiece(H, st); cells[i] = c end
+        c:ClearAllPoints()
+        if vertical then
+            c:SetPoint("LEFT", st.bar, "LEFT", 0, 0)
+            c:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
+            if ori == "VERTICAL_UP" then
+                c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, off)
+            else
+                c:SetPoint("TOP", st.bar, "TOP", 0, -off)
+            end
+            c:SetHeight(size)
+        else
+            c:SetPoint("TOP", st.bar, "TOP", 0, 0)
+            c:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
+            c:SetPoint("LEFT", st.bar, "LEFT", off, 0)
+            c:SetWidth(size)
+        end
+        if coords then coords(c, (i - 1) / n, i / n, ori) else c:SetTexCoord(0, 1, 0, 1) end
+    end
+    st.laidN, st.laidLen, st.laidCoords = n, len, coords
+end
+
+-- The fill's color: flat or the Gradient. Along the row each cell is flat in
+-- its share (the pips' ramp); across it, or one cell, gtex spans the row.
+local function PaintFill(H, st, r, g, b, a, gdir, er, eg, eb)
+    a = a or 1
+    local n = st.cellN or 1
+    local step = gdir and n > 1 and (gdir == "VERTICAL") == (st.ori ~= "HORIZONTAL")
+    if step then
+        LayoutCells(H, st, n)
+    elseif gdir and not st.gtex then
+        local t = GradientPiece(H, st)
+        t:SetAllPoints(st.bar)
+        st.gtex = t
+    end
+    -- Under a Gradient the flat fill goes clear, so a sub-1 alpha never doubles.
+    st.bft:SetVertexColor(r, g, b, gdir and 0 or a)
+    local gtex = st.gtex
+    if gdir and not step then
+        EllesmereUI.Gradient.Repaint(gtex, gdir, r, g, b, a, er, eg, eb, a)
+        gtex:Show()
+    elseif gtex then
+        gtex:Hide()
+    end
+    if not (step or st.cellsOn) then return end
+    st.cellsOn = true -- before the loop: whatever it shows, the next paint walks
+    for i, c in ipairs(st.gcells) do
+        if step and i <= n then
+            c:SetVertexColor(EllesmereUI.Gradient.Ramp((i - 1) / (n - 1), r, g, b, a, er, eg, eb, a))
+            c:Show()
+        else
+            c:Hide()
+        end
+    end
+    st.cellsOn = step or nil
+end
+
 -- Change-gated live recolor (a few compares per call). The latest color is
 -- always stashed as pend: the creation-window bake reads it (the only write
 -- that always lands) and the lift re-applies it.
-HostRecolor = function(H, powerKey, r, g, b, a)
+HostRecolor = function(H, powerKey, r, g, b, a, gdir, er, eg, eb)
     if H.armed ~= powerKey then return end
     H.pendR, H.pendG, H.pendB, H.pendA = r, g, b, a
+    H.pendDir, H.pendER, H.pendEG, H.pendEB = gdir, er, eg, eb
     local st = H.ph[powerKey]
-    local bft = st and st.bft
-    if not bft then return end -- not built yet: stash only, no write to try
-    if H.lastR == r and H.lastG == g and H.lastB == b and H.lastA == a then return end
-    if pcall(bft.SetVertexColor, bft, r, g, b, a or 1) then
+    if not (st and st.bft) then return end -- not built yet: stash only, no write to try
+    -- The texture keeps ONE alpha for SetAlpha and SetVertexColor, so the host's
+    -- fill opacity travels with every color write (below 1 it stands for the
+    -- color's own alpha, as in the creation-window bake).
+    local fillAlpha = H.syncOpts.fillAlpha
+    if fillAlpha and fillAlpha < 1 then a = fillAlpha end
+    if H.lastR == r and H.lastG == g and H.lastB == b and H.lastA == a and H.lastDir == gdir
+        and H.lastER == er and H.lastEG == eg and H.lastEB == eb then return end
+    if pcall(PaintFill, H, st, r, g, b, a, gdir, er, eg, eb) then
         H.lastR, H.lastG, H.lastB, H.lastA = r, g, b, a
+        H.lastDir, H.lastER, H.lastEG, H.lastEB = gdir, er, eg, eb
     else
         H.dirty = true
         EnsureLift()
@@ -143,11 +254,37 @@ end
 --  Container build (one slot per host+buff, engine-owned end to end)
 -------------------------------------------------------------------------------
 
+-- Duration text look: applied in the creation window, then again on every
+-- Sync (pcall'd there; a denied write re-applies at the restriction lift).
+local function StyleDuration(st, opts)
+    local d, fs = opts.dur, st.dfs
+    local lc = opts.text and opts.text.fontFrom
+    local f, fl
+    if lc and lc.GetFont then
+        local _
+        f, _, fl = lc:GetFont()
+    end
+    fs:SetFont(f or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf",
+        d.size or 11, fl or "OUTLINE")
+    fs:SetTextColor(d.r or 1, d.g or 1, d.b or 1, d.a or 1)
+    local anchor = d.anchor or "RIGHT"
+    fs:ClearAllPoints()
+    fs:SetPoint(anchor, st.dc, anchor, d.x or 0, d.y or 0)
+    st.dc:SetShown(d.shown and true or false)
+end
+
+-- The count formatter's one breakpoint: every value from 0 up in fmt.
+local function CountBreakpoints(fmt)
+    return { { threshold = 0, format = fmt or "%d", step = 1,
+               rounding = Enum.NumericRuleFormatRounding.Down } }
+end
+
 local function BuildHostPhase(H, powerKey, opts)
     local AK = EllesmereUI.AuraKit
     local cfg = PHASES[powerKey]
     local st = H.ph[powerKey]
     if st.container then return end
+    cfg.baked = true -- its spell filter is fixed from here on (SetBuffStacks)
 
     local styleKey = "war:" .. H.key .. ":" .. powerKey
     AK.styles[styleKey] = AK.styles[styleKey]
@@ -168,7 +305,8 @@ local function BuildHostPhase(H, powerKey, opts)
     local g = H.pendG or opts.g or 1
     local b = H.pendB or opts.b or 1
     local a = (H.pendR and (H.pendA or 1)) or opts.a or 1
-    local fillAlpha = opts.fillAlpha or 1
+    -- One alpha per texture: Fill Opacity below 1 stands for the color's own.
+    if opts.fillAlpha and opts.fillAlpha < 1 then a = opts.fillAlpha end
     local ori = opts.ori or "HORIZONTAL"
 
     local container = AK.CreateContainerShell(H.proxy, { point = { "CENTER" } })
@@ -200,10 +338,7 @@ local function BuildHostPhase(H, powerKey, opts)
             end
             bar:SetStatusBarTexture(texPath)
             local bft = bar:GetStatusBarTexture()
-            if bft then
-                bft:SetVertexColor(r, g, b, a)
-                if fillAlpha < 1 then bft:SetAlpha(fillAlpha) end
-            end
+            if bft then bft:SetVertexColor(r, g, b, a) end
             -- ARMORED: an uncaught error here aborts the engine's
             -- CreateFrameBatch and kills the slot; failures land in st.err and
             -- the host's row stays empty for the session.
@@ -233,12 +368,17 @@ local function BuildHostPhase(H, powerKey, opts)
             st.thMask:SetTexture("Interface\\Buttons\\WHITE8x8",
                 "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
             st.thMask:SetAllPoints(bft)
+            st.texPath, st.ori = texPath, ori
+            st.cellN = opts.noTicks and 1 or maxApps
+            -- The painter's stashed Gradient (a failure leaves the flat fill above).
+            if bft and H.pendDir and H.armed == powerKey then
+                pcall(PaintFill, H, st, r, g, b, a, H.pendDir, H.pendER, H.pendEG, H.pendEB)
+            end
             st.thStrips = {}
             for i = 1, 5 do
-                -- Sublevels +1..+5: the StatusBar fill texture draws at
-                -- ARTWORK sublevel 0, and strips below it never render
-                -- (field-proven). Ticks stay above on the +4 sepHost frame.
-                local strip = bar:CreateTexture(nil, "ARTWORK", nil, i)
+                -- Sublevels +2..+6, over the fill (ARTWORK 0, field-proven) and the
+                -- Gradient (+1). Ticks stay above on the +4 sepHost frame.
+                local strip = bar:CreateTexture(nil, "ARTWORK", nil, i + 1)
                 strip:AddMaskTexture(st.thMask)
                 strip:Hide()
                 st.thStrips[i] = strip
@@ -270,23 +410,127 @@ local function BuildHostPhase(H, powerKey, opts)
                     if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter
                        and Enum.NumericRuleFormatRounding then
                         local nf = C_StringUtil.CreateNumericRuleFormatter()
-                        local okB = pcall(nf.SetBreakpoints, nf, {
-                            { threshold = 0, format = "%d", step = 1,
-                              rounding = Enum.NumericRuleFormatRounding.Down },
-                        })
+                        local okB = pcall(nf.SetBreakpoints, nf, CountBreakpoints(opts.text.fmt))
                         if okB then fmt = nf end
                     end
                     button:SetApplicationCount(fs, fmt and { formatter = fmt } or nil)
                     st.tc, st.fs = tc, fs
+                    -- Kept for a format change on Sync (Buff Stack Bar cur/max).
+                    st.cntBtn, st.cntFmt, st.cntFmtStr = button, fmt, opts.text.fmt or "%d"
                     tc:SetShown(opts.text.shown and true or false)
                 end)
                 if not okT then st.textErr = errT end
+            end
+
+            -- Duration text (opts.dur, Buff Stack Bar): engine-stamped
+            -- remaining time. Built hidden when off so turning it on later
+            -- needs no new slot; the font is set before registration.
+            if opts.dur then
+                local okD, errD = pcall(function()
+                    local dc = CreateFrame("Frame", nil, button)
+                    dc:SetAllPoints(button)
+                    dc:SetFrameLevel(button:GetFrameLevel() + 6)
+                    st.dc, st.dfs = dc, dc:CreateFontString(nil, "OVERLAY")
+                    StyleDuration(st, opts)
+                    AK.SetDurationTextSafe(button, st.dfs,
+                        AK.BuildDurationTextOpts(AK.GetDurationFormatter()))
+                end)
+                if not okD then st.durErr = errD end
             end
         end,
     })
     AK.FinishContainer(container, "player")
     st.container = container
     st.built = true
+end
+
+-- Max-stack color (opts.full, Buff Stack Bar): a second one-slot container
+-- whose bar spans applications max-1..max, so the ENGINE fills it only at max
+-- stacks and it then covers the whole row in the chosen color. A container of
+-- its own, so the slot never competes with the main one for the aura.
+local function FullBarOpts(maxApps)
+    local o = { minApplications = maxApps - 1, maxApplications = maxApps }
+    if Enum.StatusBarInterpolation then
+        o.interpolation = Enum.StatusBarInterpolation.Immediate
+    end
+    return o
+end
+
+local function BuildFullOverlay(H, powerKey, opts)
+    local AK = EllesmereUI.AuraKit
+    local cfg = PHASES[powerKey]
+    local st = H.ph[powerKey]
+    if st.fullCont or not H.proxy then return end
+    local styleKey = "war:" .. H.key .. ":" .. powerKey .. ":full"
+    AK.styles[styleKey] = AK.styles[styleKey]
+        or { noRegions = true, width = 1, height = 1 }
+    local maxApps = EffectiveMaxApps(powerKey, cfg)
+    local f = opts.full
+    local ori = opts.ori or "HORIZONTAL"
+    local container = AK.CreateContainerShell(H.proxy, { point = { "CENTER" } })
+    AK.AddSlotToContainer(container, {
+        key = powerKey .. ":full",
+        filter = { "HELPFUL" },
+        candidateFilters = { includeSpellIDs = cfg.include },
+        style = styleKey,
+        extraInit = function(button)
+            button:SetAllPoints(H.proxy)
+            if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
+            if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(false) end
+            local bar = CreateFrame("StatusBar", nil, button)
+            bar:SetAllPoints(button)
+            if ori == "HORIZONTAL" then
+                bar:SetOrientation("HORIZONTAL")
+            else
+                bar:SetOrientation("VERTICAL")
+                bar:SetReverseFill(ori ~= "VERTICAL_UP")
+            end
+            bar:SetStatusBarTexture(opts.texPath or "Interface\\Buttons\\WHITE8x8")
+            local tex = bar:GetStatusBarTexture()
+            if tex then tex:SetVertexColor(f.r or 1, f.g or 1, f.b or 1, f.a or 1) end
+            local ok, err = pcall(button.SetApplicationBar, button, bar, FullBarOpts(maxApps))
+            if not ok then st.fullErr = err; return end
+            st.fullBtn, st.fullBar, st.fullTex, st.fullMax = button, bar, tex, maxApps
+        end,
+    })
+    AK.FinishContainer(container, "player")
+    st.fullCont = container
+end
+
+local function SyncFullOverlay(H, st, powerKey, opts, lvl, wantMax)
+    if not opts.full then
+        if st.fullCont then st.fullCont:Hide() end
+        return
+    end
+    if not st.fullCont then
+        if st.fullQueued or st.fullErr then return end
+        local AK = EllesmereUI.AuraKit
+        st.fullQueued = true
+        AK.QueueBuildJob(function()
+            st.fullQueued = nil
+            local ok, err = pcall(BuildFullOverlay, H, powerKey, opts)
+            if not ok then st.fullErr = err; return end
+            if H.armed == powerKey and H.syncFrame then
+                HostSyncByKey(H, H.syncFrame, powerKey, H.syncOpts)
+            end
+        end, "war:" .. H.key .. ":" .. powerKey .. ":full")
+        return
+    end
+    st.fullCont:SetFrameLevel(lvl + 2)
+    local f = opts.full
+    local ok = true
+    if st.fullTex then
+        ok = pcall(st.fullTex.SetVertexColor, st.fullTex, f.r or 1, f.g or 1, f.b or 1, f.a or 1)
+    end
+    if ok and st.fullBtn and st.fullMax ~= wantMax then
+        ok = pcall(st.fullBtn.SetApplicationBar, st.fullBtn, st.fullBar, FullBarOpts(wantMax))
+        if ok then st.fullMax = wantMax end
+    end
+    if not ok then
+        H.dirty = true
+        EnsureLift()
+    end
+    st.fullCont:Show()
 end
 
 local function EnsureHostBuilt(H, powerKey, opts)
@@ -315,6 +559,64 @@ end
 --  segmented pip look over the one continuous engine fill. Integer counts
 --  land exactly on the boundaries.
 -------------------------------------------------------------------------------
+
+-- Seats region over cell i of n: from tick to tick, the row's ends outside.
+local function SeatCell(H, region, i, n, ori)
+    local host = H.sepHost
+    local a, b = i > 1 and H.seps[i - 1], i < n and H.seps[i]
+    region:ClearAllPoints()
+    if ori == "HORIZONTAL" then
+        region:SetPoint("TOPLEFT", a or host, a and "TOPRIGHT" or "TOPLEFT")
+        region:SetPoint("BOTTOMRIGHT", b or host, b and "BOTTOMLEFT" or "BOTTOMRIGHT")
+    elseif ori == "VERTICAL_UP" then
+        region:SetPoint("BOTTOMLEFT", a or host, a and "TOPLEFT" or "BOTTOMLEFT")
+        region:SetPoint("TOPRIGHT", b or host, b and "BOTTOMRIGHT" or "TOPRIGHT")
+    else
+        region:SetPoint("TOPLEFT", a or host, a and "BOTTOMLEFT" or "TOPLEFT")
+        region:SetPoint("BOTTOMRIGHT", b or host, b and "TOPRIGHT" or "BOTTOMRIGHT")
+    end
+end
+
+-- Per-cell pieces: a frame over the fill for the host's border (sep.styleCell)
+-- and an empty backdrop under it in its own color (sep.emptyAt).
+local function StylePipCells(H, sep, n, ori)
+    local cells, empties = H.cells, H.emptyCells
+    if sep.styleCell then
+        if not cells then cells = {}; H.cells = cells end
+        for i = 1, n do
+            local c = cells[i]
+            if not c then
+                c = CreateFrame("Frame", nil, H.sepHost)
+                c:SetFrameLevel(H.sepHost:GetFrameLevel())
+                cells[i] = c
+            end
+            SeatCell(H, c, i, n, ori)
+            c:Show()
+            sep.styleCell(c)
+        end
+    end
+    if cells then
+        for i = (sep.styleCell and n or 0) + 1, #cells do cells[i]:Hide() end
+    end
+    if sep.emptyAt then
+        if not empties then empties = {}; H.emptyCells = empties end
+        for i = 1, n do
+            local t = empties[i]
+            if not t then
+                t = H.proxy:CreateTexture(nil, "BACKGROUND")
+                empties[i] = t
+                JoinRow(H, t)
+            end
+            SeatCell(H, t, i, n, ori)
+            t:SetColorTexture(sep.emptyAt(n > 1 and (i - 1) / (n - 1) or 0))
+            t:Show()
+        end
+        if H.emptyTex then H.emptyTex:Hide() end
+    end
+    if empties then
+        for i = (sep.emptyAt and n or 0) + 1, #empties do empties[i]:Hide() end
+    end
+end
 
 local function StyleSeparators(H, frame, sp, n)
     if not H.sepHost then
@@ -349,6 +651,7 @@ local function StyleSeparators(H, frame, sp, n)
     if sep.empty then
         if not H.emptyTex then
             H.emptyTex = H.proxy:CreateTexture(nil, "BACKGROUND")
+            JoinRow(H, H.emptyTex)
         end
         local inset = sep.emptyInset or 0
         H.emptyTex:ClearAllPoints()
@@ -414,12 +717,14 @@ local function StyleSeparators(H, frame, sp, n)
         t:Show()
     end
     for i = n, #H.seps do H.seps[i]:Hide() end
+    StylePipCells(H, sep, n, ori)
 end
 
 -------------------------------------------------------------------------------
 --  Threshold strips (proxy-side, engine-driven): threshold/band coloring with
 --  ZERO Lua count reads. A static color strip spans [start-1, cap] of the
---  row; a mask anchored to the ENGINE fill texture's rect clips it to the
+--  row ("Up to" ones end at their last count, where the plain fill takes
+--  over); a mask anchored to the ENGINE fill texture's rect clips it to the
 --  filled region, so the visible part is exactly [start-1, cur] -- the fill
 --  edge performs the comparison C-side. Everything lives on sepHost (outside
 --  the slot subtree): creation, recolor and retire stay legal at any time in
@@ -427,8 +732,22 @@ end
 --  NOTE: the legacy pips flipped the WHOLE fill to the topmost reached band
 --  color; a continuous bar renders bands as RANGES instead, matching the
 --  Ignore Pain bar's range coloring -- the continuous-bar convention.
---  "Up to" (reverse) modes have no engine expression and render nothing.
 -------------------------------------------------------------------------------
+
+-- On Sync: the stepped Gradient follows the row's stack count and size.
+local function SyncGradient(H, st, n)
+    if st.cellN ~= n then
+        st.cellN = n
+        if H.pendDir then
+            H.lastR = nil -- force the change gate open
+            HostRecolor(H, H.armed, H.pendR, H.pendG, H.pendB, H.pendA,
+                H.pendDir, H.pendER, H.pendEG, H.pendEB)
+        end
+    elseif st.cellsOn and not pcall(LayoutCells, H, st, n) then
+        H.dirty = true
+        EnsureLift()
+    end
+end
 
 local function StyleThresholds(H, frame, sp, n)
     local st = H.armed and H.ph[H.armed]
@@ -451,32 +770,34 @@ local function StyleThresholds(H, frame, sp, n)
         local len = (vertical and frame:GetHeight() or frame:GetWidth()) or 0
         local used = 0
         for k = 1, #spec do
-            local band = spec[k]
+            local band, stop = spec[k], spec[k].stop
             if band.start and band.start >= 1 and band.start <= n
-               and used < #strips then
+               and not (stop and stop < band.start) and used < #strips then
                 used = used + 1
                 local t = strips[used]
                 t:SetColorTexture(band.r, band.g, band.b, band.a)
                 -- Strip origin measured from the FILL ORIGIN (left; top for
                 -- reversed vertical; bottom for VERTICAL_UP), the separator
-                -- ticks' fractions.
+                -- ticks' fractions. It ends with the row, or at its stop: the
+                -- plain fill shows from there on.
                 local off = len * (band.start - 1) / n
+                local cut = stop and stop < n and len * (n - stop) / n or 0
                 t:ClearAllPoints()
                 if vertical then
                     t:SetPoint("LEFT", st.bar, "LEFT", 0, 0)
                     t:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
                     if ori == "VERTICAL_UP" then
                         t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, off)
-                        t:SetPoint("TOP", st.bar, "TOP", 0, 0)
+                        t:SetPoint("TOP", st.bar, "TOP", 0, -cut)
                     else
                         t:SetPoint("TOP", st.bar, "TOP", 0, -off)
-                        t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
+                        t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, cut)
                     end
                 else
                     t:SetPoint("TOP", st.bar, "TOP", 0, 0)
                     t:SetPoint("BOTTOM", st.bar, "BOTTOM", 0, 0)
                     t:SetPoint("LEFT", st.bar, "LEFT", off, 0)
-                    t:SetPoint("RIGHT", st.bar, "RIGHT", 0, 0)
+                    t:SetPoint("RIGHT", st.bar, "RIGHT", -cut, 0)
                 end
                 t:Show()
             end
@@ -497,14 +818,15 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
     if H.armed ~= powerKey then return end
     local st = H.ph[powerKey]
     local n = (st and st.regMax) or 0
-    -- v1: "Up to" modes render nothing (no engine expression).
-    if reverse then count = nil end
-    if bandReverse then bandOn = false end
+    -- A warrior's bars take every threshold as "From": the settings lock and
+    -- show it so there, whatever a card shared with another class says.
+    reverse = reverse and S.class ~= "WARRIOR" or false
     local inp = H.thIn
     if not inp then inp = { bands = {} }; H.thIn = inp end
     local bn = (bandOn and bands and #bands) or 0
     local changed = inp.mode ~= mode or inp.count ~= count or inp.n ~= n
         or inp.r ~= r or inp.g ~= g or inp.b ~= b or inp.a ~= a or inp.bn ~= bn
+        or inp.rev ~= reverse or inp.bandRev ~= bandReverse
     if not changed and bn > 0 then
         for k = 1, bn do
             local sb, b2 = inp.bands[k], bands[k]
@@ -518,6 +840,7 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
     if not changed then return end
     inp.mode, inp.count, inp.n = mode, count, n
     inp.r, inp.g, inp.b, inp.a, inp.bn = r, g, b, a, bn
+    inp.rev, inp.bandRev = reverse, bandReverse
     local spec = H.thSpecStore
     if not spec then spec = {}; H.thSpecStore = spec end
     local used = 0
@@ -531,7 +854,11 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
             used = used + 1
             local e = spec[used]
             if not e then e = {}; spec[used] = e end
-            e.start = prev + 1
+            -- "From" bands start at their own count, "Up to" ones after the last.
+            e.start = bandReverse and math.max(b2.to or 1, 1) or prev + 1
+            -- Above the last "Up to" band the fill keeps its own color. The
+            -- strips lie over one another, so every one of them ends there.
+            e.stop = not bandReverse and bands[bn].to or nil
             e.r, e.g, e.b = b2.r or 1, b2.g or 1, b2.b or 1
             e.a = b2.a or a or 1
             prev = b2.to or prev
@@ -541,11 +868,12 @@ local function HostThresholds(H, powerKey, mode, count, r, g, b, a,
         -- mode arrives nil and a percent fallback turned "6 stacks" into
         -- start=1). The value|percent mode split belongs to the value
         -- bars, never these two powers.
-        local start = count
         used = 1
         local e = spec[1]
         if not e then e = {}; spec[1] = e end
-        e.start, e.r, e.g, e.b, e.a = start, r or 1, g or 1, b or 1, a or 1
+        -- "Up to": from the first stack to the count, as one "Up to" band.
+        e.start, e.stop = reverse and 1 or count, reverse and count or nil
+        e.r, e.g, e.b, e.a = r or 1, g or 1, b or 1, a or 1
     end
     for i = used + 1, #spec do spec[i] = nil end
     H.thSpec = (used > 0) and spec or nil
@@ -564,7 +892,9 @@ local function HostGate(H)
 end
 
 HostSyncByKey = function(H, frame, powerKey, opts)
-    if S.class ~= "WARRIOR" then return end
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: Soul Fragments pass there too.
+    if S.class ~= "WARRIOR" and powerKey ~= "BUFF_STACKS"
+       and not (EllesmereUI.IS_122 == true and powerKey == "SOUL_FRAGMENTS_VENGEANCE") then return end
     local cfg = powerKey and PHASES[powerKey]
     if not (cfg and frame and opts) then
         HostGate(H)
@@ -617,17 +947,23 @@ HostSyncByKey = function(H, frame, powerKey, opts)
             EnsureLift()
         end
     end
-    StyleSeparators(H, opts.manualAttach and H.proxy or frame, opts, st.regMax or wantMax)
+    -- noTicks: one cell, so no boundaries (one continuous bar).
+    StyleSeparators(H, opts.manualAttach and H.proxy or frame, opts,
+        opts.noTicks and 1 or (st.regMax or wantMax))
     -- Stashed for mid-session threshold restyles (settings edit between
     -- Syncs); NOT a resize-heal mechanism.
     H.lastStyleFrame = opts.manualAttach and H.proxy or frame
     H.lastStyleOpts = opts
     H.lastStyleN = st.regMax or wantMax
     StyleThresholds(H, H.lastStyleFrame, opts, H.lastStyleN)
+    SyncGradient(H, st, opts.noTicks and 1 or H.lastStyleN)
     -- +4, not +1..+3: the engine subtree stacks container(+1) -> slot button
     -- -> fill bar, so the fill paints around +2/+3 (its exact level cannot be
     -- read back; the Ebon Might driver clears it with the same margin).
-    H.sepHost:SetFrameLevel(lvl + 4)
+    -- The max-stack overlay container sits one above (+2), so its fill paints
+    -- around +3/+4 and the ticks move to +5 over it.
+    SyncFullOverlay(H, st, powerKey, opts, lvl, st.regMax or wantMax)
+    H.sepHost:SetFrameLevel(lvl + (opts.full and 5 or 4))
     -- Count text visibility rides every Sync (the carrier is ours to toggle;
     -- the fontstring itself is engine-fed). Denied writes defer to the lift.
     if st.tc and opts.text then
@@ -635,6 +971,23 @@ HostSyncByKey = function(H, frame, powerKey, opts)
             H.dirty = true
             EnsureLift()
         end
+    end
+    -- Count format (Buff Stack Bar: "%d" or cur/max) follows the settings:
+    -- the kept formatter takes the new breakpoint and is handed back.
+    local wantFmt = opts.text and (opts.text.fmt or "%d")
+    if st.cntFmt and wantFmt and st.cntFmtStr ~= wantFmt then
+        local ok = pcall(st.cntFmt.SetBreakpoints, st.cntFmt, CountBreakpoints(wantFmt))
+            and pcall(st.cntBtn.SetApplicationCount, st.cntBtn, st.fs, { formatter = st.cntFmt })
+        if ok then
+            st.cntFmtStr = wantFmt
+        else
+            H.dirty = true
+            EnsureLift()
+        end
+    end
+    if st.dfs and opts.dur and not pcall(StyleDuration, st, opts) then
+        H.dirty = true
+        EnsureLift()
     end
     H.proxy:Show()
     -- Only one phase is ever armed per host; park the others so a spec swap
@@ -658,9 +1011,15 @@ end
 _G._EWC = {
     -- opts: { texPath, r,g,b,a, fillAlpha, ori ("HORIZONTAL"/"VERTICAL"/
     -- "VERTICAL_UP"), manualAttach, sep = { r,g,b,a, w, cellW, gap, pad,
-    -- stretch, empty = {r,g,b,a}, emptyInset }, text = { fontFrom, r,g,b,
-    -- anchor, x, y, shown }, plus any legacy gap-color fields
-    -- (gapColorEnabled/darkTheme/barBg*/pipOrientation/pipSpacing).
+    -- stretch, empty = {r,g,b,a}, emptyInset, styleCell(cell), emptyAt(t 0..1)
+    -- -> r,g,b,a }, text = { fontFrom, r,g,b,
+    -- anchor, x, y, shown, fmt (a count format, "%d/5") }, cellCoords(tex,
+    -- first, last, ori) (one texture across a stepped Gradient's cells; nil =
+    -- one per cell), plus any legacy
+    -- gap-color fields (gapColorEnabled/darkTheme/barBg*/pipOrientation/
+    -- pipSpacing). Buff Stack Bar only: noTicks (one continuous cell), full =
+    -- { r,g,b,a } (the max-stack color overlay), dur = { shown, size, anchor,
+    -- x, y, r,g,b,a } (the duration text).
     Sync = function(hostKey, frame, powerKey, opts)
         HostSyncByKey(Host(hostKey), frame, powerKey, opts)
     end,
@@ -679,15 +1038,34 @@ _G._EWC = {
     EngineOn = function(hostKey, powerKey)
         return HostEngineOn(S.hosts[hostKey], powerKey)
     end,
-    Recolor = function(hostKey, powerKey, r, g, b, a)
+    -- gdir/er/eg/eb: the fill Gradient's direction and end color (nil = flat).
+    Recolor = function(hostKey, powerKey, r, g, b, a, gdir, er, eg, eb)
         local H = S.hosts[hostKey]
-        if H then HostRecolor(H, powerKey, r, g, b, a) end
+        if H then HostRecolor(H, powerKey, r, g, b, a, gdir, er, eg, eb) end
     end,
     -- Talent-aware registration cap for a power key (0 for unknown keys) --
     -- consumers size their layouts from this so geometry and fill scale agree.
     MaxApps = function(powerKey)
         local cfg = PHASES[powerKey]
         return cfg and EffectiveMaxApps(powerKey, cfg) or 0
+    end,
+    -- Buff Stack Bar (WoW Forever, opt-in): the phase comes from the user's
+    -- spell and cap. The spell is baked into the slot filter at build, so
+    -- once built a new spell lands on the next /reload (BuffStacksPending);
+    -- the cap re-registers on Sync.
+    SetBuffStacks = function(spellID, maxApps)
+        local cfg = PHASES.BUFF_STACKS
+        if not cfg then
+            PHASES.BUFF_STACKS = { maxApps = maxApps, include = { [spellID] = true } }
+            return
+        end
+        cfg.maxApps = maxApps
+        if not cfg.baked then cfg.include = { [spellID] = true } end
+    end,
+    -- True when the built bar tracks another spell than spellID.
+    BuffStacksPending = function(spellID)
+        local cfg = PHASES.BUFF_STACKS
+        return (cfg and cfg.baked and not cfg.include[spellID]) and true or false
     end,
     -- Create-on-demand proxy handle for manualAttach hosts: they position and
     -- size it, then call Sync with the same frame and opts.manualAttach.

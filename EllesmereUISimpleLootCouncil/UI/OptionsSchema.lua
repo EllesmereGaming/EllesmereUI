@@ -119,10 +119,12 @@ local function Responses()
 
         nameLabel = T["Button %d"], addText = T["Add response"],
         autorollText = T["Autoroll"],
+        requireNoteText = T["Require Note"],
 
         sessionLocked = function() return addon.Session:IsRunning() end,
         sessionLockedText = T["Response buttons locked while loot session is active"],
         autorollHelp = T["A player who picks this response gets a roll on the council table automatically."],
+        requireNoteHelp = T["A player cannot pick this response for an item until they have entered a note for it."],
         list = function() return addon.db.responses end,
         entry = function(index) return addon.db.responses[index] end,
 
@@ -180,6 +182,12 @@ local function Responses()
         setAutoroll = function(entry, on)
             if addon.Session:IsRunning() then return false end
             entry.autoroll = on and true or nil
+            addon.Council:RequestBroadcast()
+        end,
+
+        setRequireNote = function(entry, on)
+            if addon.Session:IsRunning() then return false end
+            entry.requireNote = on and true or nil
             addon.Council:RequestBroadcast()
         end,
 
@@ -788,6 +796,30 @@ local function MainButtons()
         historyText = T["Loot history"],
         historyDesc = T["Every award, and the loot each raider has had."],
         openHistory = function() addon.UI.HistoryFrame:Open() end,
+
+        toggleHistory = function() addon.UI.HistoryFrame:Toggle() end,
+        responseDesc = function()
+            if not addon.Session:IsRunning() then return T["No loot session running."] end
+            if addon.UI.VoterFrame:HasQuestions() then return T["Session running - answer for your loot."] end
+            return T["Nothing in this session is waiting for your answer."]
+        end,
+        responseDisabled = function()
+            if not addon.Session:IsRunning() then return T["No loot session is running at the moment."] end
+            if not addon.UI.VoterFrame:HasQuestions() then
+                return T["Nothing in this session is waiting for your answer."]
+            end
+        end,
+
+
+        councilPulse = function() return Live() and OpensCouncil() and true or false end,
+        responsePulse = function() return not OpensCouncil() and addon.UI.VoterFrame:HasQuestions() end,
+        councilDesc = function()
+            return Live() and T["Session running - open the council window."] or T["Open the council window."]
+        end,
+        councilDisabled = function()
+            if not OpensCouncil() then return T["Requires you to be the Loot Master or on the council."] end
+        end,
+        openCouncil = function() addon.UI.MLFrame:Open() end,
     }
 end
 
@@ -1137,7 +1169,8 @@ local function Build()
         { id = "versions", text = T["Raid versions"],
             onClick = function() addon.UI.VersionFrame:Toggle() end },
         { id = "csv", text = T["Export CSV"],
-            onClick = function() addon.ShowHistoryCSV() end },
+
+            onClick = function(button) addon.ShowHistoryCSV(nil, button) end },
     }
 
     byId = {}

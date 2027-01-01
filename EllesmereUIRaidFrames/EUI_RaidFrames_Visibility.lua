@@ -345,6 +345,11 @@ ns._RFVisWanted = function()
     return false, true
 end
 
+-- Show Self in Raid: your own party-style frame while the raid frames are up.
+ns._RaidSelfWanted = function()
+    return db.profile.partyShowSelfInRaid == true and IsInRaid() and not ns._PartyInRaid()
+end
+
 -- Secure visibility drivers on both containers: the containers are implicitly
 -- protected (secure headers inside), so only secure code can show or hide them
 -- in combat, and a driver re-checks its macro every 0.2 s on its own. A group
@@ -387,6 +392,30 @@ ns._RFSyncVisDrivers = function()
         RegisterStateDriver(containerFrame, "visibility", r)
         ns._rfRaidVisMacro = r
     end
+    -- Show Self in Raid: the party container shows in any group, its header
+    -- keeps out of a raid and your own button takes over there.
+    -- The raid hide goes on the plain frame over the header and the self button:
+    -- a driver writes statehidden on its frame every 0.2 s, and on the header that
+    -- write re-runs its whole update.
+    local me, hider = ns._partyRaidSelfButton, ns._partyHider
+    if me and hider and s.partyShowSelfInRaid then
+        p = M.party.arena[s.partyShowWhenSolo and true or false]
+        local h, b = M.party[mode][true], M.raid[mode][false]
+        if ns._rfSelfHiderMacro ~= h then
+            RegisterStateDriver(hider, "visibility", h)
+            ns._rfSelfHiderMacro = h
+        end
+        if ns._rfSelfBtnMacro ~= b then
+            RegisterStateDriver(me, "visibility", b)
+            ns._rfSelfBtnMacro = b
+        end
+    elseif ns._rfSelfBtnMacro then
+        UnregisterStateDriver(hider, "visibility")
+        UnregisterStateDriver(me, "visibility")
+        ns._rfSelfHiderMacro, ns._rfSelfBtnMacro = nil, nil
+        hider:Show()
+        me:Hide()
+    end
     if ns._rfPartyVisMacro ~= p then
         RegisterStateDriver(pc, "visibility", p)
         ns._rfPartyVisMacro = p
@@ -417,7 +446,7 @@ local function UpdateVisibility()
     -- above) and heals any case where alpha was left at 0 with the flags cleared.
     -- Gated on the party-preview flag too so a raid-visibility recompute never
     -- un-hides the raid container behind an active party preview.
-    if not ns._sizePreviewTier and not ns._partyPvActive then containerFrame:SetAlpha(1) end
+    if not ns._partyPvActive then containerFrame:SetAlpha(1) end
 
     local s = db.profile
     -- Arena and Small Raid mode hide the raid frames. The player is in a raid

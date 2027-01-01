@@ -21,7 +21,7 @@ do
     -- Modules that should NOT get a sync icon (no per-profile settings; Loadout
     -- Manager and Simple Loot Council keep stores of their own)
     local SYNC_EXEMPT = { EllesmereUIPartyMode = true,
-        EllesmereUISimpleLootCouncil = true }
+        EllesmereUISimpleLootCouncil = true, EllesmereUIWispAndRuin = true }
     EllesmereUI._syncExempt = SYNC_EXEMPT
 
     -- Modules with a sync icon but no per-profile data (always "synced"). BlizzardSkin hosts
@@ -44,6 +44,7 @@ do
     -- Merged exclusions for ONE src->dst copy: static registry plus every setting EITHER
     -- profile holds a spec/conditional OVERRIDE entry for (override-owned keys never sync --
     -- the override system owns them; a pushed blob would drift from the dest's recorded values).
+    -- An owned setting's companion key (PxCo in EllesmereUI_SpecOverrides.lua) stays with it.
     -- PURE READ of profile tables only (no override store creation/harvest/apply/capture).
     -- Returns staticEx unchanged (zero alloc) when neither profile has override data, else a
     -- fresh table (shared registry never mutated); callers pcall and fall back to staticEx on error.
@@ -69,7 +70,9 @@ do
                                     local f, path = fkey:match("^([^\31]+)\31(.*)$")
                                     if f == folder and path and path ~= "" then
                                         ensure()
-                                        merged[path:gsub("\30", ".")] = true
+                                        merged[path:gsub("\30", ".")] = "override"
+                                        local mate = EUI_NS._soInternals.PxCo.Partner(path)
+                                        if mate then merged[mate:gsub("\30", ".")] = "override" end
                                     end
                                 end
                             end
@@ -108,10 +111,43 @@ do
                     ensure()
                     merged.dmDebuff = true
                 end
+            elseif folder == "EllesmereUIUnitFrames" then
+                -- Per-spec aura bars sit two lists deep (bucket, then bar), one deeper than a
+                -- wildcard reaches: name each bucket's bar lists.
+                local blob = prof.addons and prof.addons[folder]
+                local pab = blob and blob.playerAuraBars
+                local buckets = pab and pab.pabSpecBars
+                if type(buckets) == "table" then
+                    for key in pairs(buckets) do
+                        ensure()
+                        merged["playerAuraBars.pabSpecBars." .. key .. ".buffBars.*.pos"] = true
+                        merged["playerAuraBars.pabSpecBars." .. key .. ".debuffBars.*.pos"] = true
+                    end
+                end
             end
         end
         addProf(srcProf)
         addProf(dstProf)
+        if folder == "EllesmereUIQuickdraw" then
+            -- Each action menu's Fixed Position sits one table deeper than a wildcard reaches:
+            -- name the menus the source has (nothing saved = the default one). Menus go by number
+            -- alone: with one removed the rest have moved up, and their spots come from the source.
+            local function Menus(prof)
+                local blob = prof and prof.addons and prof.addons[folder]
+                local menus, count = blob and blob.palettes or { {} }, 0
+                for _ in pairs(menus) do count = count + 1 end
+                return menus, count
+            end
+            local menus, count = Menus(srcProf)
+            local _, had = Menus(dstProf)
+            if count >= had then
+                for index in pairs(menus) do
+                    ensure()
+                    merged["palettes." .. index .. ".appearance.posX"] = true
+                    merged["palettes." .. index .. ".appearance.posY"] = true
+                end
+            end
+        end
         return merged or staticEx
     end
 
@@ -184,16 +220,74 @@ do
         return false
     end
 
+    -- Bar and window lists a source can lack without having removed anything: a module that is
+    -- off on this character pushes its stored data, which leaves out what sits at its default.
+    local KEPT_LISTS = { ["bars"] = true, ["cdmBars.bars"] = true, ["dm.windows"] = true }
+
+    -- Drops dst[k], which the source no longer has. A section with registered exclusions in it
+    -- keeps those values alone (a position stays, the settings beside it go); one of the lists
+    -- above, or one that holds an override-owned path, is kept whole.
+    local function DropMissing(dst, k, exclusions, fullKey)
+        if exclusions[fullKey] then return end
+        local pre = fullKey .. "."
+        local held = false
+        for exKey, kind in pairs(exclusions) do
+            if exKey:sub(1, #pre) == pre then
+                if kind == "override" then return end
+                held = true
+            end
+        end
+        if held and KEPT_LISTS[fullKey] then return end
+        local v = dst[k]
+        if held and type(v) == "table" then
+            for ck in pairs(v) do DropMissing(v, ck, exclusions, pre .. tostring(ck)) end
+            if next(v) ~= nil then return end
+        end
+        dst[k] = nil
+    end
+
+    -- What names a list entry wherever it stands: an aura bar's or Data Bar's id, a Cooldown
+    -- Manager bar's key.
+    local function EntryId(e)
+        return type(e) == "table" and (e.id or e.key) or nil
+    end
+
+    -- Lines a list of named bars up with the source's, so each bar's excluded values follow the
+    -- bar when one before it was removed. A source bar this list lacks takes the entry in its
+    -- place, unless that one is another of the source's bars.
+    local function AlignById(srcList, dstList, deepCopy)
+        local srcIds, old, byId = {}, {}, {}
+        for _, e in pairs(srcList) do
+            local id = EntryId(e)
+            if id then srcIds[id] = true end
+        end
+        if next(srcIds) == nil then return end
+        for ck, e in pairs(dstList) do
+            old[ck] = e
+            local id = EntryId(e)
+            if id then byId[id] = e end
+        end
+        for ck, e in pairs(srcList) do
+            local id = EntryId(e)
+            if id then
+                local own, here = byId[id], old[ck]
+                if not own and type(here) == "table" and not srcIds[EntryId(here)] then own = here end
+                -- A copy: its old place can stay too, held by an override-owned path.
+                if own and own ~= here then own = deepCopy(own) end
+                dstList[ck] = own or {}
+            end
+        end
+    end
+
     -- Exclusion-aware deep overlay for destinations with existing data: writes src into dst
     -- leaf-by-leaf wherever an exclusion path (flat/dotted/wildcard) touches the subtree, so
     -- excluded keys keep dest values (replacing a parent whole would delete them).
     function EllesmereUI._SelectiveOverlay(src, dst, exclusions, deepCopy, parentPath)
         -- Mirror deletions, as the full copy does: drop dest keys the source no
-        -- longer has, unless they hold excluded data.
+        -- longer has, down to the excluded data in them.
         for k in pairs(dst) do
             if src[k] == nil then
-                local fullKey = parentPath and (parentPath .. "." .. tostring(k)) or tostring(k)
-                if not HoldsExclusion(exclusions, fullKey) then dst[k] = nil end
+                DropMissing(dst, k, exclusions, parentPath and (parentPath .. "." .. tostring(k)) or tostring(k))
             end
         end
         for k, v in pairs(src) do
@@ -218,6 +312,7 @@ do
                         -- Merge each sub-table, preserving excluded child keys
                         if type(dst[k]) ~= "table" then dst[k] = {} end
                         local dstContainer = dst[k]
+                        AlignById(v, dstContainer, deepCopy)
                         for ck in pairs(dstContainer) do
                             if v[ck] == nil
                                and not HoldsExclusion(exclusions, fullKey .. "." .. tostring(ck)) then
@@ -278,6 +373,22 @@ do
         local targets = EllesmereUIDB.syncedModules[folder]
         if type(targets) == "table" then return targets end
         return {}
+    end
+
+    -- The profiles the active one's next push writes a module to, A-Z: empty unless it is
+    -- in the module's group and holds data for it (SyncModuleToProfiles' own conditions).
+    function EUI_NS.SyncPushTargets(folder)
+        local names = {}
+        local active = EllesmereUI.GetActiveProfileName()
+        if not EllesmereUI.IsProfileSynced(folder, active) then return names end
+        local profiles = EllesmereUIDB.profiles
+        local src = profiles[active]
+        if not (src and src.addons and src.addons[folder]) then return names end
+        for name in pairs(EllesmereUI.GetSyncedProfiles(folder)) do
+            if name ~= active and profiles[name] then names[#names + 1] = name end
+        end
+        table.sort(names)
+        return names
     end
 
     -- Check if ANY profile is synced for a module (for icon state)
@@ -345,6 +456,14 @@ do
         local srcProf = EllesmereUIDB.profiles[srcName]
         local srcData = srcProf and srcProf.addons and srcProf.addons[folder]
         if not srcData then return end
+        -- A stored profile leaves out what sits at its default: complete a copy, or those
+        -- settings would count as removed.
+        srcData = DeepCopy(srcData)
+        for _, rdb in ipairs(EllesmereUI.Lite._dbRegistry or {}) do
+            if rdb.folder == folder and rdb._profileDefaults then
+                EllesmereUI.Lite.DeepMergeDefaults(srcData, rdb._profileDefaults)
+            end
+        end
 
         local staticEx = syncExclusions[folder]
         local exFn = EllesmereUI._SyncExclusionsWithOverrides
@@ -434,6 +553,7 @@ end
 EllesmereUI.RegisterSyncExclusions("EllesmereUIActionBars", {
     "barPositions",
     "bars.*.growDirection",
+    "bars.*.flyoutDirection",
     "bars.*.orientation",
     "bars.*.buttonWidth",
     "bars.*.buttonHeight",
@@ -457,6 +577,21 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIUnitFrames", {
     "pet.frameWidth", "pet.healthHeight",
     "focus.frameWidth", "focus.healthHeight",
     "boss.frameWidth", "boss.healthHeight",
+    -- Cast bar and power bar sizes (a power bar's width: while it is detached)
+    "player.playerCastbarWidth", "player.playerCastbarHeight", "player.powerWidth", "player.powerHeight",
+    "target.castbarWidth", "target.castbarHeight", "target.powerWidth", "target.powerHeight",
+    "playerTarget.playerCastbarWidth", "playerTarget.playerCastbarHeight",
+    "playerTarget.castbarWidth", "playerTarget.castbarHeight",
+    "playerTarget.powerWidth", "playerTarget.powerHeight",
+    "targettarget.powerWidth", "targettarget.powerHeight",
+    "focustarget.powerWidth", "focustarget.powerHeight",
+    "pet.castbarWidth", "pet.castbarHeight", "pet.powerWidth", "pet.powerHeight",
+    "focus.castbarWidth", "focus.castbarHeight", "focus.powerWidth", "focus.powerHeight",
+    "boss.castbarWidth", "boss.castbarHeight", "boss.powerWidth", "boss.powerHeight",
+    -- Player Aura Bars (the per-spec bars: _SyncExclusionsWithOverrides)
+    "playerAuraBars.buffsPos", "playerAuraBars.debuffsPos",
+    "playerAuraBars.customBuffBars.*.pos",
+    "playerAuraBars.customDebuffBars.*.pos",
 })
 
 EllesmereUI.RegisterSyncExclusions("EllesmereUICooldownManager", {
@@ -467,10 +602,14 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUICooldownManager", {
     "cdmBars.bars.*.rowGrowDirection",
     "cdmBars.bars.*.spacing",
     "cdmBars.bars.*.verticalOrientation",
+    -- Grow direction pairs with the orientation (Down / Up lay a bar out as a column).
+    "cdmBars.bars.*.growDirection",
     "cdmBars.bars.*.anchorTo",
     "cdmBars.bars.*.anchorPosition",
     "cdmBars.bars.*.anchorOffsetX",
     "cdmBars.bars.*.anchorOffsetY",
+    "cdmBars.bars.*.addOffsetX",  -- Additional Bar Offset
+    "cdmBars.bars.*.addOffsetY",
     "cdmBars.bars.*.keybindOffsetX",
     "cdmBars.bars.*.keybindOffsetY",
     "cdmBars.bars.*.keybindAnchor",
@@ -480,6 +619,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUICooldownManager", {
     "rotationAssistIcon.keybindAnchor",
     "rotationAssistIcon.keybindOffsetX",
     "rotationAssistIcon.keybindOffsetY",
+    "tbbGlobalGroups.*.pos",  -- Tracking Bar groups shared by every spec
 })
 
 EllesmereUI.RegisterSyncExclusions("EllesmereUIResourceBars", {
@@ -491,21 +631,45 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIResourceBars", {
     "totemBar.iconSize", "totemBar.spacing", "totemBar.unlockPos",
     "callTotemBar.iconSize", "callTotemBar.spacing", "callTotemBar.unlockPos",
     "general.anchorX", "general.anchorY", "general.orientation",
+    "health.unlockPos", "primary.unlockPos", "secondary.unlockPos", "gcdBar.unlockPos",
+    "swingTimer.unlockPos", "arcaneSoul.unlockPos", "mirrorTimer.unlockPos",
+    -- Where the position sliders place a bar that was never dragged
+    "gcdBar.anchorX", "gcdBar.anchorY", "swingTimer.anchorX", "swingTimer.anchorY",
 })
 
 EllesmereUI.RegisterSyncExclusions("EllesmereUIAuraBuffReminders", {
     "unlockPos",
     "display.xOffset", "display.yOffset",
+    "raidOverview.pos",
+    "consumables.rcManaWarnX", "consumables.rcManaWarnY",  -- ready check mana warning
 })
 
 EllesmereUI.RegisterSyncExclusions("EllesmereUIRaidFrames", {
     "unlockPos",
+    "partyUnlockPos",
+    "healerMana.unlockPos",
+    "playerGroup.unlockPos",
+    -- Free Move spots (the pet frames keep one per tab as well)
+    "friendlyBoss.freePos",
+    "extraFrames.freePos", "extraFrames.freeRect",
+    "petFrames.freePos", "petFrames.freeRect",
+    "petFrames.party_freePos", "petFrames.party_freeRect",
+    "petFrames.raid_freePos", "petFrames.raid_freeRect",
 })
 
 EllesmereUI.RegisterSyncExclusions("EllesmereUIMythicTimer", {
     "standalonePos",
     "scale",
     "frameWidth",
+    "kickTracker.barPos",
+    "tsb.pos",
+    "tfb.target.pos", "tfb.focus.pos",
+    "runSummary.position",
+})
+
+EllesmereUI.RegisterSyncExclusions("EllesmereUIQuestTracker", {
+    "questTracker.position",   -- Blizzard's tracker
+    "questTracker.customPos",  -- the Custom Quest Tracker
 })
 
 -- Dragon Riding HUD position (unlockPos) stays per-profile on sync, like every module.
@@ -514,8 +678,8 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDragonRiding", {
 })
 
 -- QoL Secondary Stats/FPS/Target Distance/alert positions, the cursor slice (GCD ring, cast circle, at
--- profile.cursor) and the Battle Res, Bloodlust, Loot Roll Frame and Waypoint Arrow positions stay per-profile on
--- sync: exported intact, never push-overwritten.
+-- profile.cursor) and the Battle Res, Bloodlust, Loot Roll Frame, Waypoint Arrow, Raid Tools, Self Combat Text and
+-- Movement Alert positions stay per-profile on sync: exported intact, never push-overwritten.
 EllesmereUI.RegisterSyncExclusions("EllesmereUIQoL", {
     "secondaryStatsPos",
     "fpsPos",
@@ -524,12 +688,20 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIQoL", {
     "combatAlertPos",
     "groupDeathAlertPos",
     "durWarnPos",
+    "durWarnYOffset",  -- the Durability Warning's height while it was never dragged
     "cursor.gcd.pos",
     "cursor.castCircle.pos",
+    "cursor.crosshairXOffset", "cursor.crosshairYOffset",  -- from the screen's center
     "battleRes.pos",
     "bloodlust.pos",
     "lootRolls.pos",
     "waypointArrow.pos",
+    "raidTools.pos", "raidTools.buffCheckPos",
+    "selfCombatText.pos",
+    -- Field by field: these tables hold the alert's width and height too, which sync
+    "movementAlert.pos.point", "movementAlert.pos.relPoint", "movementAlert.pos.x", "movementAlert.pos.y",
+    "movementAlert.tsPos.point", "movementAlert.tsPos.relPoint", "movementAlert.tsPos.x", "movementAlert.tsPos.y",
+    "movementAlert.gwPos.point", "movementAlert.gwPos.relPoint", "movementAlert.gwPos.x", "movementAlert.gwPos.y",
 })
 
 -- Minimap settings nest under profile.minimap.
@@ -545,6 +717,7 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIChat", {
     "chat.chatWidth",      -- unlock resize-handle width
     "chat.chatHeight",     -- unlock resize-handle height
     "chat.toastPosition",  -- BNet toast unlock position
+    "chat.whisperAlertPosition",  -- Whisper Alert unlock position
     "chat.iconPositions",  -- per-sidebar-icon shift-drag offsets
 })
 
@@ -554,6 +727,13 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDamageMeters", {
     "dm.windows.*.position",  -- per-window drag position
     "dm.windows.*.width",     -- per-window drag-resize width
     "dm.windows.*.height",    -- per-window drag-resize height
+    "dm.spellHistory.iconPos", "dm.spellHistory.barPos",
+})
+
+-- Fixed Position of the action menus: the shared value a menu falls back to (each menu's own:
+-- _SyncExclusionsWithOverrides).
+EllesmereUI.RegisterSyncExclusions("EllesmereUIQuickdraw", {
+    "posX", "posY",
 })
 
 -- DataBars per-bar geometry lives in the top-level bars array (wildcard shape as ActionBars).
@@ -566,7 +746,8 @@ EllesmereUI.RegisterSyncExclusions("EllesmereUIDataBars", {
 
 -- Bags is the one auto-synced module: without this the bank position mirrors across profiles.
 EllesmereUI.RegisterSyncExclusions("EllesmereUIBags", {
-    "bankPosition",  -- bank window drag position
+    "bankPosition",     -- bank window drag position
+    "bankCornerPoint",  -- the corner named for that position (Bank Corner)
 })
 
 -------------------------------------------------------------------------------
@@ -1214,14 +1395,16 @@ do
                 return
             end
 
-            -- New members joining: confirm with a seed picker; default = an existing member
-            -- on update (newcomers adopt group settings), active on create.
+            -- New members joining: confirm with a seed picker; default on update = the
+            -- active profile if already a member (the others get its latest changes only at
+            -- logout or a profile switch), else the first existing member (newcomers, the
+            -- active one included, adopt group settings); active on create.
             local memberOrder = {}
             for _, name in ipairs(allProfiles) do
                 if targets[name] then memberOrder[#memberOrder + 1] = name end
             end
-            local defaultSeed
-            if hadGroup then
+            local defaultSeed = targets[active] and currentSynced[active] and active
+            if not defaultSeed and hadGroup then
                 for _, name in ipairs(memberOrder) do
                     if currentSynced[name] then defaultSeed = name; break end
                 end

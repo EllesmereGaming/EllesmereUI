@@ -141,10 +141,10 @@ local function PaintBar(s, DBVal, lineSize, classColor)
             DBVal("customBorderShiftX"), DBVal("customBorderShiftY"),
             "nameplates", sz, nil, EllesmereUI.BorderPx(DBVal("customBorderSizePx"), sz, tex))
     elseif ns.IsBorderEnabled() then
-        local r, g, b = ns.GetBorderColor()
+        local r, g, b, a = ns.GetBorderColor()
         if cls then r, g, b = cls.r, cls.g, cls.b end
         bf:SetFrameLevel(health:GetFrameLevel() + 1)
-        EllesmereUI.ApplyBorderStyle(bf, ns.NP_BorderSize(), r, g, b, 1, "solid")
+        EllesmereUI.ApplyBorderStyle(bf, ns.NP_BorderSize(), r, g, b, a, "solid")
     else
         EllesmereUI.ApplyBorderStyle(bf, 0)
     end
@@ -181,8 +181,9 @@ end
 -- entries on the player sample, the NPCs' and their pets' on the NPC sample,
 -- which becomes a pet for a pet entry. The color comes from the catalog by
 -- that key (EUI_Nameplates_AlliedColors.lua), so a sample can never disagree
--- with a live plate; with no eye on, the sample is the plain unit. Name Only
--- only -- the health bar plate colors its name by its own settings.
+-- with a live plate; with no eye on, the sample is the plain unit. The health
+-- bar sample takes a player relationship's color on its name; the rest are
+-- Name Only's.
 local function PreviewIsPet(key)
     if not (key and ns.Allied and ns.Allied.PreviewTarget) then return false end
     local _, pet = ns.Allied.PreviewTarget(key)
@@ -285,12 +286,23 @@ local function PaintPlayer(s, DB, DBVal, nameOnly, key, tagged)
         or (DBVal("friendlyBelowNameClassColor") and cc or DBVal("friendlyBelowNameColor"))
     if not nameOnly then
         local h = PaintBar(s, DBVal, guild and DBVal("friendlyBelowNameSize"), cc)
-        ns.NP_PaintFriendlyColors(s, "player", DB())
+        ns.NP_PaintFriendlyColors(s, "player", DB(), true)
+        -- A player relationship's eye: its color on the name, as on a live plate
+        -- (and on the guild line under Match Player Name Color).
+        local hr, hg, hb
+        if key and not PreviewIsPet(key) then
+            hr, hg, hb = PreviewColor(key, plateName)
+            s.name:SetTextColor(hr, hg, hb)
+        end
         s.name:SetText(name)
         if guild then
             ns.SetFSFont(s.sub, DBVal("friendlyBelowNameSize"), "OUTLINE, SLUG")
             s.sub:SetFormattedText(body, guild)
-            s.sub:SetTextColor(gc.r, gc.g, gc.b)
+            if hr and DBVal("friendlyBelowNameMatchNameColor") == true then
+                s.sub:SetTextColor(hr, hg, hb)
+            else
+                s.sub:SetTextColor(gc.r, gc.g, gc.b)
+            end
         else
             s.sub:SetText("")
         end

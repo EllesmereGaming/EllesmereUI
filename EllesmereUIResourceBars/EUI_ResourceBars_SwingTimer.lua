@@ -12,6 +12,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   Enum.PlayerSwingType.MainHand | OffHand | Ranged
 -- This file mirrors Blizzard's semantics (which rows exist, when a row restarts,
 -- how out-of-range reads) on EUI's own frames; it never touches Blizzard's.
+-- One exception Blizzard's timer lacks: a Hunter's Main Hand swing restarts the
+-- Ranged row (ResetRanged), as the game restarts Auto Shot on a melee hit.
 --
 -- One frame, up to three ROWS (Main Hand / Off Hand / Ranged) stacked top to
 -- bottom. A row exists while UnitAttackSpeed reports a speed for its slot
@@ -133,14 +135,19 @@ shell:Hide()
 -- built, rows[i] (row frames in ROWS order), byType[swingType] = row, shown (rows
 -- stacked on screen; a combined off hand takes no slot), live (rows mid-swing),
 -- rangeOn[swingType] = bool, sample (unlock mode preview on), moHooked,
+-- moProxy (the frame stand-in the mouseover poll holds), vis (the last visibility
+-- pass's answer: true, "mouseover", or false / nil = hidden),
 -- unlockHooked, lastH (frame height last laid out), queueSpells (this class's
 -- on-next-swing attacks: id, color key + fallback, resolved name), queued (the
 -- entry painted, false = none), meleeOn / repeatOn (auto attack / auto-repeat
 -- on, from the edges), seeded (both read since the highlight came on), active
 -- (the state painted), aimClass (this class's AIM_CLASS),
 -- moveEvents / moving (the movement edges registered / the player moving),
--- ruled (the form or talents ruled the timer out at the last apply, RuledOut).
--- Per row, _rtt (the latency read for its swing) and, on a guide row, _aimAt
+-- ruled (the form or talents ruled the timer out at the last apply, RuledOut),
+-- rSpeed (the last plain ranged speed: Ranged swing durations and plain reads,
+-- read by ResetRanged while the speed read is secret).
+-- Per row, _rtt (the latency read for its swing), _reset (a Ranged row a melee
+-- swing restarted, until its next start or idle) and, on a guide row, _aimAt
 -- (its Stop by point), _aiming and _aimFrom (an aim phase running, and from
 -- when).
 local S = { rows = {}, byType = {}, shown = 0, live = 0, rangeOn = {}, queueSpells = {}, queued = false,
@@ -452,6 +459,7 @@ local function ApplyRangeLook(row, cfg)
     if row._blizzBarBg then row._blizzBarBg:SetAlpha(frameAlpha) end
     if row._classicArt then row._classicArt:SetAlpha(frameAlpha) end
     row._clip:SetAlpha(alpha)
+    if row._queueIcon then row._queueIcon:SetAlpha(alpha) end
     if oor then
         row._tag:SetTextColor(1, 0.1, 0.1, 1)
         row._time:SetTextColor(1, 0.1, 0.1, 1)
@@ -786,7 +794,10 @@ function SyncTimeText(row, cfg)
         phase = "swing"
         if cfg.moveCue and GuideRow(row, cfg) then
             local now = GetTime()
-            if row._end and row._end - now <= (row._rtt or 0) + END_SLACK then
+            if row._reset and not S.repeatOn then
+                -- A melee reset's reload with Auto Shot off: no shot to cue.
+                phase = "blank"
+            elseif row._end and row._end - now <= (row._rtt or 0) + END_SLACK then
                 phase = "go"
             elseif row._aiming or not (row._aimAt and row._start) or now >= row._aimAt - END_SLACK then
                 phase = "still"
@@ -833,6 +844,8 @@ function SyncTimeText(row, cfg)
         row._time:SetText(EllesmereUI.L("Still"))
     elseif phase == "go" then
         row._time:SetText(EllesmereUI.L("Go"))
+    elseif phase == "blank" then
+        row._time:SetText("")
     end
 end
 
@@ -1044,6 +1057,44 @@ local function ApplyRowTag(row, cfg)
     row._tag:SetText(q and (base .. " - " .. q) or base)
 end
 
+-- Queued Attack Icon: the queued attack's icon on the Main Hand row, in the
+-- middle ("center") or at the right end ("right", the countdown moving left of
+-- it). The texture is built on the first queue with the option on.
+local function ApplyRowIcon(row, cfg)
+    if not row._def.queue then return end
+    local pos = cfg.queueIcon
+    local q = (pos == "center" or pos == "right") and S.queued
+    local tex = q and C_Spell.GetSpellTexture(q.id)
+    local icon = row._queueIcon
+    local x, y = -4 + (cfg.timeX or 0), cfg.timeY or 0
+    if not tex then
+        if icon and icon:IsShown() then
+            icon:Hide()
+            row._time:SetPoint("RIGHT", row, "RIGHT", x, y)
+        end
+        return
+    end
+    if not icon then
+        icon = row._textFrame:CreateTexture(nil, "ARTWORK")
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        -- Out of range it dims with the row (ApplyRangeLook keeps it after).
+        icon:SetAlpha(row._clip:GetAlpha())
+        row._queueIcon = icon
+    end
+    local size = math.max(1, row:GetHeight() - 2)
+    icon:SetSize(size, size)
+    icon:SetTexture(tex)
+    icon:ClearAllPoints()
+    if pos == "right" then
+        icon:SetPoint("RIGHT", row, "RIGHT", -1, 0)
+        x = x - size - 1
+    else
+        icon:SetPoint("CENTER", row, "CENTER", 0, 0)
+    end
+    icon:Show()
+    row._time:SetPoint("RIGHT", row, "RIGHT", x, y)
+end
+
 -- Which on-next-swing attack is queued right now (its S.queueSpells entry), or
 -- false. Reads only the names resolved at build; a restricted answer counts as
 -- not queued.
@@ -1069,6 +1120,7 @@ local function PaintQueue(cfg)
         if QueueRow(row._def, cfg) then
             ApplyRowFill(row, cfg)
             ApplyRowTag(row, cfg)
+            ApplyRowIcon(row, cfg)
         end
     end
 end
@@ -1331,6 +1383,7 @@ local function ApplyRowLook(row, cfg, w, h)
     row._time:ClearAllPoints()
     row._time:SetPoint("RIGHT", row, "RIGHT", -4 + (cfg.timeX or 0), cfg.timeY or 0)
     ApplyRowTag(row, cfg)
+    ApplyRowIcon(row, cfg)
     -- A combined off-hand row shows no text; the Main Hand row keeps its own.
     local merged = row._merged
     ApplyRowLabel(row, cfg)
@@ -1421,10 +1474,11 @@ local function ApplyPosition(cfg)
         return
     end
     if EllesmereUI._unlockActive then return end
+    -- A linked timer stays on its link, also before its first saved position.
+    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(UNLOCK_KEY)
+    if anchored and shell:GetLeft() then return end
     local pos = cfg.unlockPos
     if pos and pos.point then
-        local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(UNLOCK_KEY)
-        if anchored and shell:GetLeft() then return end
         local rp = pos.relPoint or pos.point
         local sx, sy = ns.SnapXY(pos.x or 0, pos.y or 0, shell, pos)
         shell:ClearAllPoints()
@@ -1467,12 +1521,45 @@ local function ResetRanged(cfg)
     if not (row and row:IsShown()) then return end
     -- Speeds are secret in combat: fall back to the last plain one
     -- (an Auto Shot's own duration or an out-of-combat read).
+    -- A plain read with no speed is no ranged weapon: nothing to restart.
     local _, _, speed = UnitAttackSpeed("player")
-    if Plain(speed) and type(speed) == "number" and speed > 0 then S.rSpeed = speed else speed = S.rSpeed end
+    if not Plain(speed) then
+        speed = S.rSpeed
+    elseif type(speed) == "number" and speed > 0 then
+        S.rSpeed = speed
+    else
+        return
+    end
     if not speed then return end
     row._due = nil
     StartRow(row, speed, cfg)
     if row._live then row._reset = true end
+end
+
+-- A weapon swap starts every running swing over at the equipped weapon's speed, as Blizzard's timer does.
+-- While that speed is secret only the old weapon's countdown ends: the row is idle until its next swing.
+-- True when a row went idle.
+local function RestartRunning(cfg)
+    local mh, oh, ranged = UnitAttackSpeed("player")
+    local idled = false
+    for i = 1, #S.rows do
+        local row = S.rows[i]
+        if row._live and not row._waiting then
+            local speed = mh
+            if row._def.type == SWING.OffHand then speed = oh
+            elseif row._def.type == SWING.Ranged then speed = ranged end
+            row._due = nil
+            if Plain(speed) and type(speed) == "number" and speed > 0 then
+                local reset = row._reset
+                StartRow(row, speed, cfg)
+                row._reset = reset
+            else
+                IdleRow(row, cfg)
+                idled = true
+            end
+        end
+    end
+    return idled
 end
 
 shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
@@ -1517,6 +1604,8 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
                 row._due = shot
             end
         end
+        -- A melee reset's Text Cue follows the shot: blank while Auto Shot is off.
+        if row and row._reset and row._live then SyncTimeText(row, cfg) end
         SyncWaiting(cfg)
         PaintActive(cfg)
     elseif event == "PLAYER_STARTED_MOVING" then
@@ -1568,16 +1657,18 @@ shell:SetScript("OnEvent", function(self, event, a1, a2, a3)
         -- UNIT_ATTACK_SPEED / PLAYER_ENTERING_WORLD
         if event == "PLAYER_EQUIPMENT_CHANGED" and a1 ~= OFFHAND_SLOT then return end
         if RefreshRows(cfg) then RestyleMarked(cfg) end
+        local idled = event == "WEAPON_SLOT_CHANGED" and RestartRunning(cfg)
         if TracksAttack(cfg) then
             -- A loading screen can end an attack without its edge reaching us.
             if event == "PLAYER_ENTERING_WORLD" then
                 SeedActive()
                 ApplyMoveEvents(cfg)
             end
-            -- A row the weapon change just showed takes its attack's state.
+            -- A row the weapon change just showed or idled takes its attack's state.
             SyncWaiting(cfg)
             PaintActive(cfg)
         end
+        if idled and cfg.hideWhenIdle then ns.ST_UpdateVisibility() end
     end
 end)
 
@@ -1679,18 +1770,33 @@ local function EnsureBuilt()
     end
     -- Mouseover hover-reveal: same plain-table proxy the class/power/health bars
     -- register, gated on the eligibility flag ST_UpdateVisibility maintains.
+    -- S.hovered mirrors the poll's own shown state (true from its Show to its Hide
+    -- or its next ineligible answer): it acts on hover edges only, so a pass that
+    -- hid a hovered timer would leave it hidden under the resting cursor.
     if not S.moHooked and EllesmereUI.RegisterMouseoverTarget then
         S.moHooked = true
         local proxy = {}
+        S.moProxy = proxy
         proxy.GetRect = function() return shell:GetRect() end
         proxy.GetEffectiveScale = function() return shell:GetEffectiveScale() end
         proxy.SetAlpha = function() end
         proxy.EnableMouse = function() end
-        proxy.Show = function() EllesmereUI.SetElementVisibility(shell, true) end
-        proxy.Hide = function() EllesmereUI.SetElementVisibility(shell, false) end
+        -- The poll caches its last active answer: a hover on a timer that has
+        -- since hidden (idle, off) is only noted for the next swing, and leaving
+        -- one that is shown outright (Always, Unlock Mode) hides nothing.
+        proxy.Show = function()
+            S.hovered = true
+            if S.vis then EllesmereUI.SetElementVisibility(shell, true) end
+        end
+        proxy.Hide = function()
+            S.hovered = nil
+            if S.vis == "mouseover" then EllesmereUI.SetElementVisibility(shell, false) end
+        end
         EllesmereUI.RegisterMouseoverTarget(proxy, function()
             local ERB = ns.ERB
-            return ERB and ERB._moEligible and ERB._moEligible[MO_KEY] or false
+            if ERB and ERB._moEligible and ERB._moEligible[MO_KEY] then return true end
+            S.hovered = nil
+            return false
         end)
     end
 end
@@ -1709,6 +1815,7 @@ local function Teardown()
         if row._live then IdleRow(row, cfg) end
         SetRangeCheck(row._def.type, false)
     end
+    S.vis = false
     local ERB = ns.ERB
     if ERB and ERB._moEligible then ERB._moEligible[MO_KEY] = false end
     EllesmereUI.SetElementVisibility(shell, false)
@@ -1829,8 +1936,16 @@ function ns.ST_UpdateVisibility()
         if vis and cfg.hideWhenIdle and S.live == 0 then vis = false end
     end
     ERB._moEligible = ERB._moEligible or {}
-    ERB._moEligible[MO_KEY] = (vis == "mouseover")
-    EllesmereUI.SetElementVisibility(shell, vis == true)
+    -- Neither a swing edge nor a settings apply is a dispatcher event: drop the
+    -- poll's cached answer when the timer turns hoverable or is shown outright.
+    -- An idle timer keeps it, so its next swing shows at once while hovered.
+    local hoverable = vis == "mouseover"
+    if vis and hoverable ~= (ERB._moEligible[MO_KEY] or false) then
+        EllesmereUI.InvalidateMouseoverTarget(S.moProxy)
+    end
+    S.vis = vis
+    ERB._moEligible[MO_KEY] = hoverable
+    EllesmereUI.SetElementVisibility(shell, vis == true or (vis == "mouseover" and S.hovered == true))
 end
 
 -- The color a row's spark paints (by color key), for the options swatch;
@@ -1901,12 +2016,13 @@ function ns.ST_MakeUnlockElement(MK, Rebuild)
 
     if not S.unlockHooked and EllesmereUI.RegisterUnlockModeListener then
         S.unlockHooked = true
-        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, function(active)
+        local function OnUnlock(active)
             -- Sample fill while the movers are up so an idle bar has something
             -- to drag; ST_Apply restores the real state on exit.
             S.sample = active and true or nil
             if ns.ST_Apply then ns.ST_Apply() end
-        end)
+        end
+        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
     end
 
     local function save(key, point, relPoint, x, y)
@@ -1977,6 +2093,7 @@ function ns.ST_MakeUnlockElement(MK, Rebuild)
             cfg.height = v
             Rebuild()
         end,
+        sizeStore = function() return P(), { "width", "height" }, Rebuild end,
         savePos = save, loadPos = load, clearPos = clear, applyPos = apply,
     })
 end

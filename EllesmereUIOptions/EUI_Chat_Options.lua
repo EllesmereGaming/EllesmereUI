@@ -581,6 +581,33 @@ initFrame:SetScript("OnEvent", function(self)
             y = y - h
         end
 
+        -- -- LOOT MESSAGES -----------------------------------------------------
+        _, h = W:SectionHeader(parent, "LOOT MESSAGES", y); y = y - h
+        local lootRow
+        lootRow, h = W:DualRow(parent, y,
+            { type="toggle", text="Only Show Roll Results",
+              tooltip="In dungeons and raids, only shows the result of each loot roll in chat.",
+              getValue=function() return Cfg("lootRollResultsOnly") == true end,
+              setValue=function(v)
+                  Set("lootRollResultsOnly", v)
+                  ECHAT.ApplyLootFilter()
+                  EllesmereUI:RefreshPage()
+              end },
+            EllesmereUI.BlankRowCfg())
+        -- Cog for Only Show Roll Results
+        EllesmereUI.BuildInlineCog(lootRow._leftRegion, {
+            disabled = function() return Cfg("lootRollResultsOnly") ~= true end,
+            disabledTooltip = "Only Show Roll Results",
+            title = "Roll Messages",
+            rows = {
+                { type="toggle", label="Show Dropped Items",
+                  tooltip="Also shows each item as its roll starts.",
+                  get=function() return Cfg("lootRollShowDrops") == true end,
+                  set=function(v) Set("lootRollShowDrops", v) end },
+            },
+        })
+        y = y - h
+
         -- -- IDLE FADE ---------------------------------------------------------
         _, h = W:SectionHeader(parent, "IDLE FADE", y); y = y - h
 
@@ -632,19 +659,22 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function() end,
               disabled=function() return Cfg("idleFadeEnabled") == false end,
               disabledTooltip="Enable Idle Fade" });  y = y - h
+        local wakeItems = {}
+        for _, g in ipairs(ECHAT.IDLE_WAKE_GROUPS or {}) do
+            wakeItems[#wakeItems + 1] = { key = g.key, label = g.label }
+        end
+        local function WakeOn(key)
+            local t = Cfg("idleFadeWake")
+            return t and t[key] == true or false
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(wakeRow._rightRegion, "Also Wake On", wakeItems, WakeOn)
         if not EllesmereUI._prebuilding then
             local rgn = wakeRow._rightRegion
             if rgn._control then rgn._control:Hide() end
-            local wakeItems = {}
-            for _, g in ipairs(ECHAT.IDLE_WAKE_GROUPS or {}) do
-                wakeItems[#wakeItems + 1] = { key = g.key, label = g.label }
-            end
             local wakeDD, wakeRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, wakeItems,
-                function(key)
-                    local t = Cfg("idleFadeWake")
-                    return t and t[key] == true or false
-                end,
+                WakeOn,
                 function(key, v)
                     local t = Cfg("idleFadeWake")
                     if not t then t = {}; Set("idleFadeWake", t) end
@@ -824,6 +854,10 @@ initFrame:SetScript("OnEvent", function(self)
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function() return "__placeholder" end,
               setValue=function() end })
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local function IconOn(k) return Cfg(k) ~= false end
+        EllesmereUI.CompareCheckItems(iconOptionsRow._rightRegion, "Sidebar Icons", sidebarIconItems, IconOn,
+            function() return ECHAT.ResolveSidebarIconOrder and ECHAT.ResolveSidebarIconOrder() or {} end)
         if not EllesmereUI._prebuilding then
             local rightRgn = iconOptionsRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
@@ -834,7 +868,7 @@ initFrame:SetScript("OnEvent", function(self)
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 rightRgn, 210, rightRgn:GetFrameLevel() + 2,
                 sidebarIconItems,
-                function(k) return Cfg(k) ~= false end,
+                IconOn,
                 function(k, v)
                     if v and ECHAT.SidebarIconExists and not ECHAT.SidebarIconExists(k) then
                         pendingIconReload = true
@@ -868,13 +902,30 @@ initFrame:SetScript("OnEvent", function(self)
             rightRgn._lastInline = nil
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
         end
+        -- Inline cog on Sidebar Icons, in a standalone only: the M+ Portals flyout's random
+        -- hearthstone follows an account-wide switch (EllesmereUI.FavoriteHearthPool) whose
+        -- rows in the suite are on the Minimap and DataBars pages. No M+ Portals on WoW Forever.
+        if EllesmereUI._IS_STANDALONE and not EllesmereUI.IS_FOREVER then
+            EllesmereUI.BuildInlineCog(iconOptionsRow._rightRegion, {
+                title = "M+ Portals",
+                rows = {
+                    { type="toggle", label="Prioritize Favorite Hearthstones", noCapture=true,
+                      tooltip="Random hearthstone picks use your Toy Box favorites.",
+                      get=function() return EllesmereUIDB and EllesmereUIDB.prioritizeFavoriteHearthstones or false end,
+                      set=function(v)
+                          if not EllesmereUIDB then return end
+                          EllesmereUIDB.prioritizeFavoriteHearthstones = v or nil
+                      end },
+                },
+            })
+        end
         y = y - h
 
         -- Communities icon: which communities its count includes (account-wide,
         -- shared with the minimap Friends Online tooltip). Only while the icon is
         -- on: the Sidebar Icons dropdown rebuilds the page when it turns on or off.
         local COMM = EllesmereUI.Communities
-        if COMM and COMM.Available() and Cfg("showCommunities") == true then
+        if COMM.Available() and Cfg("showCommunities") == true then
             local commRow
             commRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Shown Communities",
@@ -883,17 +934,7 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return "__placeholder" end, setValue=function() end },
                 EllesmereUI.BlankRowCfg()
             );  y = y - h
-            if not EllesmereUI._prebuilding then
-                local rgn = commRow._leftRegion
-                if rgn._control then rgn._control:Hide() end
-                local dd, refresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 210, rgn:GetFrameLevel() + 2,
-                    COMM.PickerItems, COMM.IsShown, COMM.SetShown, nil, 10, #COMM.List() > 12, nil, nil,
-                    { undo = true, countLabel = true })
-                EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
-                rgn._control = dd
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(refresh)
-            end
+            if not EllesmereUI._prebuilding then COMM.BuildPicker(commRow._leftRegion) end
         end
 
         -- Row 3: Sidebar Icon Size (+ cog: Icon Spacing) | Free Move Icons
@@ -947,9 +988,18 @@ initFrame:SetScript("OnEvent", function(self)
             hitBtn:SetFrameLevel(rgn:GetFrameLevel() + 5)
             hitBtn:SetScript("OnEnter", function() resetFS:SetTextColor(1, 0.3, 0.3, 1) end)
             hitBtn:SetScript("OnLeave", function() resetFS:SetTextColor(1, 1, 1, 0.8) end)
-            hitBtn:SetScript("OnClick", function()
-                Set("iconPositions", {})
+            local function ClearIconPositions() Set("iconPositions", {}) end
+            local function ApplyIcons()
                 if ECHAT.ApplySidebarIcons then ECHAT.ApplySidebarIcons() end
+            end
+            hitBtn:SetScript("OnClick", function()
+                -- A transaction, not a plain step: when an icon was dragged again
+                -- since, undo stops here instead of going on to an older change.
+                local ok = EllesmereUI._UndoCommitTransaction(rgn, nil, EllesmereUI.L("Reset"),
+                    DB, ApplyIcons, ClearIconPositions)
+                -- Not recording (an override session): the reset runs without a step.
+                if not ok then ClearIconPositions() end
+                ApplyIcons()
             end)
             local function UpdateResetVis()
                 local on = Cfg("freeMoveIcons")
@@ -1005,7 +1055,8 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return Cfg("tabHeight") or 24 end,
                   setValue=function(v)
                       Set("tabHeight", v)
-                      if ECHAT.ApplyTabLayout then ECHAT.ApplyTabLayout() end
+                      -- The band behind the tabs and the sidebar icons stand by it too.
+                      if ECHAT.ApplyTabPadding then ECHAT.ApplyTabPadding() end
                   end },
                 { type="slider", text="Inner Padding X", min=0, max=30, step=1,
                   getValue=function() return Cfg("tabInnerPaddingX") or 12 end,
@@ -1055,6 +1106,7 @@ initFrame:SetScript("OnEvent", function(self)
                           end,
                           setValue=function(r,g,b,a)
                               Set(key,{r=r,g=g,b=b,a=a})
+                              EllesmereUI._PickerKeys(DB(), nil, "tabFontColorActiveMode")
                               Set("tabFontColorActiveMode","custom")
                               if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
                           end,
@@ -1075,11 +1127,7 @@ initFrame:SetScript("OnEvent", function(self)
                               return (Cfg("tabFontColorActiveMode") or "custom") == "accent" and 1 or .3
                           end },
                         { tooltip="Class Color", hasAlpha=false,
-                          getValue=function()
-                              local _,class=UnitClass("player")
-                              local c=class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-                              return c and c.r or 1,c and c.g or 1,c and c.b or 1
-                          end,
+                          getValue=function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                           setValue=function() end,
                           onClick=function() SetMode("class") end,
                           refreshAlpha=function()
@@ -1100,6 +1148,7 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       setValue=function(r,g,b,a)
                           Set(key,{r=r,g=g,b=b,a=a})
+                          EllesmereUI._PickerKeys(DB(), nil, "tabFontColorMode")
                           Set("tabFontColorMode","custom")
                           if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
                       end,
@@ -1120,11 +1169,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return (Cfg("tabFontColorMode") or "custom") == "accent" and 1 or .3
                       end },
                     { tooltip="Class Color", hasAlpha=false,
-                      getValue=function()
-                          local _,class=UnitClass("player")
-                          local c=class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-                          return c and c.r or 1,c and c.g or 1,c and c.b or 1
-                      end,
+                      getValue=function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue=function() end,
                       onClick=function() SetMode("class") end,
                       refreshAlpha=function()
@@ -1184,11 +1229,7 @@ initFrame:SetScript("OnEvent", function(self)
                         { id = "class", label = "Class", follows = "Follows your class color",
                           on = function() return Mode() == "class" end,
                           set = function() SetMode("class") end,
-                          color = function()
-                              local _, class = UnitClass("player")
-                              local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-                              return c and c.r or 1, c and c.g or 1, c and c.b or 1
-                          end },
+                          color = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end },
                     }
                     -- The Custom Color as stored (its swatch's color), also while on a mode.
                     startCustom = function()
@@ -1217,11 +1258,7 @@ initFrame:SetScript("OnEvent", function(self)
                         start = function()
                             local mode = Mode()
                             if mode == "accent" then return EllesmereUI.GetAccentColor() end
-                            if mode == "class" then
-                                local _, class = UnitClass("player")
-                                local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-                                return c and c.r or 1, c and c.g or 1, c and c.b or 1
-                            end
+                            if mode == "class" then return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end
                             local c = Cfg(key) or fallback
                             return c.r, c.g, c.b
                         end,
@@ -1281,6 +1318,7 @@ initFrame:SetScript("OnEvent", function(self)
                       setValue=function(r,g,b)
                           local c=Cfg(key) or fallback
                           local a=c.a == nil and fallback.a or c.a
+                          EllesmereUI._PickerKeys(DB(), nil, modeKey)
                           Set(key,{r=r,g=g,b=b,a=a}); Set(modeKey,"custom")
                           if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
                       end,
@@ -1301,11 +1339,7 @@ initFrame:SetScript("OnEvent", function(self)
                           return (Cfg(modeKey) or "custom") == "accent" and 1 or .3
                       end },
                     { tooltip="Class Color", hasAlpha=false,
-                      getValue=function()
-                          local _,class=UnitClass("player")
-                          local c=class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-                          return c and c.r or 1,c and c.g or 1,c and c.b or 1
-                      end,
+                      getValue=function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue=function() end,
                       onClick=function() SetMode("class") end,
                       refreshAlpha=function()
@@ -1381,11 +1415,7 @@ initFrame:SetScript("OnEvent", function(self)
                       end,
                       refreshAlpha=function() return UnderlineMode() == "accent" and 1 or .3 end },
                     { tooltip="Class Color", hasAlpha=false,
-                      getValue=function()
-                          local _,cl=UnitClass("player")
-                          local c=cl and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cl]
-                          return c and c.r or 1,c and c.g or 1,c and c.b or 1
-                      end,
+                      getValue=function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue=function() end,
                       onClick=function()
                           Set("activeUnderlineColorMode","class")
@@ -1429,10 +1459,8 @@ initFrame:SetScript("OnEvent", function(self)
                       Set("tabBackgroundTexture", v)
                       if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
                   end })
-            if not EllesmereUI._prebuilding then
             EllesmereUI.BuildInlineSwatches(
                 underlineRow._leftRegion, UnderlineSwatches())
-            end
             y = y - h
 
             -- (No tab idle-fade section: the per-tab fade layer was removed
@@ -1536,6 +1564,7 @@ initFrame:SetScript("OnEvent", function(self)
                     chain = false,
                     disabled = tabBordersDisabled,
                     disabledTooltip = TabBorderDisabledTip,
+                    requireState = "disabled",
                     title="Tab Border Options", captureRegion=rgn,
                     rows={
                         { type="slider", label="Shift X", min=-10, max=10, step=1,
@@ -1580,7 +1609,7 @@ initFrame:SetScript("OnEvent", function(self)
                       onClick = function() SetMode("accent") end,
                       refreshAlpha = ModeAlpha("accent") },
                     { hasAlpha = false,
-                      getValue = function() local _,cl=UnitClass("player"); local c=cl and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cl]; return c and c.r or 1,c and c.g or 1,c and c.b or 1 end,
+                      getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetOwnClassColor) end,
                       setValue = function() end,
                       onClick = function() SetMode("class") end,
                       refreshAlpha = ModeAlpha("class") },
@@ -1591,7 +1620,7 @@ initFrame:SetScript("OnEvent", function(self)
             local activeBorderRow
             activeBorderRow, h = W:DualRow(parent, y,
                 { type="toggle", text="Active Tab Border",
-                  disabled=tabBordersDisabled, disabledTooltip=TabBorderDisabledTip,
+                  disabled=tabBordersDisabled, disabledTooltip=TabBorderDisabledTip, requireState="disabled",
                   getValue=function() return Cfg("activeTabBorder") ~= false end,
                   setValue=function(v)
                       Set("activeTabBorder", v)
@@ -1599,24 +1628,28 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:RefreshPage()
                   end },
                 { type="label", text="" })
+            local tabBorderColorActiveGet = function()
+                local c = Cfg("tabBorderColorActive") or { r=1, g=1, b=1 }
+                return c.r, c.g, c.b, c.a == nil and 0.18 or c.a
+            end
+            local tabBorderColorActiveSet = function(r, g, b, a)
+                Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
+                if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
+            end
+            EllesmereUI.PrebuildSwatchCapture(activeBorderRow._leftRegion, tabBorderColorActiveGet, tabBorderColorActiveSet, true, "Active Border Color")
             if not EllesmereUI._prebuilding then
                 local rgn = activeBorderRow._leftRegion
                 local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, activeBorderRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("tabBorderColorActive") or { r=1, g=1, b=1 }
-                        return c.r, c.g, c.b, c.a == nil and 0.18 or c.a
-                    end,
-                    function(r, g, b, a)
-                        Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
-                        if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
-                    end,
+                    tabBorderColorActiveGet,
+                    tabBorderColorActiveSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 swatch:SetScript("OnEnter", function()
                     EllesmereUI.ShowWidgetTooltip(swatch, "Active Border Color")
                 end)
+                EllesmereUI.NameCaptureAccessor(rgn, tabBorderColorActiveGet, "Active Border Color")
                 swatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
                 local function RefreshActiveSwatch()
                     refreshSwatch()
@@ -1712,7 +1745,10 @@ initFrame:SetScript("OnEvent", function(self)
                     { type="slider", label="Max Lines to Keep",
                       min = 20, max = 300, step = 10,
                       get=function() return Cfg("persistChatHistoryMaxLines") or 100 end,
-                      set=function(v) Set("persistChatHistoryMaxLines", v) end },
+                      set=function(v)
+                          Set("persistChatHistoryMaxLines", v)
+                          if ECHAT.EngineApplyMaxLines then ECHAT.EngineApplyMaxLines() end
+                      end },
                 },
             })
         end
@@ -1817,6 +1853,41 @@ initFrame:SetScript("OnEvent", function(self)
                 requireState = "disabled",
             })
         end
+        -- Cog on Whisper Sound: the on-screen alert. A change while it is on
+        -- shows a sample alert with the player's own name.
+        local function WhisperAlertSample()
+            if Cfg("whisperAlert") == true and ECHAT.ShowWhisperAlert then
+                ECHAT.ShowWhisperAlert("CHAT_MSG_WHISPER", UnitName("player"),
+                    EllesmereUI.L("This is how a whisper looks."), UnitGUID("player"))
+            end
+        end
+        EllesmereUI.BuildInlineCog(extrasBorderRow._rightRegion, {
+            title = "Whisper Alert",
+            rows = {
+                { type="toggle", label="Show Alert on Screen",
+                  tooltip="When someone whispers you, their name pops up on screen for a few seconds. Works for Battle.net whispers too. Move it in Unlock Mode.",
+                  get=function() return Cfg("whisperAlert") == true end,
+                  set=function(v)
+                      Set("whisperAlert", v)
+                      WhisperAlertSample()
+                  end },
+                { type="toggle", label="Show Message",
+                  disabled=function() return Cfg("whisperAlert") ~= true end,
+                  disabledTooltip="Show Alert on Screen",
+                  tooltip="Also shows what they wrote, under their name (up to two lines). Turn off to see only who whispered you.",
+                  get=function() return Cfg("whisperAlertMessage") ~= false end,
+                  set=function(v)
+                      Set("whisperAlertMessage", v)
+                      WhisperAlertSample()
+                  end },
+                { type="slider", label="Duration", min=1, max=30, step=1,
+                  disabled=function() return Cfg("whisperAlert") ~= true end,
+                  disabledTooltip="Show Alert on Screen",
+                  tooltip="How many seconds the alert stays on screen before it fades out.",
+                  get=function() return tonumber(Cfg("whisperAlertDuration")) or 5 end,
+                  set=function(v) Set("whisperAlertDuration", v) end },
+            },
+        })
         y = y - h
 
         -- Row 3: Timestamp All Messages | Timestamps
@@ -1903,20 +1974,22 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
         end
+        local ccnItems = {
+            { key = "classColorChatter", label = "Name of Chatter" },
+            { key = "classColorNames", label = "Names in Messages",
+              tooltip = "Class colors names inside Say, Yell, Party and Raid text." },
+        }
+        local function CcnOn(key)
+            if key == "classColorChatter" then return Cfg(key) ~= false end
+            return Cfg(key) == true
+        end
+        EllesmereUI.CompareCheckItems(abbrevRow._rightRegion, "Class Colored Names", ccnItems, CcnOn)
         if not EllesmereUI._prebuilding then
             local rgn = abbrevRow._rightRegion
             if rgn._control then rgn._control:Hide() end
-            local ccnItems = {
-                { key = "classColorChatter", label = "Name of Chatter" },
-                { key = "classColorNames", label = "Names in Messages",
-                  tooltip = "Class colors names inside Say, Yell, Party and Raid text." },
-            }
             local ccnDD, ccnRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, ccnItems,
-                function(key)
-                    if key == "classColorChatter" then return Cfg(key) ~= false end
-                    return Cfg(key) == true
-                end,
+                CcnOn,
                 function(key, v)
                     Set(key, v and true or false)
                     if key == "classColorChatter" then
@@ -1961,6 +2034,9 @@ initFrame:SetScript("OnEvent", function(self)
         pageLinks   = { ["Chat Bubbles"] = { module = "EllesmereUIBlizzardSkin", page = "Chat Bubbles" } },
         buildPage   = function(pageName, p, yOffset) return BuildPage(pageName, p, yOffset) end,
         searchTerms = "chat tabs border spacing background sidebar friends voice url copy whisper channel abbreviate shortened class color names timestamps timestamp all messages font size",
+        -- Font Size: the chat windows keep it, and a profile without one takes theirs
+        -- at the next login (ECHAT.SyncChatFontSize).
+        resetGame = function() ECHAT.ApplyChatFontSize(CHAT_FRAME_DEFAULT_FONT_SIZE) end,
         onReset = function()
             local d = _G._ECHAT_DB
             if d and d.ResetProfile then d:ResetProfile() end

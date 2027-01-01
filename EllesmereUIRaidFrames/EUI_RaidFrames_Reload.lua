@@ -37,15 +37,48 @@ local RangeUpdate
 -------------------------------------------------------------------------------
 --  Reload: re-apply all settings to existing buttons
 -------------------------------------------------------------------------------
+-- Auto Resize Icons' scale for a raid size: its frame size against the base
+-- 20 Man size, held between 0.7 and 1.5. The live reload and the raid
+-- preview (ns.PvTierProxy) both take it.
+function ns.RF_TierSizeScale(w, h, baseW, baseH)
+    local scale = math.min(w / baseW, h / baseH)
+    return math.max(math.min(scale, 1.5), 0.7)
+end
+
+-- Custom Icon Scale's two percentages (unset 100) as scales, held between 0.4
+-- and 2.0. The raid sizes (below) and the party frames
+-- (ns._UpdatePartyIndicatorScale) both take it.
+function ns.RF_CustomIconScales(bmPct, indPct)
+    return Clamp((tonumber(bmPct) or 100) / 100, 0.4, 2.0),
+        Clamp((tonumber(indPct) or 100) / 100, 0.4, 2.0)
+end
+
+-- Resolve (bmScale, indicatorScale) for a raid size tier override `ov`
+-- (nil = base 20-man tier). Shared by live ReloadFrames and the raid preview.
+function ns.RF_ResolveTierScales(s, ov)
+    if ov and ov.customIconScale then
+        return ns.RF_CustomIconScales(ov.bmScale, ov.indicatorScale)
+    end
+    local sizeScale = 1
+    if ov then
+        local baseW = s.frameWidth or 72
+        local baseH = s.frameHeight or 46
+        sizeScale = ns.RF_TierSizeScale(ov.width or baseW, ov.height or baseH, baseW, baseH)
+    end
+    return (s.autoResizeTrackedBuffs ~= false) and sizeScale or 1,
+        s.autoResizeIndicators and sizeScale or 1
+end
+
 -- skipButtons (login window only): run the layout/tier/proxy machinery but
 -- skip the per-button restyle loop -- the insecure styling bodies run in the
 -- deferred login pass, which then calls this again in full.
 ns._emptyList = ns._emptyList or {}
 local function ReloadFrames(skipButtons)
     local s = ns._scaledProfile
-    -- Keep UNIT_FLAGS registration in lockstep with the combat-icon toggle so a
-    -- disabled option listens for nothing (runs no event code).
-    if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
+    -- Keep the opt-in unit events (UNIT_FLAGS, In Other Phase / Party) in lockstep with
+    -- their toggles so a disabled option listens for nothing (runs no event code).
+    ns.UpdateCombatEventRegistration()
+    ns.UpdatePhasePartyEventRegistration()
     -- Hide Groups 5-8 in Mythic Raid hears difficulty switches only while on.
     if db.profile.mythicRaidHideGroups then eventFrame:RegisterEvent("PLAYER_DIFFICULTY_CHANGED")
     else eventFrame:UnregisterEvent("PLAYER_DIFFICULTY_CHANGED") end
@@ -66,21 +99,9 @@ local function ReloadFrames(skipButtons)
     local bw = PixelSnap(ns._activeSizeW or s.frameWidth or 72)
     local bh = PixelSnap(ns._activeSizeH or s.frameHeight or 46)
 
-    -- Auto-resize indicators: scale factor based on active tier vs base 20-man
-    -- Read base dimensions from raw db.profile (not proxy, which returns active tier)
-    local sizeScale = 1
-    if ns._activeSizeW and ns._activeSizeH then
-        local baseW = db.profile.frameWidth or 72
-        local baseH = db.profile.frameHeight or 46
-        local scale = math.min(ns._activeSizeW / baseW, ns._activeSizeH / baseH)
-        sizeScale = math.max(math.min(scale, 1.5), 0.7)
-    end
-    -- Auto Resize Icons (two independent checkboxes): Tracked Buffs gates the
-    -- Buff Manager scale; Indicators & Auras gates indicator/aura/text sizes.
-    -- Tracked Buffs defaults on (nil treated as on) to preserve the prior
-    -- hardcoded always-on behavior.
-    ns._bmScale = (db.profile.autoResizeTrackedBuffs ~= false) and sizeScale or 1
-    ns._indicatorScale = db.profile.autoResizeIndicators and sizeScale or 1
+    -- Auto-resize or per-tier custom icon scale for active raid tier vs base 20-man.
+    -- Read base dimensions from raw db.profile (not proxy, which returns active tier).
+    ns._bmScale, ns._indicatorScale = ns.RF_ResolveTierScales(db.profile, ns._activeTierOverride)
     if ns._RefreshProxyModes then ns._RefreshProxyModes() end
 
     -- Mode flips (Merge Groups toggle, profile swaps) can need a header set
@@ -129,7 +150,10 @@ local function ReloadFrames(skipButtons)
         -- second writer of health height alongside UpdateButton's own cached transition
         -- (LayoutTopNameBar above sized health assuming power reserved), so drop the
         -- cache or UpdateAllButtons below sees applied == computed and never corrects it.
+        -- The paint stamp with it: a button painted earlier this frame would be skipped
+        -- there and stay without its power bar.
         d._appliedHidePower = nil
+        d._fpAt = nil
         if d.power then
             d.power:Hide()
             if powerH > 0 then
@@ -193,6 +217,7 @@ local function ReloadFrames(skipButtons)
             local rcSz = PixelSnap(s.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
 
         -- Combat icon size + position
@@ -223,7 +248,7 @@ local function ReloadFrames(skipButtons)
     -- border/text settings; restyle + re-anchor them with everything else
     -- (growth changes move the anchor points, not just the anchored-to header).
     if ns.FB_Apply then ns.FB_Apply() end
-    if ns.XF_Apply then ns.XF_Apply() end
+    if ns.XF_Apply then ns.XF_Apply(true) end
     -- Player Group Label follows the raid frame style.
     if ns.PG_Apply then ns.PG_Apply() end
     -- Pet frames (the ones styled from the raid settings restyle here, the rest in the party
@@ -470,23 +495,24 @@ end
 -- Group slot origins (relative to the growth corner, before normalization) for a
 -- group growth direction, plus the origin those slots normalize against (min x,
 -- max y) so slot 0 always sits at the growth corner whichever way the flow runs.
--- THE single copy of the per-slot step math -- the live layout, the 20-player
--- preview and the size preview all place groups through it, so they cannot drift.
+-- THE single copy of the per-slot step math -- the live layout and the raid
+-- preview both place groups through it, so they cannot drift.
 -- `count` slots are generated (LayoutGroups can place up to 8 visible groups
 -- into the 4-group box) but only the first MOVER_GROUPS of them -- what the box
 -- is actually sized for -- set the origin, so a group past the box keeps the
 -- same per-slot step instead of rescaling the box in front of it. `out`, when
 -- given, is refilled in place (its slot pairs reused) and returned instead of a
--- new table. `gridN` (ns._RFGridSize) is the grid flows' line length; ignored
--- by a plain direction.
-ns._RFGroupFlow = function(groupGrowth, groupW, groupH, gs, count, out, gridN)
+-- new table. `gridN` (ns._RFGridSize) is the grid flows' line length and `rs`
+-- (ns.RF_GroupRowSpacing, from the same settings as `gs`) the grid flows' extra
+-- space between rows of groups; both ignored by a plain direction.
+ns._RFGroupFlow = function(groupGrowth, groupW, groupH, gs, count, out, gridN, rs)
     local n = count or MOVER_GROUPS
     local per = gridN or ns._RF_GRID_DEFAULT
     local grid = ns._RFIsGridFlow(groupGrowth)
     local stepX, stepY = 0, 0
     if grid then
         -- Both grids step right and down; they differ in which axis wraps.
-        stepX, stepY = (groupW + gs), -(groupH + gs)
+        stepX, stepY = (groupW + gs), -(groupH + gs + (rs or 0))
     elseif groupGrowth == "DOWN" then   stepY = -(groupH + gs)
     elseif groupGrowth == "UP" then     stepY =  (groupH + gs)
     elseif groupGrowth == "RIGHT" then  stepX =  (groupW + gs)
@@ -524,8 +550,8 @@ end
 -- that also derive a corner from the same pair (ns._RFCornerTerms/_RFGrowthCorner)
 -- must self-heal (ns._RFEffectiveGrowth) BEFORE calling either, so the size and
 -- the corner agree -- this function does not self-heal internally to avoid a
--- caller healing one but not the other. `gridN` as in ns._RFGroupFlow.
-ns._RFFootprint = function(bw, bh, unitGrowth, groupGrowth, cs, gs, gridN)
+-- caller healing one but not the other. `gridN` and `rs` as in ns._RFGroupFlow.
+ns._RFFootprint = function(bw, bh, unitGrowth, groupGrowth, cs, gs, gridN, rs)
     bw, bh = PixelSnap(bw), PixelSnap(bh)
     local groupW, groupH
     if unitGrowth == "RIGHT" or unitGrowth == "LEFT" then
@@ -545,7 +571,7 @@ ns._RFFootprint = function(bw, bh, unitGrowth, groupGrowth, cs, gs, gridN)
         if groupGrowth == "DOWNRIGHT" then rows, cols = per, lines
         else                               cols, rows = per, lines end
         return PixelSnap(cols * groupW + (cols - 1) * gs),
-               PixelSnap(rows * groupH + (rows - 1) * gs)
+               PixelSnap(rows * groupH + (rows - 1) * (gs + (rs or 0)))
     end
     if groupGrowth == "DOWN" or groupGrowth == "UP" then
         return PixelSnap(groupW), PixelSnap(MOVER_GROUPS * groupH + (MOVER_GROUPS - 1) * gs)
@@ -557,14 +583,16 @@ end
 -- growth origin for every size tier and the previews. Also returns the base footprint's
 -- width/height so corner math never recomputes it (extra return values -- existing
 -- two-value callers are unaffected). Returns nil when no position has been saved yet.
-ns._RFBaseTopLeft = function()
-    local s = db.profile
-    local pos = s.unlockPos
+-- pos / settings: a stored position and settings to read instead of the live ones.
+ns._RFBaseTopLeft = function(pos, settings)
+    local s = settings or db.profile
+    pos = pos or s.unlockPos
     if not pos then return nil end
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
+    local rs = ns.RF_GroupRowSpacing(s)
     local ug, gg = ns._RFEffectiveGrowth(s.unitGrowth or "DOWN", s.groupGrowth or "RIGHT", s.mergeGroups)
-    local w, h = ns._RFFootprint(s.frameWidth or 72, s.frameHeight or 46, ug, gg, cs, gs, ns._RFGridSize(nil, s))
+    local w, h = ns._RFFootprint(s.frameWidth or 72, s.frameHeight or 46, ug, gg, cs, gs, ns._RFGridSize(nil, s), rs)
     local l, t = ns._RFPosTopLeft(pos, w, h)
     return l, t, w, h
 end
@@ -622,6 +650,15 @@ ns._RFEffectiveGrowth = function(unitGrowth, groupGrowth, merged)
         unitGrowth = ns._RFGrowthIsVertical(unitGrowth) and "RIGHT" or "DOWN"
     end
     return unitGrowth, groupGrowth
+end
+
+-- The unit and group growth the raid groups take at a raid size: its override's own
+-- (ov, nil = the base size), else the settings', self-healed as above. The groups
+-- attached to the raid frames (Friendly Boss, Extra Frames, pets) grow by it too.
+ns._RFSizeGrowth = function(ov, s, merged)
+    return ns._RFEffectiveGrowth(
+        (ov and ov.unitGrowth) or s.unitGrowth or "DOWN",
+        (ov and ov.groupGrowth) or s.groupGrowth or "RIGHT", merged)
 end
 
 -- Pinned screen corner implied by a growth pair: frames grow AWAY from this corner, so
@@ -682,54 +719,55 @@ end
 -- THE centralized growth-corner origin: returns the TOPLEFT (UIParent bottom-left space)
 -- for a tier footprint (tw, th) whose growth-derived corner is pinned at the BASE
 -- footprint's same corner, plus the tier's saved offsets. Every consumer (live
--- _ApplyTierOffset, size previews) anchors through this one function so previews land
+-- _ApplyTierOffset, the raid preview) anchors through this one function so previews land
 -- exactly where live frames land. Base footprint / zero offsets: every corner term
 -- cancels, plain base top-left -- profiles without raidSizeOverrides unaffected. Returns
 -- nil with no saved unlock position.
-ns._RFTierTopLeft = function(tw, th, unitGrowth, groupGrowth, ox, oy, centered)
-    local bl, bt, bw, bh = ns._RFBaseTopLeft()
+ns._RFTierTopLeft = function(tw, th, unitGrowth, groupGrowth, ox, oy, centered, pos, settings)
+    local bl, bt, bw, bh = ns._RFBaseTopLeft(pos, settings)
     if not bl then return nil end
     local kx, ky = ns._RFCornerTerms(tw, th, bw, bh, unitGrowth, groupGrowth, centered)
     return bl + (ox or 0) + kx, bt + (oy or 0) + ky
 end
 
--- Resolve the active size tier bucket and its override table, cascading
--- toward 20 (10 falls back to 15, 30 falls back to 25). The single copy of
--- the cascade -- _GetRaidSizeFrameDimensions, ReloadFrames and
--- _ApplyTierOffset all route through here. Returns tier, override; the
--- override is nil for the base 20 tier or when none is defined.
-ns._RFResolveTierOverride = function(numMembers)
-    local overrides = db.profile.raidSizeOverrides
+-- Resolve the active size tier bucket and its override table (below 20 the
+-- 10 falls back to the 15; above 20 the largest added size whose switch point
+-- is reached). The single copy -- _GetRaidSizeFrameDimensions, ReloadFrames
+-- and _ApplyTierOffset all route through here. Returns tier, override; the
+-- override is nil for the base 20 tier or when none applies. settings: a settings
+-- table to read instead of the live profile (the preview's effective view).
+ns._RFResolveTierOverride = function(numMembers, settings)
+    local overrides = (settings or db.profile).raidSizeOverrides
     if not overrides or not numMembers or numMembers <= 0 then return 20, nil end
     -- User-tunable switch boundaries (per-tier cog sliders): the LOWER tiers
     -- store the highest count they COVER (sizeCap), the UPPER tiers the
-    -- count they ENGAGE at (sizeMin). Absent keys reproduce the classic
-    -- cascade exactly (10/15/20, 25 engaging at 21, 30 at 26, 40 at 31), so
-    -- profiles that never touch the sliders resolve byte-identically.
-    local o10, o15, o25, o30, o40 = overrides[10], overrides[15], overrides[25], overrides[30], overrides[40]
+    -- count they ENGAGE at (sizeMin). Absent keys take the classic points
+    -- (10 / 15, 25 engaging at 21, 30 at 26, 40 at 31).
+    local Added = ns._RFAddedSize
+    local o10, o15 = Added(overrides, 10), Added(overrides, 15)
     local b10 = (o10 and o10.sizeCap) or 10
     local b15 = (o15 and o15.sizeCap) or 15
-    local b25 = (o25 and o25.sizeMin) or 21
-    local b30 = (o30 and o30.sizeMin) or 26
-    local b40 = (o40 and o40.sizeMin) or 31
-    local tier
-    if numMembers <= b10 then    tier = 10
-    elseif numMembers <= b15 then tier = 15
-    elseif numMembers < b25 then tier = 20
-    elseif numMembers < b30 then tier = 25
-    elseif numMembers < b40 then tier = 30
-    else                         tier = 40
+    if numMembers <= b10 or numMembers <= b15 then
+        local tier = numMembers <= b10 and 10 or 15
+        return tier, tier == 10 and o10 or o15
     end
-    if tier == 20 then return 20, nil end
-    local ov
-    if tier < 20 then
-        ov = overrides[tier] or (tier == 10 and overrides[15]) or nil
-    else
-        ov = overrides[tier]
-        if not ov and tier == 30 then ov = overrides[25] end
-        if not ov and tier == 40 then ov = overrides[30] or overrides[25] end
-    end
-    return tier, ov or nil
+    -- Upper tiers: the LARGEST added size whose switch point the group has
+    -- reached. A size that was never added has no switch point, so the sizes
+    -- around it carry on (the 25 Man covers what an absent 30 Man would), and
+    -- sliders that cross never drop a group back to the 20 Man layout.
+    local o40, o30, o25 = Added(overrides, 40), Added(overrides, 30), Added(overrides, 25)
+    if o40 and numMembers >= (o40.sizeMin or 31) then return 40, o40 end
+    if o30 and numMembers >= (o30.sizeMin or 26) then return 30, o30 end
+    if o25 and numMembers >= (o25.sizeMin or 21) then return 25, o25 end
+    return 20, nil
+end
+
+-- An added custom raid size's table, else nil. Every size is added with its frame size;
+-- a table without one is no size: a spec group or condition removed it there, and a
+-- setting it never had was changed in the shared one since.
+ns._RFAddedSize = function(overrides, tier)
+    local ov = overrides and overrides[tier]
+    if type(ov) == "table" and (ov.width or ov.height) then return ov end
 end
 
 -- Inverse of the corner scheme, for the unlock mover SAVE path only. The framework
@@ -745,12 +783,13 @@ ns._RFRebaseSavedCenter = function(cx, cy)
     if not ov then return cx, cy end
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
+    local rs = ns.RF_GroupRowSpacing(s)
     local bug, bgg = ns._RFEffectiveGrowth(s.unitGrowth or "DOWN", s.groupGrowth or "RIGHT", s.mergeGroups)
-    local bw, bh = ns._RFFootprint(s.frameWidth or 72, s.frameHeight or 46, bug, bgg, cs, gs, ns._RFGridSize(nil, s))
+    local bw, bh = ns._RFFootprint(s.frameWidth or 72, s.frameHeight or 46, bug, bgg, cs, gs, ns._RFGridSize(nil, s), rs)
     local ug, gg = ns._RFEffectiveGrowth(
         ov.unitGrowth or s.unitGrowth or "DOWN", ov.groupGrowth or s.groupGrowth or "RIGHT", s.mergeGroups)
     local tw, th = ns._RFFootprint(ov.width or s.frameWidth or 72,
-        ov.height or s.frameHeight or 46, ug, gg, cs, gs, ns._RFGridSize(ov, s))
+        ov.height or s.frameHeight or 46, ug, gg, cs, gs, ns._RFGridSize(ov, s), rs)
     local kx, ky = ns._RFCornerTerms(tw, th, bw, bh, ug, gg, ns._RFGroupCentered(ov, gg))
     return cx - (ov.offsetX or 0) - kx - (tw - bw) / 2,
         cy - (ov.offsetY or 0) - ky - (bh - th) / 2
@@ -812,6 +851,7 @@ ns._NormalizeTierOffsetAnchors = function()
     if ov._topLeftAnchored and ov._cornerAnchored then return end
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
+    local rs = ns.RF_GroupRowSpacing(s)
     local pos = s.unlockPos
     local bl, bt, bw, bh = ns._RFBaseTopLeft()
     if not ov._topLeftAnchored then
@@ -824,7 +864,7 @@ ns._NormalizeTierOffsetAnchors = function()
                         o.groupGrowth or s.groupGrowth or "RIGHT", s.mergeGroups)
                     local tw, th = ns._RFFootprint(
                         o.width or s.frameWidth or 72, o.height or s.frameHeight or 46, ug, gg, cs, gs,
-                        ns._RFGridSize(o, s))
+                        ns._RFGridSize(o, s), rs)
                     local tl, tt = ns._RFPosTopLeft(pos, tw, th)
                     o.offsetX = math.floor((o.offsetX or 0) + (tl - bl) + 0.5)
                     o.offsetY = math.floor((o.offsetY or 0) + (tt - bt) + 0.5)
@@ -842,7 +882,7 @@ ns._NormalizeTierOffsetAnchors = function()
                         o.groupGrowth or s.groupGrowth or "RIGHT", s.mergeGroups)
                     local tw, th = ns._RFFootprint(
                         o.width or s.frameWidth or 72, o.height or s.frameHeight or 46, ug, gg, cs, gs,
-                        ns._RFGridSize(o, s))
+                        ns._RFGridSize(o, s), rs)
                     local kx, ky = ns._RFCornerTerms(tw, th, bw, bh, ug, gg)
                     if kx ~= 0 then
                         o.offsetX = math.floor((o.offsetX or 0) - kx + 0.5)
@@ -884,7 +924,8 @@ ns._ApplyTierOffset = function()
     -- anchor computed, rather than replacing it. Skipping it outright is what made the
     -- per-tier offset fields silently inert for anyone who anchored the raid frames to
     -- another element -- the setting was saved, shown in the options, and did nothing.
-    if EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("RF_RaidFrames") then
+    -- With the anchor target away the container stands at its own saved spot below.
+    if EllesmereUI.UnlockAnchorPlaces("RF_RaidFrames") then
         -- The anchor owns the position and now folds the tier offset into it
         -- (see _anchorExtraOffset above), so a tier change just needs the
         -- anchor re-run; moving the container from here would fight it.
@@ -898,12 +939,13 @@ ns._ApplyTierOffset = function()
     local _, ov = ns._RFResolveTierOverride(ns._GetEffectiveRaidSize())
     local cs = ns.RF_CellSpacing(s)
     local gs = ns.RF_GroupSpacing(s)
+    local rs = ns.RF_GroupRowSpacing(s)
     local fw = (ov and ov.width) or s.frameWidth or 72
     local fh = (ov and ov.height) or s.frameHeight or 46
     local ug, gg = ns._RFEffectiveGrowth(
         (ov and ov.unitGrowth) or s.unitGrowth or "DOWN",
         (ov and ov.groupGrowth) or s.groupGrowth or "RIGHT", s.mergeGroups)
-    local tw, th = ns._RFFootprint(fw, fh, ug, gg, cs, gs, ns._RFGridSize(ov, s))
+    local tw, th = ns._RFFootprint(fw, fh, ug, gg, cs, gs, ns._RFGridSize(ov, s), rs)
     local x, y = ns._RFTierTopLeft(tw, th, ug, gg,
         (ov and ov.offsetX) or 0, (ov and ov.offsetY) or 0, ns._RFGroupCentered(ov, gg))
     if not x then return end

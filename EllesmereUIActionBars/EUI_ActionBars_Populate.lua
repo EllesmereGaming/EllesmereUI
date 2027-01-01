@@ -216,6 +216,14 @@ function P.HasData()
     return P.Data() ~= nil
 end
 
+-- Compare Profiles: P.Data's read for any profile table, not memoized.
+function P.DataIn(prof)
+    local abs = ActiveABSpells(type(prof) == "table" and prof or nil)
+    local key = abs and SpecKeyFor(abs)
+    if not key then return nil end
+    return Normalize(SpecTable(abs, key), key)
+end
+
 -------------------------------------------------------------------------------
 --  The roster
 -------------------------------------------------------------------------------
@@ -843,8 +851,10 @@ end
 -- that spell on that very slot; a copy of any other spell is the game's (on a
 -- button that waited it stays until that button's spell is learned: see
 -- NoteWaiting). A slot still empty waits for the game's fly-in to land
--- (ACTIONBAR_SLOT_CHANGED). on: the spec's noted copies, or nil.
-local function PushedLoop(d, on)
+-- (ACTIONBAR_SLOT_CHANGED), a copy to take off while the cursor holds
+-- something (held) for an empty cursor (CURSOR_CHANGED). on: the spec's noted
+-- copies, or nil.
+local function PushedLoop(d, on, held)
     for slot, pid in pairs(pushedSpell) do
         if not (pushedHit[slot] or Claimed(pid)) then
             DropPush(slot)
@@ -857,9 +867,11 @@ local function PushedLoop(d, on)
             else
                 local kind, cur = ReadSlot(slot)
                 if kind == "spell" and SameSpell(cur, pid) then
-                    DropPush(slot)
-                    Clear(slot)
-                    if on then on[slot] = nil end
+                    if not held then
+                        DropPush(slot)
+                        Clear(slot)
+                        if on then on[slot] = nil end
+                    end
                 elseif kind ~= "empty" then
                     DropPush(slot)
                 end
@@ -870,12 +882,14 @@ end
 
 local function EvalPushed(d, st)
     local on = type(st.pushedOn) == "table" and st.pushedOn or nil
+    local held = GetCursorInfo() ~= nil
     ns._eabScriptedPickup = true
-    local ok, err = pcall(PushedLoop, d, on)
+    local ok, err = pcall(PushedLoop, d, on, held)
     ns._eabScriptedPickup = nil
     if not ok then geterrorhandler()(err) end
     if on and next(on) == nil then st.pushedOn = nil end
     SetEvent("ACTIONBAR_SLOT_CHANGED", pushedN > 0)
+    SetEvent("CURSOR_CHANGED", held and pushedN > 0)
 end
 
 local function RunCheck(self)
@@ -1034,7 +1048,7 @@ function P.Sync()
     SetEvent("SPELLS_CHANGED", armed)
     SetEvent("LEARNED_SPELL_IN_SKILL_LINE", armed)
     SetEvent("SPELL_PUSHED_TO_ACTIONBAR", armed)
-    SetEvent("CURSOR_CHANGED", armed and next(pendingNew) ~= nil)
+    SetEvent("CURSOR_CHANGED", armed and (next(pendingNew) ~= nil or pushedN > 0))
     SetEvent("ACTIONBAR_SLOT_CHANGED", armed and pushedN > 0)
     SetEvent("PLAYER_SPECIALIZATION_CHANGED", specWatch, "player")
     ResetGate()
@@ -1089,6 +1103,7 @@ function P.Prompt()
         message = EllesmereUI.L("This profile includes action bar spells."),
         confirmText = EllesmereUI.L("Choose Bars"),
         cancelText = EllesmereUI.L("Not Now"),
+        profileBound = true,
         -- A view that refuses to open (a vehicle, Edit Mode, every bar off)
         -- leaves the import unanswered: the popup asks again at the next login.
         onConfirm = function()

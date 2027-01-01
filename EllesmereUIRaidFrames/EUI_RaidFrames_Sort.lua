@@ -158,9 +158,13 @@ end
 function ns._GetDefaultClassOrder()
     if ns._defaultClassOrderCache then return ns._defaultClassOrderCache end
     local list, names = {}, {}
+    -- GetNumClasses is a count, not the max ID: class IDs have gaps (Forever:
+    -- 9 classes, Druid is ID 11), so scan IDs until that many are found.
     local n = (GetNumClasses and GetNumClasses()) or 0
-    for i = 1, n do
-        local info = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(i)
+    local id = 0
+    while #list < n and id < 64 do
+        id = id + 1
+        local info = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(id)
         if info and info.classFile then
             list[#list + 1] = info.classFile
             names[info.classFile] = info.className or info.classFile

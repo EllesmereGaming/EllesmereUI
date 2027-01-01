@@ -17,6 +17,7 @@ local DeepCopy, GetStore, RunRefreshers = I.DeepCopy, I.GetStore, I.RunRefresher
 local PruneRedundantValues, RequestGoldWalk = I.PruneRedundantValues, I.RequestGoldWalk
 local OnPageRebuilt, PruneOrphanEntries = I.OnPageRebuilt, I.PruneOrphanEntries
 local SetCombatFolders, SetWatchResync = I.SetCombatFolders, I.SetWatchResync
+local KeepLoginValues = I.KeepLoginValues
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -46,13 +47,14 @@ end
 
 local evFrame = CreateFrame("Frame")
 evFrame:RegisterEvent("PLAYER_LOGIN")
+evFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 evFrame:RegisterEvent("PLAYER_REGEN_ENABLED") -- guardrails-allow: combat-deferral by Ellesmere: moved unchanged by the file split; multi-event frame (login, combat end)
 evFrame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         -- De-alias repair for stores that banked live TABLE references, which aliased
         -- the store to the live profile (any later live edit silently mutated the
         -- stored "override"). DeepCopy every table-typed value once so stores own their
-        -- data. Harvests skip table values, so it cannot recur.
+        -- data. Harvests bank copies, so it cannot recur.
         local function DeAlias(store)
             for _, e in ipairs(store or {}) do
                 if e.values then
@@ -68,6 +70,7 @@ evFrame:SetScript("OnEvent", function(_, event)
         end
         DeAlias(GetStore())
         if EllesmereUI._CondOv then DeAlias(EllesmereUI._CondOv.GetStore()) end
+        EllesmereUI.SpecOverrides_RebankNoted()
         -- One-time tidy: drop orphaned entries plus fkeys no group holds a value for.
         PruneOrphanEntries()
         PruneRedundantValues()
@@ -75,6 +78,13 @@ evFrame:SetScript("OnEvent", function(_, event)
             EllesmereUI._CondOv.PruneEntries()
             EllesmereUI._CondOv.PruneRedundant()
         end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- The spec handler (EllesmereUI_Profiles.lua, loaded before) has run for it.
+        evFrame:UnregisterEvent("PLAYER_ENTERING_WORLD")
+        -- Chat makes its settings after the PLAYER_LOGIN pass above: when the apply has to
+        -- wait, its restored overrides' shared values are recorded before any bank.
+        EllesmereUI.SpecOverrides_RebankNoted()
+        KeepLoginValues()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if _combatFolders then
             local fl = _combatFolders

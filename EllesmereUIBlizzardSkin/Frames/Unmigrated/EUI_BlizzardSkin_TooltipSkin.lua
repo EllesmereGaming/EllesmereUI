@@ -10,7 +10,7 @@ local _, ns = ...
 local I = ns._internals
 -- EUI_BlizzardSkin_Core.lua or an earlier EUI_BlizzardSkin_*.lua file
 -- failed to load.
-if not I or I.last ~= "main" then return end
+if not I or I.last ~= "main" or not EllesmereUI._hideBlizzardConfiguredBorder then return end
 
 local FFD, GetFFD = I.FFD, I.GetFFD
 
@@ -22,7 +22,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 ;(function()
     local _ttSkinned = {}
     local _isSecret = issecretvalue
-    local _PP  -- resolved lazily
+    local _PP = EllesmereUI.PP
     local _select = select
     local _GameTooltip = GameTooltip
     local _RAID_CC = RAID_CLASS_COLORS
@@ -50,167 +50,21 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return true
     end
 
-    local WHITE = { r = 1, g = 1, b = 1 }
-    local DEFAULT_ACCENT = { r = 0.27, g = 0.86, b = 0.49 }
-    function ns.ConfiguredBorderColor(db, prefix)
-        local mode = db[prefix .. "BorderColorMode"]
-        if mode == "accent" then return EllesmereUI.ELLESMERE_GREEN or DEFAULT_ACCENT end
-        if mode == "class" then
-            local _, class = UnitClass("player")
-            return RAID_CLASS_COLORS[class] or WHITE
-        end
-        return db[prefix .. "BorderColor"] or WHITE
-    end
+    -- The configured border (EUI_BlizzardSkin_Borders.lua)
+    local _applyConfiguredBorder = EllesmereUI._applyBlizzardConfiguredBorder
+    local _roundConfiguredBorder = EllesmereUI._roundBlizzardConfiguredBorder
+    local _resolveConfiguredBorder = ns.ResolveConfiguredBorder
 
-    local function _resolveConfiguredBorder(prefix, legacySize, colorOverride)
-        local db = EllesmereUIDB or {}
-        local key = db[prefix .. "BorderThickness"]
-        local size = key and (EllesmereUI.BORDER_STEP_OF_LABEL[key] or 1) or (legacySize or 1)
-        key = key or EllesmereUI.BORDER_LABEL_OF_STEP[size] or "thin"
-        local mode = db[prefix .. "BorderColorMode"] or "custom"
-        local color = colorOverride or ns.ConfiguredBorderColor(db, prefix)
-        local alpha = db[prefix .. "BorderOpacity"]
-        if alpha == nil then alpha = (mode == "custom") and EllesmereUI.RESKIN.BRD_ALPHA or .5 end
-        return db, size, key, color, alpha
-    end
-
-    -- The border Gradient of the popup, menu and button borders (Tooltips &
-    -- Menus > BLIZZARD POPUPS & MENUS), the Timer Bars' and the Loot
-    -- Window card's: <prefix>BorderGradientEnabled / Dir / Color, off by
-    -- default, from the border's color (a caller's override included) to the
-    -- Gradient color, or to the color its End mode follows
-    -- (<prefix>BorderGradientEndMode: unset = the picked color; "accent" /
-    -- "class" = the accent or the player's class color, read at each apply as
-    -- the border's own Accent and Class modes are). The tooltip's border has
-    -- none: its rounded outline and the engine aura tooltip's backdrop take one
-    -- color only.
-    local function _gradientKeys(prefix)
-        return { on = prefix .. "BorderGradientEnabled", dir = prefix .. "BorderGradientDir",
-            color = prefix .. "BorderGradientColor", mode = prefix .. "BorderGradientEndMode" }
-    end
-    local _borderGradientKeys = {
-        popupMenu = _gradientKeys("popupMenu"),
-        popupMenuButton = _gradientKeys("popupMenuButton"),
-        timerBars = _gradientKeys("timerBars"),
-        lootWindow = _gradientKeys("lootWindow"),
-    }
-
-    local function _applyConfiguredBorder(owner, prefix, legacySize, colorOverride, opacityOverride, normalizeScale, pixelSampling)
-        if not owner or not EllesmereUI.ApplyBorderStyle then return end
-        -- Read the level up front: it is the first widget call this makes, so it doubles as the restriction probe (see _ttUsable).
-        local okLvl, ownerLevel = pcall(owner.GetFrameLevel, owner)
-        if not okLvl then return end
-        local db, size, key, color, alpha = _resolveConfiguredBorder(prefix, legacySize, colorOverride)
-        alpha = opacityOverride or alpha
-        local data = GetFFD(owner)
-        if not data.configBorder then
-            data.configBorder = CreateFrame("Frame", nil, owner, "BackdropTemplate")
-            data.configBorder:SetAllPoints(owner)
-            data.configBorder:EnableMouse(false)
-            if not _PP then _PP = EllesmereUI.PP end
-            if _PP and _PP.HideBorder then _PP.HideBorder(owner) end
+    -- Popup Background (popupMenuBackgroundColor, unset = the fixed dark one):
+    -- the fill of the popups, set on every show.
+    EllesmereUI._paintPopupMenuBackground = function(bg)
+        local RS = EllesmereUI.RESKIN
+        local c = EllesmereUIDB and EllesmereUIDB.popupMenuBackgroundColor
+        if c then
+            bg:SetColorTexture(c.r, c.g, c.b, c.a)
+        else
+            bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
         end
-        -- A popup button's border on whole physical pixels (the button is
-        -- placed in UI units by Blizzard's layout, again on every show).
-        if prefix == "popupMenuButton" and ns.WSkin and ns.WSkin.PixelSnap then
-            ns.WSkin.PixelSnap(data.configBorder, owner)
-        end
-        -- Recomputed every apply so Show Behind works live. +4 not +5: the resurrect-accept
-        -- glow overlay sits at +5 on the same buttons and a tie goes to the later-created sibling, so the border must never bury it.
-        data.configBorder:SetFrameLevel(db[prefix .. "BorderBehind"]
-            and math.max(0, ownerLevel - 1) or (ownerLevel + 4))
-        local tex = db[prefix .. "BorderTexture"] or "solid"
-        -- Exact Border Size (the <prefix>BorderThicknessPx companion); nil = the legacy step above, unchanged.
-        local px = EllesmereUI.BorderPx(db[prefix .. "BorderThicknessPx"], size, tex)
-        if normalizeScale and size > 0 and not px then px = math.max(1, EllesmereUI.BorderLegacyPx(size, tex)) end
-        -- The textured art already carries its own color. Use the white art for a tint.
-        if prefix == "blizzWin" and tex == "pixels-textured"
-            and (colorOverride or color.r ~= 1 or color.g ~= 1 or color.b ~= 1) then tex = "pixels" end
-        -- Rounded Buttons off (roundedButtons = false): a popup button's Pixels
-        -- border in the square-cornered art (the Pixels art turns its own corner).
-        local drawTex = tex
-        if prefix == "popupMenuButton" and EllesmereUIDB and EllesmereUIDB.roundedButtons == false then
-            drawTex = EllesmereUI.SquareBorderStyle(tex)
-        end
-        EllesmereUI.SetBorderPixelSampling(data.configBorder, pixelSampling)
-        EllesmereUI.ApplyBorderStyle(data.configBorder, size, color.r, color.g, color.b, alpha,
-            drawTex, db[prefix .. "BorderOffsetX"],
-            db[prefix .. "BorderOffsetY"], db[prefix .. "BorderShiftX"], db[prefix .. "BorderShiftY"],
-            "blizzardSkin", key, normalizeScale, px)
-        -- The Gradient over the flat color just applied (which took an earlier
-        -- one off). A style with no gradient painter keeps the flat color.
-        -- pcall'd: a frame under a restricted anchor refuses the painter's reads.
-        local gk = _borderGradientKeys[prefix]
-        if gk and size > 0 and db[gk.on] then
-            local paint = EllesmereUI.GetBorderGradientPainter(drawTex)
-            if paint then
-                local gc = db[gk.color]
-                local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
-                local em = db[gk.mode]
-                if em then er, eg, eb = EllesmereUI.GradientEndColor(em, nil, nil, er, eg, eb) end
-                pcall(paint, data.configBorder, color.r, color.g, color.b, er, eg, eb, alpha,
-                    db[gk.dir] == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
-            end
-        end
-        return data.configBorder, size, key, color, px, tex, alpha
-    end
-    EllesmereUI._applyBlizzardConfiguredBorder = _applyConfiguredBorder
-
-    -- Corner Radius of a configured border (<prefix>BorderCornerRadius, unset =
-    -- square), or the radius the caller passes; its users are the static popups
-    -- and Blizzard's right-click menus. The body (the caller's own textures, up to
-    -- 9, kept by the caller; no roots, so no Blizzard texture is walked) is
-    -- rounded on the frame's own outer shape, so the background runs under the
-    -- border, and the border's ring is rounded apart, on the border frame
-    -- (EllesmereUI.RoundCorners with no body), drawn over the background and
-    -- growing inward from the edge (owner 2026-11-30: "the border to be the edge
-    -- of the box over the background and then grow inward"; a body masked inside
-    -- the ring left a see-through border a pixel outside the box). A style that
-    -- does not round (only Solid, Glow and Shadow do), or no border built yet,
-    -- stays square; with bodyAlways (the popup buttons) the body rounds on any
-    -- style and only the ring stays as its style draws it (the Pixels art
-    -- turns its own corner). Runs where the caller applies the border; nothing
-    -- is made while the radius is unset on a frame never rounded.
-    local _bodyOpts = { roots = {} }
-    local _ringOpts = { roots = {} }
-    local _noTextures = {}
-    local _roundedOwners = setmetatable({}, { __mode = "k" })  -- owner -> its border frame
-    local function _roundConfiguredBorder(owner, prefix, textures, radius, bodyAlways)
-        if not owner then return end
-        local db = EllesmereUIDB or {}
-        radius = radius or tonumber(db[prefix .. "BorderCornerRadius"]) or 0
-        local data = FFD[owner]
-        local border = data and data.configBorder
-        local style = db[prefix .. "BorderTexture"] or "solid"
-        local ring = EllesmereUI.RoundedStyleOK(style)
-        if radius > 0 and border and (ring or bodyAlways) then
-            _bodyOpts.textures = textures
-            EllesmereUI.RoundCorners(owner, radius, _bodyOpts)
-            _bodyOpts.textures = nil
-            if ring then
-                _ringOpts.border, _ringOpts.style, _ringOpts.textures = border, style, _noTextures
-                EllesmereUI.RoundCorners(border, radius, _ringOpts)
-                _ringOpts.border = nil
-            else
-                -- a style picked since that does not round: its ring square again
-                EllesmereUI.RoundCorners(border, 0)
-            end
-            _roundedOwners[owner] = border
-        elseif _roundedOwners[owner] then
-            EllesmereUI.RoundCorners(owner, 0)
-            EllesmereUI.RoundCorners(_roundedOwners[owner], 0)
-            _roundedOwners[owner] = nil
-        end
-    end
-    EllesmereUI._roundBlizzardConfiguredBorder = _roundConfiguredBorder
-
-    -- Removes a border drawn by _applyConfiguredBorder for a setting that went back to its default.
-    EllesmereUI._hideBlizzardConfiguredBorder = function(owner)
-        local data = owner and FFD[owner]
-        local border = data and data.configBorder
-        if not border then return end
-        EllesmereUI.HideBorderStyle(border)
-        border:Hide()
     end
 
     -- Element & Text Color mode. "native" = surfaces keep original coloring. UNSET resolves to native unless the user had the legacy Accent Colored Elements toggle on, so old choices carry forward with no migration write and a fresh install sees no change.
@@ -350,6 +204,11 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- Unified user-customizable background (shared with EUI custom tooltips via GetTooltipBg); re-applied each call so a settings change shows immediately.
         GetFFD(tt).bg:SetColorTexture(EllesmereUI.GetTooltipBg())
         GetFFD(tt).bg:Show()
+        -- The clicked-link tooltip's close button wears the window skins' X (once per button, the engine's
+        -- frame data). The engine file loads after this one: looked up at call time.
+        if tt.CloseButton and ns.WSkin and ns.WSkin.CloseButton then
+            ns.WSkin.CloseButton(tt.CloseButton)
+        end
         -- Border size/color (Blizz UI Enhanced > Blizzard Tooltip > Border), same reapply-every-call pattern; size 0 hides the border.
         local _, _, _, _, legacySize = EllesmereUI.GetTooltipBorder()
         if _ttRound(tt, legacySize) then
@@ -821,7 +680,10 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         local label = EllesmereUI.L("Targeting:")
         local tName, r, g, b
         if UnitExists(tu) then
-            if UnitIsUnit(tu, "player") then
+            -- By GUID: UnitIsUnit answers a secret for a "...target" token in instances,
+            -- also where the unit itself is readable.
+            local tg = UnitGUID(tu)
+            if tg and not (_isSecret and _isSecret(tg)) and tg == UnitGUID("player") then
                 tName = EllesmereUI.L("You")
                 r, g, b = 0.1, 1, 0.1
             else
@@ -984,8 +846,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local _compactParts = {}
     local function _ttLineColors(tt, data, unit, cc)
         local db = EllesmereUIDB
-        if not (db and (db.tooltipLevelColor or db.tooltipClassLineColor or db.tooltipFactionColor
-            or db.tooltipGuildmateColor or db.tooltipCompactLevel)) then return end
+        if not (db and (EllesmereUI.IS_FOREVER or db.tooltipLevelColor or db.tooltipClassLineColor
+            or db.tooltipFactionColor or db.tooltipGuildmateColor or db.tooltipCompactLevel)) then return end
         local guildName = unit and GetGuildInfo(unit)
         if guildName and _isSecret and _isSecret(guildName) then guildName = nil end
         local nLines = tt.NumLines and tt:NumLines() or 0
@@ -1009,12 +871,20 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
         end
+        -- WoW Forever writes "??" for units 10+ above you; put back the level UnitLevel has.
+        local realLvl
+        if EllesmereUI.IS_FOREVER and levelIdx and unit then
+            local eff, shown = UnitEffectiveLevel(unit), EllesmereUI.UnitShownLevel(unit)
+            if not (_isSecret and (_isSecret(eff) or _isSecret(shown))) and eff and shown and shown ~= eff then
+                realLvl = shown
+            end
+        end
         -- Difficulty color on every unit, friendly included; battle pet levels aren't
         -- comparable to the player's, so pets keep Blizzard's line.
         local hex, compact
         if levelIdx and unit and (db.tooltipLevelColor or db.tooltipCompactLevel)
             and not (UnitIsWildBattlePet(unit) or UnitIsBattlePetCompanion(unit)) then
-            local lvl = UnitEffectiveLevel(unit)
+            local lvl = EllesmereUI.UnitShownLevel(unit)
             local r, g, b
             if db.tooltipLevelColor then r, g, b = EllesmereUI.GetLevelColor(unit, lvl, true) end
             if r then hex = EllesmereUI.ColorText("%0", r, g, b) end
@@ -1040,7 +910,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
         local doClass = levelIdx and unit and cc and db.tooltipClassLineColor
         local guildColor = guildName and db.tooltipGuildmateColor and UnitIsInMyGuild(unit) and ChatTypeInfo.GUILD
-        if not (hex or compact or doClass or guildColor or db.tooltipFactionColor) then return end
+        if not (hex or compact or realLvl or doClass or guildColor or db.tooltipFactionColor) then return end
         for i = 2, nLines do
             local line = _G["GameTooltipTextLeft" .. i]
             local text = line and line:GetText()
@@ -1050,9 +920,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                     -- another addon already colored.
                     if compact then
                         line:SetText(compact)
-                    elseif hex and not string.find(text, "|c", 1, true) then
-                        local newText, n = text:gsub("%d+", hex, 1)
-                        if n == 0 then newText, n = text:gsub("%?%?", hex, 1) end
+                    else
+                        local newText, n = text, 0
+                        if realLvl then newText, n = newText:gsub("%?%?", realLvl, 1) end
+                        if hex and not string.find(text, "|c", 1, true) then
+                            local m
+                            newText, m = newText:gsub("%d+", hex, 1)
+                            if m == 0 then newText, m = newText:gsub("%?%?", hex, 1) end
+                            n = n + m
+                        end
                         if n > 0 then line:SetText(newText) end
                     end
                 elseif guildColor and (not levelIdx or i < levelIdx) and _isGuildText(text, guildName) then
@@ -1069,6 +945,26 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
         end
+    end
+
+    -- Blizzard's health strip writes its green again on every change of the
+    -- health (its OnValueChanged), so on a shown strip the class color goes
+    -- back on after that write. The class comes from the GUID the strip itself
+    -- watches, so a unit without one keeps the green. Hooked once, at the
+    -- first player tooltip with the strip shown.
+    local function _ttHoldStripColor()
+        local d = GetFFD(GameTooltipStatusBar)
+        if d.colorHeld or not (EllesmereUIDB and EllesmereUIDB.tooltipHideHealthStrip == false) then return end
+        d.colorHeld = true
+        GameTooltipStatusBar:HookScript("OnValueChanged", function(bar)
+            if EllesmereUIDB.tooltipHideHealthStrip ~= false then return end
+            local guid = bar:GetAttribute("guid")
+            if not guid or (_isSecret and _isSecret(guid)) then return end
+            local _, classFile = GetPlayerInfoByGUID(guid)
+            if not classFile or (_isSecret and _isSecret(classFile)) then return end
+            local cc = _RAID_CC and _RAID_CC[classFile]
+            if cc then bar:SetStatusBarColor(cc.r, cc.g, cc.b) end
+        end)
     end
 
     local function _ttUnitColor(tt, data)
@@ -1141,6 +1037,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             _nameL1:SetTextColor(cc.r, cc.g, cc.b)
             if GameTooltipStatusBar then
                 GameTooltipStatusBar:SetStatusBarColor(cc.r, cc.g, cc.b)
+                _ttHoldStripColor()
             end
         end
         _ttLineColors(tt, data, unit, cc)
@@ -1221,7 +1118,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             -- Re-activates after a mid-session toggle back on (login activation is in _ttInitData).
             if not _insp.active then _insp.Activate() end
             local ilvl
-            if unit and UnitIsUnit(unit, "player") then
+            if unit and guid == UnitGUID("player") then
                 local _, equipped = GetAverageItemLevel()
                 if equipped and equipped > 0 then ilvl = math.floor(equipped) end
             else
@@ -1570,10 +1467,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- answers IsObjectType("Texture") too). The Corner Radius mask is a
         -- region of the popup made on its first show; wiping its art on the
         -- next show took the background away on every later popup (owner
-        -- report 2026-11-30).
+        -- report 2026-11-30). The warning icon and the countdown bar are the
+        -- question's content, not chrome: they keep Blizzard's art.
+        local icon, barBorder, barFill = popup.AlertIcon, popup.ProgressBarBorder, popup.ProgressBarFill
         for i = 1, _select("#", popup:GetRegions()) do
             local r = _select(i, popup:GetRegions())
-            if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
+            if r and r ~= icon and r ~= barBorder and r ~= barFill
+                and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
                 r:SetTexture(nil)
                 if r.SetAtlas then r:SetAtlas("") end
             end
@@ -1584,13 +1484,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local RS = EllesmereUI.RESKIN
             GetFFD(popup).bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
             GetFFD(popup).bg:SetAllPoints()
-            GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
             GetFFD(GetFFD(popup).bg).owned = true
             if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
             if _PP and _PP.CreateBorder then
                 _PP.CreateBorder(popup, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
             end
         end
+        EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
         GetFFD(popup).bg:Show()
         _applyConfiguredBorder(popup, "popupMenu", 1)
         -- Corner Radius (popupMenuBorderCornerRadius): our background and the
@@ -1700,7 +1600,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local function _popupInit()
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup then
                 popup:HookScript("OnShow", function(self) _popupSkin(self) end)
@@ -1794,7 +1694,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     end
 
     local function _resGlowRefreshAll()
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup and not popup:IsForbidden() then _resGlowRefresh(popup) end
         end
@@ -1804,7 +1704,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     local function _resGlowInit()
         if _resGlowHooked then return end
         _resGlowHooked = true
-        for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+        for i = 1, 4 do
             local popup = _G["StaticPopup" .. i]
             if popup then
                 popup:HookScript("OnShow", function(self)
@@ -2184,10 +2084,9 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             return not EllesmereUIDB or EllesmereUIDB.reskinQueuePopup ~= false
         end
 
-        -- popup/dialog/closeBtn default to the LFG dungeon trio. The params
-        -- exist so a caller can pass a different popup/dialog pair; PvP support
-        -- was built on that and then SCRAPPED by maintainer call, so the LFG popup
-        -- is currently the only caller and the defaults are always used.
+        -- popup/dialog/closeBtn default to the LFG dungeon trio, the only caller.
+        -- The PvP queue popup has a pass of its own under the same toggle
+        -- (EUI_BlizzardSkin_Dialogs.lua) and shares SkinPopupButton and StyleTimer.
         local function SkinQueuePopup(popup, dialog, closeBtn)
             popup = popup or LFGDungeonReadyPopup
             if not popup then return end
@@ -2239,7 +2138,6 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 
             -- Our dark background + border (create once), anchored to the dialog (not the popup wrapper) so the skin follows if a mover addon drags LFGDungeonReadyDialog independently.
             if not GetFFD(popup).bg then
-                local RS = EllesmereUI.RESKIN
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 local anchor = dialog or popup
                 -- SIBLING, not a child. A child frame draws ABOVE its parent's
@@ -2259,9 +2157,9 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 GetFFD(popup).bgFrame = bgFrame
                 GetFFD(popup).bg = bgFrame:CreateTexture(nil, "ARTWORK")
                 GetFFD(popup).bg:SetAllPoints()
-                GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(popup).bg).owned = true
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
             _applyConfiguredBorder(GetFFD(popup).bgFrame, "popupMenu", 1)
 
             -- Enter Dungeon / Leave Queue. Textures are re-stripped every show (Blizzard re-applies art per popup); bg/border created once.
@@ -2339,6 +2237,24 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 and true or false
         end
 
+        -- Bar height and text of a queue countdown, the PvP queue popup's too.
+        local function StyleTimer(bar, text)
+            local db = EllesmereUIDB or {}
+            local QT = EllesmereUI.QUEUE_TIMER
+            local c = db.queueTimerTextColor
+            local fontPath = (EllesmereUI.GetFontPath("extras"))
+                or "Fonts\\FRIZQT__.TTF"
+            EllesmereUI.PrimeFontShadow(text, true)
+            text:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
+            text:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
+                (c and c.b) or QT.TEXT_B, 1)
+            text:ClearAllPoints()
+            text:SetPoint("CENTER", bar, "CENTER", 0,
+                db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
+            bar:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+        end
+        ns.StyleQueueTimer = StyleTimer
+
         -- Applied after either style branch, so the look holds with the reskin on or off.
         local function ApplyTimerStyle()
             if not timerBar then return end
@@ -2350,21 +2266,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 timerBar:SetHeight(9)
                 return
             end
-            local db = EllesmereUIDB or {}
-            local QT = EllesmereUI.QUEUE_TIMER
-            local c = db.queueTimerTextColor
-            local fontPath = (EllesmereUI.GetFontPath("extras"))
-                or "Fonts\\FRIZQT__.TTF"
-            EllesmereUI.PrimeFontShadow(timerText, true)
-            timerText:SetFont(fontPath, db.queueTimerTextSize or QT.TEXT_SIZE, "")
-            timerText:SetTextColor((c and c.r) or QT.TEXT_R, (c and c.g) or QT.TEXT_G,
-                (c and c.b) or QT.TEXT_B, 1)
-            timerText:ClearAllPoints()
-            timerText:SetPoint("CENTER", timerBar, "CENTER", 0,
-                db.queueTimerTextOffsetY or QT.TEXT_OFFSET_Y)
-            timerBar:SetHeight(db.queueTimerBarHeight or QT.BAR_HEIGHT)
+            StyleTimer(timerBar, timerText)
         end
-        EllesmereUI.RefreshQueueTimerStyle = ApplyTimerStyle
+        EllesmereUI.RefreshQueueTimerStyle = function()
+            ApplyTimerStyle()
+            local pvp = ns.pvpQueueTimer
+            if pvp then StyleTimer(pvp, pvp.text) end
+        end
 
         local function ShowQueueTimer(useEuiStyle)
             local popup = LFGDungeonReadyPopup
@@ -2471,13 +2379,13 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local RS = EllesmereUI.RESKIN
                 GetFFD(status).bg = status:CreateTexture(nil, "BACKGROUND", nil, -8)
                 GetFFD(status).bg:SetAllPoints()
-                GetFFD(status).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(status).bg).owned = true
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 if _PP and _PP.CreateBorder then
                     _PP.CreateBorder(status, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
                 end
             end
+            EllesmereUI._paintPopupMenuBackground(GetFFD(status).bg)
         end
 
         -- Hook OnShow so the skin applies the moment the acceptance panel appears, before any specific event fires.
@@ -2492,7 +2400,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
 
         -- Accept/Decline both inherit stock UIPanelButtonTemplate and were never
         -- touched, same treatment as SkinQueuePopup's enterButton/leaveButton.
-        local function SkinRoleCheckButton(btn)
+        -- The PvP queue popup's buttons take it too.
+        local function SkinPopupButton(btn)
             if not btn then return end
             local regions = { btn:GetRegions() }
             for j = 1, #regions do
@@ -2539,6 +2448,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             end
         end
 
+        ns.SkinPopupButton = SkinPopupButton
+
         -- The "Confirm your role" popup shown to the whole party when ANYONE queues
         -- (leader or otherwise) and roles aren't already locked in. LFG_PROPOSAL_SHOW
         -- only fires for the later group-found step, so this frame is hooked directly.
@@ -2561,15 +2472,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 local RS = EllesmereUI.RESKIN
                 GetFFD(popup).bg = popup:CreateTexture(nil, "BACKGROUND", nil, -8)
                 GetFFD(popup).bg:SetAllPoints()
-                GetFFD(popup).bg:SetColorTexture(RS.BG_R, RS.BG_G, RS.BG_B, RS.QT_ALPHA)
                 GetFFD(GetFFD(popup).bg).owned = true
                 if not _PP then _PP = EllesmereUI and EllesmereUI.PP end
                 if _PP and _PP.CreateBorder then
                     _PP.CreateBorder(popup, 1, 1, 1, RS.BRD_ALPHA, 1, "OVERLAY", 7)
                 end
             end
-            SkinRoleCheckButton(_G.LFDRoleCheckPopupAcceptButton)
-            SkinRoleCheckButton(_G.LFDRoleCheckPopupDeclineButton)
+            EllesmereUI._paintPopupMenuBackground(GetFFD(popup).bg)
+            SkinPopupButton(_G.LFDRoleCheckPopupAcceptButton)
+            SkinPopupButton(_G.LFDRoleCheckPopupDeclineButton)
         end
 
         -- Not gated behind any LFG event: unlike the proposal/status popups above,

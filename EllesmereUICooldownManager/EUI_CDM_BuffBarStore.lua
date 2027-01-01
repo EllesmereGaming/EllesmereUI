@@ -39,7 +39,8 @@ I.ecmeSetters[#I.ecmeSetters + 1] = function(v) ECME = v end
 --
 --  Entries where a TBB bar is the TARGET stay under the child's key
 --  untouched ("follow whatever bar 1 is on this spec"); the fallback-anchor
---  system covers an empty slot.
+--  system covers an empty slot. A bar that leaves one spec's list moves or
+--  cuts such a link for that spec alone (tbbLinkEnds, below).
 -------------------------------------------------------------------------------
 do
     local CopyEntry = EllesmereUI.Lite.DeepCopy
@@ -71,14 +72,25 @@ do
         return prof.tbbUnlockLinks
     end
 
+    -- Whether a banked entry equals the live one (a size match is a plain key,
+    -- an anchor link a table that can hold a table: its edge).
+    local function SameEntry(a, b)
+        if type(a) == "table" and type(b) == "table" then return tCompare(a, b, 10) end
+        return a == b
+    end
+
     -- Copy a live store's TBB child entries into a bucket table (slot-keyed).
+    -- An unchanged entry keeps its banked table: the options' undo steps hold
+    -- the bucket's tables, and every bar build banks.
     local function BankOne(store, dest)
-        wipe(dest)
-        if not store then return end
+        if not store then wipe(dest); return end
+        for slot in pairs(dest) do
+            if store["TBB_" .. slot] == nil then dest[slot] = nil end
+        end
         for k, v in pairs(store) do
             if type(k) == "string" then
                 local slot = k:match("^TBB_(%d+)$")
-                if slot then dest[slot] = CopyEntry(v) end
+                if slot and not SameEntry(dest[slot], v) then dest[slot] = CopyEntry(v) end
             end
         end
     end
@@ -204,11 +216,211 @@ do
         EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
     end
 
+    -- A spec's own end of a link to a Tracking Bar, made as a bar left its list:
+    -- prof.tbbLinkEnds[child] = { own = the bar the child is linked to on this
+    -- spec (nil = released), link = the link every other spec has, bar = the
+    -- broadcast key of the bar Remove Bar from All Specs released it from }.
+    -- The live store holds the owner's ends; what outlives the owner (profile
+    -- snapshots, the baseline layout) gets the shared links. An unlock layer has
+    -- links of its own: the ends stand for the baseline's alone.
+    local NO_ENDS = {}   -- read-only
+    local function Ends(profileName, specKey)
+        local prof = ns.GetSpecProfilesForProfile(profileName)[specKey]
+        return prof and prof.tbbLinkEnds or NO_ENDS
+    end
+
+    local function TargetOf(info) return info and info.target end
+
+    -- link = the shared one; an end that is no different is none.
+    local function SetEnd(profileName, specKey, child, link, own, bar)
+        local prof = ns.GetSpecProfilesForProfile(profileName)[specKey]
+        local ends = prof.tbbLinkEnds
+        if own ~= TargetOf(link) then
+            if not ends then ends = {}; prof.tbbLinkEnds = ends end
+            ends[child] = { own = own, link = CopyEntry(link), bar = bar }
+        elseif ends then
+            ends[child] = nil
+        end
+    end
+
+    -- The active spec lets go of `child`'s link. A Tracking Bar's own link is its
+    -- spec's already; a global group's is every spec's, and the others keep it.
+    function ns.CutTBBLink(child)
+        local an, profName, specKey = LiveStores(true), ns.GetActiveProfileName(), ns.GetActiveSpecKey()
+        if not child:find("^TBB_%d+$") and not EllesmereUI.SpecOverrides_UnlockActive() then
+            local e = Ends(profName, specKey)[child]
+            SetEnd(profName, specKey, child, e and e.link or an[child])
+        end
+        an[child] = nil
+    end
+
+    -- The bar number an element other than a Tracking Bar is linked to, else nil.
+    local function TargetSlot(child, target)
+        if not target or child:find("^TBB_%d+$") then return nil end
+        return tonumber(target:match("^TBB_(%d+)$"))
+    end
+
+    -- The owner's ends in `anchors` back to the shared links. An edit made to
+    -- such a link on this spec (offsets, side) is shared like any other.
+    local function ShareEnds(anchors, profileName, specKey)
+        local ends = Ends(profileName, specKey)
+        if not next(ends) or EllesmereUI.SpecOverrides_UnlockActive() then return end
+        for child, e in pairs(ends) do
+            if TargetOf(anchors[child]) == e.own then
+                local link = CopyEntry(anchors[child] or e.link)
+                link.target = e.link.target
+                anchors[child] = link
+            end
+        end
+    end
+
+    -- The spec's ends into the live store, which holds the shared links. A child
+    -- linked elsewhere or unlinked meanwhile has one link for every spec again.
+    local function TakeEnds(profileName, specKey)
+        local ends = Ends(profileName, specKey)
+        if not next(ends) or EllesmereUI.SpecOverrides_UnlockActive() then return end
+        local an = LiveStores(true)
+        for child, e in pairs(ends) do
+            local live = an[child]
+            if live and live.target == e.link.target then
+                e.link = CopyEntry(live)
+                if e.own then
+                    live.target = e.own
+                else
+                    an[child] = nil
+                    EllesmereUI.SpecOverrides_FreePlace(child)
+                end
+            else
+                ends[child] = nil
+            end
+        end
+    end
+
+    -- The links every spec shares, as the active spec has them stored or live.
+    local function SharedLinks(profileName)
+        local base = EllesmereUI.SpecOverrides_UnlockBaselineLinks()
+        if base then return base end
+        local links = CopyEntry(LiveStores(true))
+        ShareEnds(links, profileName, ns.GetActiveSpecKey())
+        return links
+    end
+
+    -- Bar `idx` of `oldCount` was deleted on the active spec: its links go with
+    -- the bars. The shared link follows only where no other spec stands on it: by
+    -- a bar in the slot it names or would name now, a fallback or an end of its own.
+    function ns.RekeyTBBLinks(idx, oldCount)
+        local profName, specKey = ns.GetActiveProfileName(), ns.GetActiveSpecKey()
+        local shared = SharedLinks(profName)
+        EllesmereUI.ShiftIndexedAnchorKeys("TBB_", idx, oldCount)
+        if EllesmereUI.SpecOverrides_UnlockActive() then
+            -- The layer's links are done; the baseline's are for the spec's return to it.
+            ns.RekeyTBBLinksOf(specKey, { idx }, oldCount)
+            return
+        end
+        local an = LiveStores(true)
+        local freed = EllesmereUI._TBBFreed() or NO_ENDS
+        for child, link in pairs(shared) do
+            local slot = TargetSlot(child, link.target)
+            local own = TargetOf(an[child])
+            if slot then
+                local to = TargetSlot(child, own)
+                local kept = false
+                for key, prof in pairs(ns.GetSpecProfilesForProfile(profName)) do
+                    local bars = prof.trackedBuffBars and prof.trackedBuffBars.bars or NO_ENDS
+                    if key ~= specKey and (link.fallback or (prof.tbbLinkEnds or NO_ENDS)[child]
+                        or bars[slot] or (to and bars[to])) then
+                        kept = true
+                        break
+                    end
+                end
+                -- A link Remove Bar from All Specs released here still returns with its bar.
+                local e = not own and Ends(profName, specKey)[child]
+                if e and e.bar then kept = true end
+                -- Free here from now on, as on another spec already: at the shared place.
+                if not own and not e and freed[child] then EllesmereUI.SpecOverrides_FreePlace(child) end
+                -- Not kept: the live link is the one every spec has.
+                SetEnd(profName, specKey, child, kept and link or an[child], own, e and e.bar or nil)
+            end
+        end
+    end
+
+    -- The bars at `slots` (ascending) left a spec's list of `oldCount`: its ends of
+    -- the shared links, which are not live, go with the bars. barKey = the bar that
+    -- Remove Bar from All Specs took.
+    function ns.RekeyTBBLinksOf(specKey, slots, oldCount, barKey)
+        local profName = ns.GetActiveProfileName()
+        for child, link in pairs(SharedLinks(profName)) do
+            local e = Ends(profName, specKey)[child]
+            local own = link.target
+            if e and e.link.target == own then own = e.own end
+            local slot = TargetSlot(child, own)
+            if slot and slot <= oldCount then
+                local to, released = slot, false
+                for _, j in ipairs(slots) do
+                    if j == slot then released = true elseif j < slot then to = to - 1 end
+                end
+                if released then
+                    SetEnd(profName, specKey, child, link, nil, barKey)
+                else
+                    SetEnd(profName, specKey, child, link, "TBB_" .. to)
+                end
+            end
+        end
+    end
+
+    -- Add Bar to All Specs brought a bar back to a spec, at `idx`: what Remove
+    -- Bar from All Specs released from it there follows it again.
+    function ns.ReturnTBBLinksTo(specKey, barKey, idx)
+        local ends = Ends(ns.GetActiveProfileName(), specKey)
+        for child, e in pairs(ends) do
+            if e.bar == barKey then
+                e.own, e.bar = "TBB_" .. idx, nil
+                if e.own == e.link.target then ends[child] = nil end
+            end
+        end
+    end
+
+    -- For the profile and baseline layout snapshots taken from the live store.
+    EllesmereUI._TBBShareLinks = function(anchors)
+        local own = EllesmereUIDB._tbbLinkOwner
+        if own and own.profile == ns.GetActiveProfileName() then ShareEnds(anchors, own.profile, own.spec) end
+    end
+
+    -- For the baseline layout just written into the live store.
+    EllesmereUI._TBBTakeLinks = function()
+        local own = EllesmereUIDB._tbbLinkOwner
+        if own and own.profile == ns.GetActiveProfileName() then TakeEnds(own.profile, own.spec) end
+    end
+
+    -- The elements that stand free of their shared link on some spec, nil for none.
+    EllesmereUI._TBBFreed = function()
+        local freed
+        for _, prof in pairs(ns.GetSpecProfilesForProfile(ns.GetActiveProfileName())) do
+            for child, e in pairs(prof.tbbLinkEnds or NO_ENDS) do
+                if not e.own then
+                    freed = freed or {}
+                    freed[child] = true
+                end
+            end
+        end
+        return freed
+    end
+
+    -- For a reset of the unlock layout: no link is left to have an end of.
+    EllesmereUI._TBBForgetLinks = function()
+        for _, prof in pairs(ns.GetSpecProfilesForProfile(ns.GetActiveProfileName())) do prof.tbbLinkEnds = nil end
+    end
+
     function ns.SyncTBBUnlockLinks(force)
         if not EllesmereUIDB then return end
         local profName = ns.GetActiveProfileName and ns.GetActiveProfileName()
         local specKey  = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
-        if not profName or not specKey then return end
+        if not profName or not specKey then
+            -- The live links were replaced before the spec is known: they are no spec's
+            -- yet, and the next build puts this one's in.
+            if force then EllesmereUIDB._tbbLinkOwner = nil end
+            return
+        end
         local own  = EllesmereUIDB._tbbLinkOwner
         local same = own and own.profile == profName and own.spec == specKey
         if force then
@@ -217,9 +429,13 @@ do
             Bank(profName, specKey)
             return
         else
-            if own then Bank(own.profile, own.spec) end
+            if own then
+                Bank(own.profile, own.spec)
+                if own.profile == profName then ShareEnds(LiveStores(true), profName, own.spec) end
+            end
             SwapIn(profName, specKey)
         end
+        TakeEnds(profName, specKey)
         EllesmereUIDB._tbbLinkOwner = { profile = profName, spec = specKey }
     end
 
@@ -243,6 +459,14 @@ do
         local specKey  = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
         if own and own.profile == profName and own.spec == specKey then
             Bank(profName, specKey)
+            -- A link the player changed here is the one every spec has.
+            local ends = Ends(profName, specKey)
+            if next(ends) and not EllesmereUI.SpecOverrides_UnlockActive() then
+                local an = LiveStores(true)
+                for child, e in pairs(ends) do
+                    if TargetOf(an[child]) ~= e.own then ends[child] = nil end
+                end
+            end
         end
     end
 end
@@ -349,24 +573,135 @@ function ns.AddTrackedBuffBar(targetGid)
     return idx
 end
 
+-- A group stands where its first enabled bar is saved. GroupPlaces reads every
+-- group's place before a change of the bar list, KeepGroupPlaces hands it to the
+-- bar that is first after it, so the group stays put.
+local function GroupPlaces(tbb, pos)
+    local places = {}
+    for i, c in ipairs(tbb.bars) do
+        local gid = ns.TBBBarGroupID(c)
+        if gid ~= 0 and c.enabled ~= false and places[gid] == nil then
+            places[gid] = pos[tostring(i)] or false
+        end
+    end
+    return places
+end
+
+local function KeepGroupPlaces(tbb, pos, places)
+    for gid, p in pairs(places) do
+        local first = p and ns.TBBGroupAnchorIndex(gid, tbb)
+        if first and pos[tostring(first)] ~= p then
+            pos[tostring(first)] = { point = p.point, relPoint = p.relPoint, x = p.x, y = p.y }
+        end
+    end
+end
+
+-- A group's screen anchor hangs on its first bar's key (`was`): the bar that is
+-- first now takes it, or none (a global group's own key keeps its link).
+local function KeepGroupLink(tbb, gid, was)
+    local first, anchors = was and ns.TBBGroupAnchorIndex(gid, tbb), EllesmereUIDB.unlockAnchors
+    if not (first and anchors) or first == was then return end
+    if not ns.TBBGroupGlobalKey(gid) then anchors["TBB_" .. first] = anchors["TBB_" .. was] end
+    anchors["TBB_" .. was] = nil
+    EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
+end
+
+-- The key that places a grouped bar: its group's own while global, else its
+-- first bar's (nil for that bar itself, and for any other key).
+function EllesmereUI._TBBPlacedBy(key)
+    local i = tonumber(key:match("^TBB_(%d+)$"))
+    local gid = i and ns.TBBBarGroupID(ns.GetTrackedBuffBars().bars[i]) or 0
+    if gid == 0 then return end
+    local gkey, first = ns.TBBGroupGlobalKey(gid), ns.TBBGroupAnchorIndex(gid)
+    if gkey then return "TBBG_" .. gkey end
+    return first and first ~= i and "TBB_" .. first or nil
+end
+
+-- A group cannot hang on itself: a link (or its fallback) that leads to one of
+-- the group's own bars goes (the group was anchored to a bar that joined it).
+local function DropCircle(tbb, gid)
+    local gkey, first, anchors = ns.TBBGroupGlobalKey(gid), ns.TBBGroupAnchorIndex(gid, tbb), EllesmereUIDB.unlockAnchors
+    local key = gkey and "TBBG_" .. gkey or first and "TBB_" .. first
+    local link = key and anchors and anchors[key]
+    if not link then return end
+    if EllesmereUI._WouldCloseAnchorCircle(key, link.target) then
+        ns.CutTBBLink(key)
+    elseif link.fallback and EllesmereUI._WouldCloseAnchorCircle(key, link.fallback.target) then
+        link.fallback = nil
+    else
+        return
+    end
+    EllesmereUI._anchorLinksStamp = (EllesmereUI._anchorLinksStamp or 0) + 1
+end
+
+-- A build leaves an anchored bar where its frame stands: after a change of the
+-- bars' order the anchored ones are put on their anchors.
+function ns.BuildTBBOnAnchors()
+    ns.BuildTrackedBuffBars()
+    for key in pairs(EllesmereUIDB.unlockAnchors or {}) do
+        if key:find("^TBBG?_") then EllesmereUI.ReapplyOwnAnchor(key) end
+    end
+end
+
+-- Adds a finished bar (another profile's, a copy the caller gives away) to the
+-- end of the list, without a build. gid: 0 = loose, else a group; group
+-- ({ grow, spacing, name, pos }) makes that group new, else the bar takes the
+-- group's shared style. pos: its place on screen. Returns its index.
+function ns.AddTrackedBuffBarCopy(nb, pos, gid, group)
+    local bars = ns.GetTrackedBuffBars().bars
+    local idx = #bars + 1
+    ns.ClearBarLinks("TBB_" .. idx)
+    if gid ~= 0 and not group then
+        local src = ns.TBBGroupStyleSource(gid)
+        for _, k in ipairs({ "height", "width", "verticalOrientation", "strata" }) do nb[k] = src and src[k] end
+    end
+    ns.TBBSetBarGroup(nb, gid)
+    bars[idx] = nb
+    if group then
+        ns.TBBResetGroupSettings(gid)
+        ns.TBBSetGroupGrow(gid, group.grow)
+        ns.TBBSetGroupSpacing(gid, group.spacing)
+        ns.TBBSetGroupName(gid, group.name)
+        pos = group.pos or pos
+    end
+    if type(pos) == "table" then ns.GetTBBPositions()[tostring(idx)] = EllesmereUI.Lite.DeepCopy(pos) end
+    return idx
+end
+
+-- The smallest group id free of bars and of memberless global links.
+function ns.TBBFreeGroupID()
+    local t, used, g = ns.GetTrackedBuffBars(), {}, 1
+    for _, b in ipairs(t.bars or {}) do used[ns.TBBBarGroupID(b)] = true end
+    for k, x in pairs(type(t.groups) == "table" and t.groups or {}) do
+        if type(x) == "table" and x.globalKey and tonumber(k) then used[tonumber(k)] = true end
+    end
+    while used[g] do g = g + 1 end
+    return g
+end
+
 function ns.RemoveTrackedBuffBar(idx)
     local tbb = ns.GetTrackedBuffBars()
     if idx < 1 or idx > #tbb.bars then return end
     local oldCount = #tbb.bars
+    local pos = ns.GetTBBPositions()
+    local places = GroupPlaces(tbb, pos)
+    local gid = ns.TBBBarGroupID(tbb.bars[idx])
+    local first = gid ~= 0 and ns.TBBGroupAnchorIndex(gid, tbb)
+    ns.TBBSetBarGroup(tbb.bars[idx], 0)
+    KeepGroupLink(tbb, gid, first)
     table.remove(tbb.bars, idx)
     -- Positions are keyed by bar index: re-key so bars after the removed index keep their coordinates.
-    local pos = ns.GetTBBPositions()
     for j = idx, oldCount - 1 do
         pos[tostring(j)] = pos[tostring(j + 1)]
     end
     pos[tostring(oldCount)] = nil
+    KeepGroupPlaces(tbb, pos, places)
     -- Re-key element-anchor / size-match links the same way (TBB_3 -> TBB_2) so anchors
     -- keep tracking the same visual bar; links pointing AT the deleted bar are severed.
-    if EllesmereUI and EllesmereUI.ShiftIndexedAnchorKeys then
-        EllesmereUI.ShiftIndexedAnchorKeys("TBB_", idx, oldCount)
-    end
+    -- On this spec alone: every other spec keeps its links to its own bars.
+    ns.RekeyTBBLinks(idx, oldCount)
     if tbb.selectedBar > #tbb.bars then tbb.selectedBar = max(1, #tbb.bars) end
-    ns.BuildTrackedBuffBars()
+    ns.BuildTBBOnAnchors()
 end
 
 -- Move a grouped bar to place `pos` among its group's members (1 = first). The
@@ -404,6 +739,52 @@ function ns.MoveTrackedBuffBarInGroup(idx, pos)
     end
     ns.BuildTrackedBuffBars()
     return slots[pos]
+end
+
+-- The bar at `idx` just became independent. A group's place is saved for every
+-- member, so it can hold the place of a bar that stands there: it steps off,
+-- away from where that bar's group grows (above an independent one), until it
+-- has a place of its own.
+local function StepClear(tbb, pos, idx)
+    local cfg, dx, dy = tbb.bars[idx], nil, nil
+    local j = 1
+    while j <= #tbb.bars do
+        local gid = ns.TBBBarGroupID(tbb.bars[j])
+        local p, q = pos[tostring(idx)], nil
+        if j ~= idx and (gid == 0 or j == ns.TBBGroupAnchorIndex(gid, tbb)) then
+            local gkey = gid ~= 0 and ns.TBBGroupGlobalKey(gid)
+            if gkey then q = ns.TBBGlobalGroup(gkey).pos else q = pos[tostring(j)] end
+        end
+        if p and q and p.point == q.point and p.x == q.x and p.y == q.y then
+            if not dx then
+                local grow = gid ~= 0 and ns.TBBGroupGrow(gid):upper() or "DOWN"
+                local w, h = (cfg.width or 270) + 4, (cfg.height or 24) + 4
+                dx = grow == "RIGHT" and -w or grow == "LEFT" and w or 0
+                dy = grow == "DOWN" and h or grow == "UP" and -h or 0
+            end
+            pos[tostring(idx)] = { point = p.point, relPoint = p.relPoint, x = (p.x or 0) + dx, y = (p.y or 0) + dy }
+            j = 1
+        else
+            j = j + 1
+        end
+    end
+end
+
+-- Put a bar into another group (gid 0 = independent), no style copy and no
+-- rebuild. The group it leaves and the one it joins both stay where they are,
+-- anchored or not (the caller rebuilds with ns.BuildTBBOnAnchors).
+function ns.MoveTrackedBuffBarToGroup(idx, gid)
+    local tbb = ns.GetTrackedBuffBars()
+    local cfg, pos = tbb.bars[idx], ns.GetTBBPositions()
+    local places = GroupPlaces(tbb, pos)
+    local from = ns.TBBBarGroupID(cfg)
+    local fromFirst = from ~= 0 and ns.TBBGroupAnchorIndex(from, tbb)
+    local toFirst = gid ~= 0 and ns.TBBGroupAnchorIndex(gid, tbb)
+    ns.TBBSetBarGroup(cfg, gid)
+    KeepGroupPlaces(tbb, pos, places)
+    KeepGroupLink(tbb, from, fromFirst)
+    KeepGroupLink(tbb, gid, toFirst)
+    if gid == 0 then StepClear(tbb, pos, idx) else DropCircle(tbb, gid) end
 end
 
 -- Stable identity for the broadcast toggle and the single source of truth for whether a
@@ -489,6 +870,9 @@ function ns.AddBarToAllSpecs(srcIdx)
                 end
                 local tbb = prof.trackedBuffBars
                 if not HasSameBar(tbb.bars) then
+                    -- The source is already converted: convert this spec's own bars before
+                    -- the copy joins them, or its first read would convert the copy again.
+                    ns.ConvertTrackedBuffBars(tbb)
                     local newBar = DeepCopy(srcBar)
                     -- Join the target spec's group only when its bars all live in ONE
                     -- group (mirrors quick-add); otherwise start independent so its layout
@@ -509,6 +893,7 @@ function ns.AddBarToAllSpecs(srcIdx)
                         if not prof.tbbPositions then prof.tbbPositions = {} end
                         prof.tbbPositions[tostring(newIdx)] = DeepCopy(srcPos)
                     end
+                    ns.ReturnTBBLinksTo(key, ns.TBBBroadcastKey(srcBar), newIdx)
                     added = added + 1
                 end
             end
@@ -562,20 +947,23 @@ function ns.RemoveBarFromAllSpecs(srcIdx)
                     -- Rebuild excluding matches, re-keying positions so compacted indices and
                     -- tbbPositions stay aligned (plain table.remove would strand stale indices).
                     local oldPos = prof.tbbPositions or {}
+                    local places = GroupPlaces(tbb, oldPos)
                     local newBars, newPos = {}, {}
-                    local didRemove = false
+                    local gone = {}
                     for j, b in ipairs(tbb.bars) do
                         if Matches(b) then
-                            didRemove = true
+                            gone[#gone + 1] = j
                         else
                             newBars[#newBars + 1] = b
                             local p = oldPos[tostring(j)]
                             if p then newPos[tostring(#newBars)] = p end
                         end
                     end
-                    if didRemove then
+                    if gone[1] then
+                        ns.RekeyTBBLinksOf(specKey, gone, #tbb.bars, broadcastKey)
                         tbb.bars = newBars
                         prof.tbbPositions = newPos
+                        KeepGroupPlaces(tbb, newPos, places)
                         if tbb.selectedBar and tbb.selectedBar > #newBars then
                             tbb.selectedBar = math.max(1, #newBars)
                         end

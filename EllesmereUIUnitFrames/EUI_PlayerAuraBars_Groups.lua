@@ -374,22 +374,23 @@ end
 -- Icon Effects Per-Filter Size override: icon size is entirely style-driven
 -- (button:SetSize(style.width, style.height)); a group's own elementWidth/Height in
 -- SetAuraGroupLayout feeds the FLOW MATH only, never resizes the button. A per-category
--- size needs its OWN style key, not a group-layout tweak. Keyed by size alone: the
--- variant is the bar's base style with width/height swapped, so two categories at the
--- same size share one variant, everything else riding along via the shallow copy.
--- Rebuilt unconditionally every pass (settings-apply frequency) rather than
+-- size needs its OWN style key, not a group-layout tweak. Keyed by the sized group
+-- (groupKey), never by the size: buttons keep the style key they were declared with, so
+-- a size change has to rewrite that key's table and restyle it. The variant is the bar's
+-- base style with width/height swapped, everything else riding along via the shallow
+-- copy. Rebuilt unconditionally every pass (settings-apply frequency) rather than
 -- fingerprint-cached.
-local function EnsurePabSizedStyle(baseKey, size, shape)
+local function EnsurePabSizedStyle(baseKey, groupKey, size, shape)
     local base = AK.styles[baseKey]
     if not base then return baseKey end
-    local variantKey = baseKey .. ":sz" .. tostring(size)
+    local variantKey = baseKey .. ":" .. groupKey
     local v = {}
     for k, val in pairs(base) do v[k] = val end
     -- Snapped like BuildStyle's own width/height (same button SetSize path, so a raw
-    -- value reintroduces the 1px border/icon disagreement); the variant KEY stays
-    -- keyed by the raw size. Shape-expand applies the same as BuildStyle's own
-    -- iconSize -- base already carries iconShape/shapeMaskPath/etc via the shallow
-    -- copy above, only width/height need recomputing for this variant's own size.
+    -- value reintroduces the 1px border/icon disagreement). Shape-expand applies the
+    -- same as BuildStyle's own iconSize -- base already carries iconShape/shapeMaskPath/
+    -- etc via the shallow copy above, only width/height need recomputing for this
+    -- variant's own size.
     v.width = PabSnap(PabShapedSize(size, shape))
     v.height = shape == "cropped"
         and PabSnap(ns.PAB_CroppedHeight(size, base)) or v.width
@@ -398,7 +399,7 @@ local function EnsurePabSizedStyle(baseKey, size, shape)
     return variantKey
 end
 
-local function BuildGroupLayout(cfg, gap, rowGap, size)
+local function BuildGroupLayout(cfg, gap, rowGap, size, lead)
     rowGap = rowGap or gap
     local rawSize = size or cfg.iconSize or 32
     size = PabSnap(PabShapedSize(rawSize, cfg.iconShape))
@@ -415,13 +416,14 @@ local function BuildGroupLayout(cfg, gap, rowGap, size)
         -- included, so a group boundary already carries one `gap`. Adding
         -- groupSpacing on top doubled it -- visible as a wider seam between
         -- the weapon-enchant cells and the first buff, and between the
-        -- catch-all and spells groups.
-        groupSpacing = 0,
+        -- catch-all and spells groups. `lead` (Forever imbue cells) opens a
+        -- hole before the group for the hand-drawn cells to sit in.
+        groupSpacing = lead or 0,
         groupLineSpacing = rowGap,
     }
 end
 
-local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effectiveMax, gap, rowGap, cfg, extraCand)
+local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effectiveMax, gap, rowGap, cfg, extraCand, lead)
     local sortMethod = ResolveSortMethod(cfg)
     local sortDirection = ResolveSortDirection(cfg)
     -- elementSpacing = icon-to-icon gap in a row, and it also separates two
@@ -437,7 +439,7 @@ local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effecti
         -- Size override, debuffs only: cfg.fxList is nil for buffs, so szOv is always
         -- nil there.
         local szOv = PAB_FxSizeFor(cfg.fxList, link.cats or link.key)
-        local layout = BuildGroupLayout(cfg, gap, rowGap, szOv)
+        local layout = BuildGroupLayout(cfg, gap, rowGap, szOv, lead)
         -- Token strings are declaration-fixed too, so the effective key embeds the
         -- link's token set: a changed negation shape (subtract flips, class-set edits)
         -- declares a fresh variant instead of leaving a stale filter on the old group.
@@ -445,7 +447,7 @@ local function ApplyGroupConfig(container, chain, declaredSet, styleKey, effecti
         -- a Match All link carries a category list instead (link.cats, named by its key).
         local effKey = link.key .. "|" .. table.concat(link.tokens, "")
         if szOv then effKey = effKey .. "|sz" end
-        local linkStyleKey = szOv and EnsurePabSizedStyle(styleKey, szOv, cfg.iconShape) or styleKey
+        local linkStyleKey = szOv and EnsurePabSizedStyle(styleKey, effKey, szOv, cfg.iconShape) or styleKey
         local candidateFilters
         if link.cand then
             -- link.cand is from the shared class vocabulary -- copy it so the merges

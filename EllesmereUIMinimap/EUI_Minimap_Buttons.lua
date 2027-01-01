@@ -14,7 +14,9 @@ I.broken = true
 
 local _addonVisible, cachedAddonButtons, EBS = I._addonVisible, I.cachedAddonButtons, I.EBS
 local flyoutOwnedFrames, GetFFD, QueueApplyAll = I.flyoutOwnedFrames, I.GetFFD, I.QueueApplyAll
-local InvalidateFlyout, IsUngrouped = I.InvalidateFlyout, I.IsUngrouped
+local InOpenGrid, InvalidateFlyout, IsUngrouped = I.InOpenGrid, I.InvalidateFlyout, I.IsUngrouped
+local ClearFlyoutName, flyoutSavedParents = I.ClearFlyoutName, I.flyoutSavedParents
+local RestoreButtonDecorations = I.RestoreButtonDecorations
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._internals, which hands the value to every copy.
@@ -209,8 +211,134 @@ for _, name in ipairs(FOLIO_REPLACEMENT_BUTTONS) do
     flyoutBlacklist[name] = true
 end
 
--- Persistently hide a minimap button via Show hook
+-- True once a collected button was moved off the map and out of our group. The
+-- first call after the move undoes our hiding and styling.
+local function ReleaseTakenButton(btn, wish)
+    local parent = btn:GetParent()
+    if parent == Minimap or (flyoutPanel and parent == flyoutPanel) then return false end
+    local wanted = _addonVisible[btn]
+    if wanted == nil then return true end
+    -- A farming HUD can park the map's children while it is open: they stay ours.
+    if FarmHud and FarmHud:IsShown() then return false end
+    if wish ~= nil then wanted = wish end
+    -- Size, strata and Show are blocked on a protected button in a fight.
+    if InCombatLockdown() and btn:IsProtected() then
+        _addonVisible[btn] = wanted
+        QueueApplyAll()
+        return false
+    end
+    _addonVisible[btn] = nil
+    for i = #cachedAddonButtons, 1, -1 do
+        if cachedAddonButtons[i] == btn then table.remove(cachedAddonButtons, i) end
+    end
+    local d = GetFFD(btn)
+    if d.flyoutRing then d.flyoutRing:Hide() end
+    if d.ungroupBg then d.ungroupBg:Hide() end
+    ClearFlyoutName(btn)
+    RestoreButtonDecorations(btn)
+    local saved = flyoutSavedParents[btn]
+    if saved then
+        if btn.SetFixedFrameStrata then btn:SetFixedFrameStrata(false) end
+        if btn.SetFixedFrameLevel then btn:SetFixedFrameLevel(false) end
+        btn:SetFrameStrata(saved.strata)
+        flyoutSavedParents[btn] = nil
+    end
+    EBS._MODrop(btn)
+    EBS._suppressVisTrack = true
+    btn:SetAlpha(1)
+    if wanted then btn:Show() end
+    EBS._suppressVisTrack = false
+    InvalidateFlyout()
+    _G._EBS_RelayoutAddonButtons()
+    return true
+end
+
+function EBS._DropTakenButtons()
+    for i = #cachedAddonButtons, 1, -1 do
+        -- Showing a released button can release others (its new owner's layout).
+        local btn = cachedAddonButtons[i]
+        if btn then ReleaseTakenButton(btn) end
+    end
+end
+
+-- A released button back on the map is collected again.
+local function OnButtonMoved(btn)
+    if not ReleaseTakenButton(btn) and _addonVisible[btn] == nil then
+        _G._EBS_RelayoutAddonButtons()
+    end
+end
+
+-- SetScale too: a SetParent replaced on the button drops our hook on it, and the
+-- rescale that follows the move still shows it.
+local parentHooked = {}
+local function WatchButtonParent(btn)
+    if parentHooked[btn] then return end
+    parentHooked[btn] = true
+    hooksecurefunc(btn, "SetParent", OnButtonMoved)
+    hooksecurefunc(btn, "SetScale", OnButtonMoved)
+end
+
+-- Tracks whether a collected button's owner wants it shown, in the group and on the row
+-- alike, and keeps a grouped one invisible on the map.
 local addonButtonHooks = {}
+
+local function TrackAddonButton(btn)
+    if not addonButtonHooks[btn] then
+        -- Track addon-intended visibility via Show/Hide/SetShown hooks
+        local function OnAddonShow(self)
+            if ReleaseTakenButton(self) then return end
+            if not EBS._suppressVisTrack then
+                -- Don't track addon Show() on a button in the open grid: it is
+                -- visible there and a later Hide() would mark it unwanted.
+                if not InOpenGrid(self) then
+                    local wasHidden = _addonVisible[self] == false
+                    _addonVisible[self] = true
+                    -- The grid is cached across opens; a wanted-state change must rebuild
+                    -- it, or the button stays an alpha-0 gap in the old layout.
+                    InvalidateFlyout()
+                    -- A button back from hidden can need the group toggle, end the solo
+                    -- state or take a place on the row.
+                    if wasHidden then _G._EBS_RelayoutAddonButtons() end
+                end
+            end
+            if InCombatLockdown() then return end
+            -- Never zero alpha while the flyout is open: periodic addon Show() calls
+            -- would blank buttons that are visible in the grid.
+            if flyoutPanel and flyoutPanel:IsShown() then return end
+            if IsUngrouped(self) then return end
+            local mp = EBS.db and EBS.db.profile.minimap
+            if mp and mp.enabled and not flyoutOwnedFrames[self] then
+                self:SetAlpha(0)
+            end
+        end
+        local function OnAddonHide(self)
+            if ReleaseTakenButton(self, false) then return end
+            if not EBS._suppressVisTrack then
+                -- Freeze tracking for the open grid's buttons: addon refresh Hide()
+                -- calls would otherwise blank them from the grid.
+                if InOpenGrid(self) then
+                    self:Show()
+                    return
+                end
+                _addonVisible[self] = false
+                InvalidateFlyout()
+            end
+        end
+        hooksecurefunc(btn, "Show", OnAddonShow)
+        hooksecurefunc(btn, "Hide", OnAddonHide)
+        -- SetShown runs neither of the two hooks above. SetShown(false) is a wish, never a
+        -- refresh Hide(): it is recorded for a button in the open grid too.
+        hooksecurefunc(btn, "SetShown", function(self, shown)
+            if shown then
+                OnAddonShow(self)
+            elseif not ReleaseTakenButton(self, false) and not EBS._suppressVisTrack then
+                _addonVisible[self] = false
+                InvalidateFlyout()
+            end
+        end)
+        addonButtonHooks[btn] = true
+    end
+end
 
 local function HideMinimapChild(btn)
     EBS._suppressVisTrack = true
@@ -225,43 +353,6 @@ local function HideMinimapChild(btn)
     end
     btn:SetAlpha(0)
     EBS._suppressVisTrack = false
-    if not addonButtonHooks[btn] then
-        -- Track addon-intended visibility via Show/Hide hooks
-        hooksecurefunc(btn, "Show", function(self)
-            if not EBS._suppressVisTrack then
-                -- Don't track addon Show() while the flyout is open: the button is
-                -- visible in our grid and a later Hide() would mark it unwanted.
-                if not (flyoutPanel and flyoutPanel:IsShown()) then
-                    _addonVisible[self] = true
-                    -- The grid is cached across opens; a wanted-state change must rebuild
-                    -- it, or the button stays an alpha-0 gap in the old layout.
-                    InvalidateFlyout()
-                end
-            end
-            if InCombatLockdown() then return end
-            -- Never zero alpha while the flyout is open: periodic addon Show() calls
-            -- would blank buttons that are visible in the grid.
-            if flyoutPanel and flyoutPanel:IsShown() then return end
-            if IsUngrouped(self) then return end
-            local mp = EBS.db and EBS.db.profile.minimap
-            if mp and mp.enabled and not flyoutOwnedFrames[self] then
-                self:SetAlpha(0)
-            end
-        end)
-        hooksecurefunc(btn, "Hide", function(self)
-            if not EBS._suppressVisTrack then
-                -- Freeze tracking while open: addon refresh Hide() calls would otherwise
-                -- blank buttons from the grid.
-                if flyoutPanel and flyoutPanel:IsShown() then
-                    self:Show()
-                    return
-                end
-                _addonVisible[self] = false
-                InvalidateFlyout()
-            end
-        end)
-        addonButtonHooks[btn] = true
-    end
 end
 
 -- Pin/POI frame patterns to exclude from the flyout (HandyNotes, TomTom, etc.)
@@ -315,6 +406,7 @@ end
 
 -- Gather all minimap buttons (Blizzard + addon) into cachedAddonButtons
 local function GatherMinimapButtons()
+    EBS._DropTakenButtons()
     wipe(cachedAddonButtons)
     if not Minimap then return end
     -- Also scan flyout panel children (buttons we already reparented)
@@ -339,6 +431,7 @@ local function GatherMinimapButtons()
                         end
                         cachedAddonButtons[#cachedAddonButtons + 1] = child
                         EBS._HookAddonBtnTT(child)
+                        WatchButtonParent(child)
                     end
                 elseif not child:IsObjectType("Button") and name and name:match("^LibDBIcon10_") then
                     if _addonVisible[child] == nil then
@@ -346,6 +439,7 @@ local function GatherMinimapButtons()
                     end
                     cachedAddonButtons[#cachedAddonButtons + 1] = child
                     EBS._HookAddonBtnTT(child)
+                    WatchButtonParent(child)
                 end
             end
         end
@@ -376,10 +470,13 @@ local function HideAllMinimapButtons()
     GatherMinimapButtons()
     local flyoutOpen = flyoutPanel and flyoutPanel:IsShown()
     for _, btn in ipairs(cachedAddonButtons) do
+        TrackAddonButton(btn)
         if not IsUngrouped(btn) then
             if flyoutOpen and btn:GetParent() == flyoutPanel then
                 -- Button is visible in the flyout grid; leave it alone
             else
+                -- Hiding a button parked in the closed flyout: the next open must re-show it.
+                if flyoutPanel and btn:GetParent() == flyoutPanel then InvalidateFlyout() end
                 HideMinimapChild(btn)
             end
         end

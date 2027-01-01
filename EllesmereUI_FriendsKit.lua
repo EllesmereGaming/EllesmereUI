@@ -1,14 +1,13 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -------------------------------------------------------------------------------
 --  EllesmereUI_FriendsKit.lua
---  The friends list pieces two modules share, so neither keeps a copy: the
---  Friends List module on retail, and Blizzard Skins+ on WoW Forever, where
---  the Friends List module never loads and the Window Skins "Friends List"
---  card hosts them (EllesmereUIBlizzardSkin_FriendsForever.lua):
+--  The friends list pieces both clients share, for the Blizzard Skins+ "Friends
+--  List" window card (EUI_BlizzardSkin_FriendsFrame.lua on retail,
+--  EllesmereUIBlizzardSkin_FriendsForever.lua on WoW Forever):
 --    - the realm -> region lookup and the region icons (public API);
 --    - the 12.1 Social UI friend tiles (EllesmereUI.FriendsKit.StartTiles);
 --    - auto-accepting group invites from friends (FriendsKit.SyncAutoAccept);
---    - the Class Icon Theme choices both settings pages offer.
+--    - the Class Icon Theme choices.
 --  At load this file only defines functions and constant tables: nothing
 --  runs, registers or builds until a host starts it.
 -------------------------------------------------------------------------------
@@ -40,6 +39,7 @@ local REGION_ID_TO_FULL = {
     [4] = "TW",
     [5] = "CN",
 }
+local REGION_ID_TO_MINI = { "namerica", "korea", "europe", "taiwan", "china" }
 
 -- The realm tables, built on the first lookup (only friends list code reads
 -- them, and only while a friends window is painted)
@@ -97,6 +97,7 @@ REALMS_NA = {
 ["Auchindoun"] = "namerica",
 ["Azgalor"] = "namerica",
 ["AzjolNerub"] = "namerica",
+["Azjol-Nerub"] = "namerica",
 ["Azshara"] = "namerica",
 ["Azuremyst"] = "namerica",
 ["Baelgun"] = "namerica",
@@ -142,6 +143,9 @@ REALMS_NA = {
 ["Draenor"] = "namerica",
 ["Dragonblight"] = "namerica",
 ["Dragonmaw"] = "namerica",
+["Draka"] = "namerica",
+["Drak'Tharon"] = "namerica",
+["Drak'thul"] = "namerica",
 ["Drenden"] = "namerica",
 ["Dunemaul"] = "namerica",
 ["Durotan"] = "namerica",
@@ -397,6 +401,13 @@ REALMS_EU = {
 ["Teldrassil"] = "europe",
 ["Terrordar"] = "europe",
 ["Theradras"] = "europe",
+["Aman'thul"] = "europe",
+["Anetheron"] = "europe",
+["DerAbyssischeRat"] = "europe",
+["Durotan"] = "europe",
+["KultderVerdammten"] = "europe",
+["Lordaeron"] = "europe",
+["Nefarian"] = "europe",
 ["Thrall"] = "europe",
 ["Tichondrius"] = "europe",
 ["Tirion"] = "europe",
@@ -419,6 +430,7 @@ REALMS_EU = {
 ["Confr\195\169rieduThorium"] = "europe",
 ["ConseildesOmbres"] = "europe",
 ["CulteDeLaRiveNoire"] = "europe",
+["CultedelaRivenoire"] = "europe",
 ["Dalaran"] = "europe",
 ["Drek'Thar"] = "europe",
 ["Eitrigg"] = "europe",
@@ -438,6 +450,8 @@ REALMS_EU = {
 ["Medivh"] = "europe",
 ["Naxxramas"] = "europe",
 ["Ner'zhul"] = "europe",
+["Ner\226\128\153zhul"] = "europe",
+["Cho\226\128\153gall"] = "europe",
 ["Rashgarroth"] = "europe",
 ["Sargeras"] = "europe",
 ["Sinstralis"] = "europe",
@@ -456,13 +470,13 @@ REALMS_EU = {
 ["Mandokir"] = "europe",
 ["Minahonda"] = "europe",
 ["Sanguino"] = "europe",
-["Shen'dralar"] = "europe",
 ["Tyrande"] = "europe",
 ["Uldum"] = "europe",
 ["Zul'jin"] = "europe",
 ["Nemesis"] = "europe",
 ["Pozzodell'Eternit\195\160"] = "europe",
 ["Aggra"] = "europe",
+["Aggra(Portugu\195\170s)"] = "europe",
 ["GrimBatol"] = "europe",
 ["Ashenvale"] = "russia",
 ["Azuregos"] = "russia",
@@ -484,10 +498,32 @@ REALMS_EU = {
 ["MoltenCore"] = "russia",
 ["Razuvious"] = "russia",
 ["Soulflayer"] = "russia",
-["Theradras"] = "russia",
 ["Thermaplugg"] = "russia",
 ["Wyrmthalak"] = "russia",
+-- Russian realms read in Cyrillic, on an English client too
+-- (byte escapes keep the file ASCII).
+["\208\146\208\181\209\135\208\189\208\176\209\143\208\159\208\181\209\129\208\189\209\143"] = "russia",
+["\208\144\208\183\209\131\209\128\208\181\208\179\208\190\209\129"] = "russia",
+["\208\148\209\128\208\176\208\186\208\190\208\189\208\190\208\188\208\190\209\128"] = "russia",
+["\208\161\209\130\209\128\208\176\208\182\208\161\208\188\208\181\209\128\209\130\208\184"] = "russia",
+["\208\175\209\129\208\181\208\189\208\181\208\178\209\139\208\185\208\187\208\181\209\129"] = "russia",
+["\208\147\208\176\208\187\208\176\208\186\209\128\208\190\208\189\208\180"] = "russia",
+["\208\147\208\190\208\187\208\180\209\128\208\184\208\189\208\189"] = "russia",
+["\208\154\208\190\209\128\208\190\208\187\209\140-\208\187\208\184\209\135"] = "russia",
+["\208\159\208\190\208\180\208\183\208\181\208\188\209\140\208\181"] = "russia",
+["\208\160\208\176\208\183\209\131\208\178\208\184\208\185"] = "russia",
+["\208\161\208\181\208\180\208\190\208\179\209\128\208\184\208\178"] = "russia",
+["\208\145\208\190\209\128\208\181\208\185\209\129\208\186\208\176\209\143\209\130\209\131\208\189\208\180\209\128\208\176"] = "russia",
+["\208\147\209\128\208\190\208\188"] = "russia",
+["\208\159\208\184\209\128\208\176\209\130\209\129\208\186\208\176\209\143\208\145\209\131\209\133\209\130\208\176"] = "russia",
+["\208\161\208\178\208\181\208\182\208\181\208\178\208\176\209\130\208\181\208\187\209\140\208\148\209\131\209\136"] = "russia",
+["\208\162\208\181\209\128\208\188\208\190\209\136\209\130\208\181\208\191\209\129\208\181\208\187\209\140"] = "russia",
+["\208\162\208\186\208\176\209\135\208\161\208\188\208\181\209\128\209\130\208\184"] = "russia",
+["\208\167\208\181\209\128\208\189\209\139\208\185\208\168\209\128\208\176\208\188"] = "russia",
+["\208\147\208\190\209\128\208\180\209\131\208\189\208\189\208\184"] = "russia",
+["\208\160\208\181\208\178\209\131\209\137\208\184\208\185\209\132\209\140\208\190\209\128\208\180"] = "russia",
 ["Agamaggan"] = "europe",
+["AeriePeak"] = "europe",
 ["Aggramar"] = "europe",
 ["Ahn'Qiraj"] = "europe",
 ["Al'Akir"] = "europe",
@@ -498,6 +534,7 @@ REALMS_EU = {
 ["Aszune"] = "europe",
 ["Auchindoun"] = "europe",
 ["AzjolNerub"] = "europe",
+["Azjol-Nerub"] = "europe",
 ["Azuremyst"] = "europe",
 ["Balnazzar"] = "europe",
 ["Blade'sEdge"] = "europe",
@@ -512,7 +549,6 @@ REALMS_EU = {
 ["BurningLegion"] = "europe",
 ["BurningSteppes"] = "europe",
 ["ChamberofAspects"] = "europe",
-["Chromaggus"] = "europe",
 ["Crushridge"] = "europe",
 ["Daggerspine"] = "europe",
 ["DarkmoonFaire"] = "europe",
@@ -536,7 +572,6 @@ REALMS_EU = {
 ["Frostwhisper"] = "europe",
 ["Genjuros"] = "europe",
 ["Ghostlands"] = "europe",
-["GrimBatol"] = "europe",
 ["Hakkar"] = "europe",
 ["Haomarush"] = "europe",
 ["Hellfire"] = "europe",
@@ -658,16 +693,68 @@ REALMS_ASIA = {
 ["Whisperwind"] = "taiwan",
 ["Wrathbringer"] = "taiwan",
 ["ZealotBlade"] = "taiwan",
+-- Korean and Taiwanese realms read in their own script, on an English client too.
+["\236\149\140\235\160\137\236\138\164\237\138\184\235\157\188\236\158\144"] = "korea",
+["\236\149\132\236\166\136\236\131\164\235\157\188"] = "korea",
+["\235\182\136\237\131\128\235\138\148\234\181\176\235\139\168"] = "korea",
+["\236\132\184\235\130\152\235\166\172\236\154\176\236\138\164"] = "korea",
+["\235\139\172\235\157\188\235\158\128"] = "korea",
+["\235\141\176\236\138\164\236\156\153"] = "korea",
+["\235\147\128\235\161\156\237\131\132"] = "korea",
+["\234\176\128\235\161\156\235\130\152"] = "korea",
+["\234\181\180\235\139\168"] = "korea",
+["\237\151\172\236\138\164\237\129\172\235\166\188"] = "korea",
+["\237\149\152\236\157\180\236\158\152"] = "korea",
+["\235\167\144\237\147\168\235\166\172\236\152\168"] = "korea",
+["\235\133\184\235\165\180\234\176\132\235\133\188"] = "korea",
+["\235\160\137\236\130\172\235\165\180"] = "korea",
+["\236\138\164\237\134\176\235\160\136\236\157\180\236\167\128"] = "korea",
+["\236\153\128\236\157\188\235\147\156\237\149\180\235\168\184"] = "korea",
+["\236\156\136\235\147\156\235\159\172\235\132\136"] = "korea",
+["\236\164\132\236\167\132"] = "korea",
+["\233\152\191\232\150\169\230\150\175"] = "taiwan",
+["\228\186\158\233\155\183\230\136\136\230\150\175"] = "taiwan",
+["\232\161\128\228\185\139\232\176\183"] = "taiwan",
+["\229\134\176\233\162\168\229\180\151\229\147\168"] = "taiwan",
+["\230\176\180\230\153\182\228\185\139\229\136\186"] = "taiwan",
+["\229\177\160\233\173\148\229\177\177\232\176\183"] = "taiwan",
+["\229\183\168\233\190\141\228\185\139\229\150\137"] = "taiwan",
+["\229\134\176\233\156\156\228\185\139\229\136\186"] = "taiwan",
+["\229\156\176\231\141\132\229\144\188"] = "taiwan",
+["\229\175\146\229\134\176\231\154\135\229\134\160"] = "taiwan",
+["\229\133\139\231\190\133\228\185\139\229\136\131"] = "taiwan",
+["\232\129\150\229\133\137\228\185\139\233\161\152"] = "taiwan",
+["\231\177\179\229\165\136\229\184\140\231\136\190"] = "taiwan",
+["\229\164\156\231\169\186\228\185\139\230\173\140"] = "taiwan",
+["\232\128\129\233\166\172\229\184\131\232\152\173\229\165\145"] = "taiwan",
+["\233\155\178\232\155\159\232\161\155"] = "taiwan",
+["\231\156\190\230\152\159\228\185\139\229\173\144"] = "taiwan",
+["\230\154\151\229\189\177\228\185\139\230\156\136"] = "taiwan",
+["\233\138\128\231\191\188\232\166\129\229\161\158"] = "taiwan",
+["\229\164\169\231\169\186\228\185\139\231\137\134"] = "taiwan",
+["\229\176\150\231\159\179"] = "taiwan",
+["\233\155\183\233\177\151"] = "taiwan",
+["\230\151\165\232\144\189\230\178\188\230\190\164"] = "taiwan",
+["\232\170\158\233\162\168"] = "taiwan",
+["\228\184\150\231\149\140\228\185\139\230\168\185"] = "taiwan",
+["\230\134\164\230\128\146\228\189\191\232\128\133"] = "taiwan",
+["\231\139\130\231\134\177\228\185\139\229\136\131"] = "taiwan",
 }
 end
 
 local REGION_ICON_PATH = MEDIA .. "regions\\"
 
--- Lookup a realm name -> mini region realmName should have spaces removed
+-- A realm name as the lists hold it: without spaces. Never %s, which can take a
+-- byte out of a Cyrillic, Korean or Chinese name.
+local function RealmKey(realmName)
+    return (realmName:gsub("[ \t]+", ""))
+end
+
+-- Lookup a realm name -> mini region
 local function GetRealmMiniRegion(realmName)
     if not realmName or realmName == "" then return nil end
     if not REALMS_NA then LoadRealms() end
-    local clean = realmName:gsub("%s+", "")
+    local clean = RealmKey(realmName)
     -- Check player's own region table first (handles overlapping realm names)
     local myRegion = GetCurrentRegion()
     local primary, secondary
@@ -681,35 +768,24 @@ local function GetRealmMiniRegion(realmName)
     return primary[clean] or secondary[clean] or REALMS_ASIA[clean]
 end
 
--- Get the mini region for a BNet friend's game account
+-- The mini region of a Battle.net friend who is playing WoW. The game names the
+-- region (regionID); the realm only tells apart the icons the Americas and
+-- Europe split into, so a realm the lists lack still gets its region's icon.
 local function GetFriendMiniRegion(gameAccountInfo)
-    if not gameAccountInfo then return nil end
-    -- Try realmName first
-    local realm = gameAccountInfo.realmName
-    if realm and realm ~= "" then
-        local result = GetRealmMiniRegion(realm)
-        if result then return result end
+    if not (gameAccountInfo and gameAccountInfo.isOnline
+        and gameAccountInfo.clientProgram == BNET_CLIENT_WOW) then return nil end
+    local id, realm = gameAccountInfo.regionID, gameAccountInfo.realmName
+    if not realm or realm == "" then
+        -- A friend in another region can come without a realm name: "Zone - Realm".
+        realm = gameAccountInfo.richPresence and gameAccountInfo.richPresence:match(" %- (.+)$")
     end
-    -- Fallback: parse richPresence ("Zone - Realm" format)
-    -- If realmName was empty, the friend is likely cross-region, so check OTHER tables first
-    local rich = gameAccountInfo.richPresence
-    if rich and rich ~= "" then
-        local realmFromRich = rich:match("%s%-%s(.+)$")
-        if realmFromRich and realmFromRich ~= "" then
-            if not REALMS_NA then LoadRealms() end
-            local clean = realmFromRich:gsub("%s+", "")
-            local myRegion = GetCurrentRegion()
-            -- Check the opposite region first since empty realmName = cross-region friend
-            if myRegion == 1 then
-                return REALMS_EU[clean] or REALMS_ASIA[clean] or REALMS_NA[clean]
-            elseif myRegion == 3 then
-                return REALMS_NA[clean] or REALMS_ASIA[clean] or REALMS_EU[clean]
-            else
-                return REALMS_NA[clean] or REALMS_EU[clean] or REALMS_ASIA[clean]
-            end
-        end
+    local mini = REGION_ID_TO_MINI[id]
+    if not mini then return GetRealmMiniRegion(realm) end
+    if realm and (id == 1 or id == 3) then
+        if not REALMS_NA then LoadRealms() end
+        mini = (id == 1 and REALMS_NA or REALMS_EU)[RealmKey(realm)] or mini
     end
-    return nil
+    return mini
 end
 
 -- Get the full region for a mini region
@@ -875,13 +951,13 @@ local FACTION_TEX_NEUTRAL  = MEDIA .. "neutral.png"
 
 local CLASS_ICON_SPRITE_BASE = "Interface\\AddOns\\EllesmereUI\\media\\icons\\class-full\\"
 local CLASS_ICON_SPRITE_TEX = {}
-for _, style in ipairs({ "modern", "dark", "light", "clean" }) do
-    CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga"
+for _, style in ipairs(Kit.ICON_STYLE_ORDER) do
+    if style ~= "blizzard" then CLASS_ICON_SPRITE_TEX[style] = CLASS_ICON_SPRITE_BASE .. style .. ".tga" end
 end
 local CLASS_SPRITE_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 
 -- The class icon sprite sheet of a Class Icon Theme style (the tiles and the
--- Friends module's legacy rows)
+-- retail's friends window rows)
 function Kit.ClassIconSprite(style)
     return CLASS_ICON_SPRITE_TEX[style] or (CLASS_ICON_SPRITE_BASE .. style .. ".tga")
 end
@@ -908,7 +984,7 @@ local function LookUpOrb()
 end
 
 -- Paints the status orb's art (the atlas' first of 6 columns, top of 2 rows)
--- on tex (the tiles and the Friends module's legacy rows)
+-- on tex (the tiles and retail's friends window rows)
 function Kit.StatusOrbArt(tex)
     if not _orbLooked then LookUpOrb() end
     if _orbFile then
@@ -923,9 +999,8 @@ end
 -------------------------------------------------------------------------------
 --  Helpers
 -------------------------------------------------------------------------------
--- The host this session (Kit.StartTiles): its settings table (the Friends
--- List profile's friends table, or the Blizzard Skins+ card's), its look and
--- its font key.
+-- The host this session (Kit.StartTiles): its settings table (the card's), its
+-- look and its font key.
 local host
 
 local function Settings()
@@ -1065,7 +1140,9 @@ local function SkinStructure(card)
 end
 
 -- Blizzard repopulates its card art on every recycle, so this runs per paint.
-local CARD_TEXT_KEYS = { "FriendName", "Name", "Level", "Class", "Location" }
+-- CharacterRuleSetOrServer (the friend's rule set or realm, at larger text
+-- sizes) exists from 12.2 and WoW Forever 1.60.2 on.
+local CARD_TEXT_KEYS = { "FriendName", "Name", "Level", "Class", "Location", "CharacterRuleSetOrServer" }
 local function SuppressBlizzardArt(card)
     if card.Background then card.Background:Hide(); card.Background:SetAlpha(0) end
     local hl = card.GetHighlightTexture and card:GetHighlightTexture()
@@ -1182,7 +1259,7 @@ local function BuildInfo(accountInfo)
         local cp = gi and gi.clientProgram
         if gi and gi.isOnline and (cp == "App" or cp == "BSAp") then
             local loc = GetLocale()
-            text = (loc == "enUS" or loc == "enGB") and "In App" or "Battle.Net"
+            text = (loc == "enUS" or loc == "enGB") and EllesmereUI.L("In App") or "Battle.Net"
         end
     end
     -- Legacy ||EUI:Group|| tags are stripped from any note we display.
@@ -1294,8 +1371,11 @@ local function UpdateOrb(d, accountInfo)
     orb:SetPoint("TOPLEFT", d.name, "TOPLEFT", (d.name:GetStringWidth() or 0) - 1, 2)
 
     if isOnline then
-        if isDND then orb:SetVertexColor(1, 0.2, 0.2, 1)
-        elseif isAFK then orb:SetVertexColor(1, 0.8, 0, 1)
+        -- A friend can be away or busy in the game alone; away comes before
+        -- busy, as on Blizzard's card.
+        local gameAFK, gameBusy = gi.isGameAFK, gi.isGameBusy
+        if isAFK or ((not _isv or not _isv(gameAFK)) and gameAFK) then orb:SetVertexColor(1, 0.8, 0, 1)
+        elseif isDND or ((not _isv or not _isv(gameBusy)) and gameBusy) then orb:SetVertexColor(1, 0.2, 0.2, 1)
         else orb:SetVertexColor(0.2, 1, 0.2, 1) end
     else
         orb:SetVertexColor(0.4, 0.4, 0.4, 0.6)

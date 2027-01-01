@@ -77,6 +77,25 @@ EAB_UpdateQuickKeybindButtons = function(show)
     end
 end
 
+-- PLAYER_REGEN_DISABLED with the mode open: the suppressed action type goes
+-- back while protected writes are still legal, since a close during the fight
+-- could not write it and the buttons would stay dead until combat ends.
+-- InCombatLockdown() already answers true in that handler, so it is not asked.
+-- The combat-end reassert suppresses again if the mode is still open.
+_quickKeybindState.RestoreActionsBeforeCombat = function()
+    if not _quickKeybindState.open then return end
+    for _, info in ipairs(BAR_CONFIG) do
+        local buttons = barButtons[info.key]
+        if buttons then
+            for _, btn in ipairs(buttons) do
+                if btn.commandName and btn:GetAttribute("action") then
+                    btn:SetAttribute("type", "action")
+                end
+            end
+        end
+    end
+end
+
 _quickKeybindState.macroButtons = setmetatable({}, { __mode = "k" })
 
 -- Macro quick-keybind uses our OWN capture overlay instead of Blizzard's
@@ -140,7 +159,7 @@ _quickKeybindState.BindMacroInput = function(input)
         -- path below (which clears both old keys before setting the new one).
         if old1 then SetBinding(old1, nil, context) end
         if old2 then SetBinding(old2, nil, context) end
-        _quickKeybindState.SetOutput(KEY_UNBOUND)
+        _quickKeybindState.SetOutput(nil)
         _quickKeybindState.SetMacroButtonTooltip(button)
         return
     end
@@ -525,7 +544,7 @@ _quickKeybindState.InitButtons = function()
                                     local hr, hg, hb = cc.r, cc.g, cc.b
                                     if useCC then
                                         local _, ct = UnitClass("player")
-                                        local c2 = ct and RAID_CLASS_COLORS[ct]
+                                        local c2 = ct and EllesmereUI.GetOwnClassColor(ct)
                                         if c2 then hr, hg, hb = c2.r, c2.g, c2.b end
                                     end
                                     hl:SetVertexColor(hr, hg, hb, 1)
@@ -538,7 +557,7 @@ _quickKeybindState.InitButtons = function()
                                     local cr, cg, cb, ca = c.r, c.g, c.b, c.a or 1
                                     if s.borderClassColor then
                                         local _, ct = UnitClass("player")
-                                        local cc = ct and RAID_CLASS_COLORS[ct]
+                                        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
                                         if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                                     end
                                     local sz, px = ResolveBorderThickness(s)
@@ -735,8 +754,7 @@ end)
     local function ScanABSwiftmend()
         local _, cls = UnitClass("player")
         if cls ~= "DRUID" then return end
-        local hook = EllesmereUI and EllesmereUI._HookSwiftmendIcon
-        if not hook then return end
+        local hook = EllesmereUI._HookSwiftmendIcon
         if not EllesmereUI._SwiftmendEnabled() then
             EllesmereUI._RestoreSwiftmendIcons()
             return

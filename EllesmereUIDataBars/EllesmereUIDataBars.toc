@@ -1,10 +1,10 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r DataBars
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Information bar for EllesmereUI - clock, gold, reputation and more
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.2.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIDataBarsDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -21,6 +21,7 @@ Blocks\XPRep.lua
 Blocks\Travel.lua
 Blocks\Spec.lua
 Blocks\DualSpec.lua
+Blocks\Role.lua
 Blocks\Profession.lua
 Blocks\MicroMenu.lua
 Blocks\Currency.lua
@@ -30,6 +31,7 @@ Blocks\ItemLevel.lua
 Blocks\GreatVault.lua
 Blocks\MythicSummary.lua
 Blocks\TimePlayed.lua
+Blocks\LootMethod.lua
 Blocks\Audio.lua
 Blocks\LDB.lua
 Blocks\Spacer.lua

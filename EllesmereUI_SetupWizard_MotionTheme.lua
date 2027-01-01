@@ -13,7 +13,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  holds the picks in state.motion (key -> true while that kind is on the
 --  Relaxed side) until Finish. Preselected: every kind on Relaxed on WoW
 --  Forever, none on retail (owner pick); picks saved before the wizard shows
---  as saved.
+--  as saved. Not shown for a new profile (st.newProfile): motion is the
+--  account's, not a profile's.
 --
 --  Theme (step 4) is the Theme tab's cards and previews for the six built-in
 --  themes (EllesmereUI._BuildThemeCards, EUI_Appearance_Theme.lua), Clean
@@ -111,7 +112,7 @@ W.Register({
     title = "Pick your motion",
     subtitle = "How the interface moves: instant, the way the game does, or relaxed, one kind of motion at a time.",
     needsOptions = true,
-    available = function() return true end,
+    available = function(st) return not st.newProfile end,
 
     -- Picks saved before the wizard (read only) stay as they are; with none,
     -- the client's preselection: Relaxed on WoW Forever, Instant on retail.
@@ -296,7 +297,8 @@ W.Register({
 
     -- Clean is a fresh install's look: nothing to write. Another theme
     -- switches through the theme engine after the style (its own red line
-    -- when it refuses: combat, an override being edited); under every one
+    -- when it refuses: combat, an override being edited), once the bars the
+    -- new-user seeds turn on are there to dress (W.ReadySeeds); under every one
     -- but Soft, Chat, Damage Meters and the Quest Tracker then go back to
     -- square (owner 2026-11-30: of those themes only Nightfall rounds them).
     -- The windows' Corner Radius 6 is a new-user seed, run after every step,
@@ -305,6 +307,7 @@ W.Register({
         local id = state.theme
         local Themes = EllesmereUI._Themes
         if id ~= nil and id ~= "clean" and Themes and Themes.IsTheme(id) then
+            W.ReadySeeds(state)
             WithProfileStyles(function()
                 Themes.Switch(id)
                 if id ~= "soft" then KeepWindowsSquare() end

@@ -28,9 +28,7 @@ local function InstallSplashFrameFix()
     sf:SetScript("OnHide", function(frame)
         local fromGameMenu = frame.screenInfo and frame.screenInfo.gameMenuRequest
         frame.screenInfo = nil
-        if C_TalkingHead_SetConversationsDeferred then
-            C_TalkingHead_SetConversationsDeferred(false)
-        end
+        C_TalkingHead.SetConversationsDeferred(false)
         if _G.AlertFrame and _G.AlertFrame.SetAlertsEnabled then
             _G.AlertFrame:SetAlertsEnabled(true, "splashFrame")
         end
@@ -70,6 +68,52 @@ local function ShiftAllows(prefix)
     return true
 end
 
+-- Available item turn-ins have no completion flag: learned per session from the progress page.
+local turnIns, blockedAt = {}, {}
+
+local function HeldTotal(items)
+    local total = 0
+    for itemID in pairs(items) do total = total + (C_Item.GetItemCount(itemID) or 0) end
+    return total
+end
+
+local function HoldsAll(items)
+    for itemID, count in pairs(items) do
+        if (C_Item.GetItemCount(itemID) or 0) < count then return false end
+    end
+    return true
+end
+
+local function LearnTurnIn()
+    local questID = GetQuestID()
+    if not questID or questID == 0 or C_QuestLog.GetLogIndexForQuestID(questID) then return end
+    if (GetQuestMoneyToGet() or 0) > 0 then return end
+    if GetNumQuestCurrencies() > 0 then return end
+    local items = {}
+    for i = 1, GetNumQuestItems() do
+        local link = GetQuestItemLink("required", i)
+        local itemID = link and tonumber(link:match("item:(%d+)"))
+        local _, _, count = GetQuestItemInfo("required", i)
+        if not itemID or not count then return end
+        items[itemID] = (items[itemID] or 0) + count
+    end
+    if not next(items) then return end
+    turnIns[questID] = items
+    -- Bags look ready but the game says no: skip it until the held items change.
+    if not IsQuestCompletable() and HoldsAll(items) then
+        blockedAt[questID] = HeldTotal(items)
+    else
+        blockedAt[questID] = nil
+    end
+end
+
+local function CanTurnIn(questID)
+    if Cfg("autoTurnInPickItems") ~= true then return false end
+    local items = questID and turnIns[questID]
+    if not items or not HoldsAll(items) then return false end
+    return blockedAt[questID] ~= HeldTotal(items)
+end
+
 local function InstallAutoQuests()
     local autoFrame = CreateFrame("Frame")
     local autoPreventNPCGUID = nil
@@ -93,13 +137,20 @@ local function InstallAutoQuests()
                             end
                         end
                     end
+                    for _, quest in ipairs(C_GossipInfo.GetAvailableQuests() or {}) do
+                        if CanTurnIn(quest.questID) then
+                            C_GossipInfo.SelectAvailableQuest(quest.questID)
+                            return
+                        end
+                    end
                 end
                 if Cfg("autoAccept") and C_GossipInfo.GetAvailableQuests then
                     if not ShiftAllows("autoAccept") then return end
                     local available = C_GossipInfo.GetAvailableQuests()
                     if available then
                         for i = #available, 1, -1 do
-                            if IsIgnoredQuest(available[i].questID, available[i].isTrivial) then
+                            if IsIgnoredQuest(available[i].questID, available[i].isTrivial)
+                                or turnIns[available[i].questID] then
                                 table.remove(available, i)
                             end
                         end
@@ -138,12 +189,19 @@ local function InstallAutoQuests()
                         return
                     end
                 end
+                for i = 1, GetNumAvailableQuests() do
+                    local questID = select(5, GetAvailableQuestInfo(i))
+                    if CanTurnIn(questID) then
+                        SelectAvailableQuest(i)
+                        return
+                    end
+                end
             end
             if Cfg("autoAccept") and ShiftAllows("autoAccept") then
                 local first, count = nil, 0
                 for i = 1, GetNumAvailableQuests() do
                     local isTrivial, _, _, _, questID = GetAvailableQuestInfo(i)
-                    if not IsIgnoredQuest(questID, isTrivial) then
+                    if not IsIgnoredQuest(questID, isTrivial) and not (questID and turnIns[questID]) then
                         count = count + 1
                         first = first or i
                     end
@@ -178,11 +236,14 @@ local function InstallAutoQuests()
             if not ShiftAllows("autoAccept") then return end
             local questID = GetQuestID()
             if IsIgnoredQuest(questID, C_QuestLog.IsQuestTrivial(questID)) then return end
+            -- Flags the player for PvP: Blizzard's question sits on its own Accept button.
+            if QuestFlagsPVP() then return end
             AcceptQuest()
         elseif event == "QUEST_PROGRESS" then
             -- A turn-in that asks for items shows this page (Continue) before
             -- the reward page. One that costs gold stays with the player, as
             -- Blizzard asks before taking it.
+            LearnTurnIn()
             if not Cfg("autoTurnIn") then return end
             if not ShiftAllows("autoTurnIn") then return end
             if IsQuestCompletable() and (GetQuestMoneyToGet() or 0) == 0 then
@@ -191,6 +252,8 @@ local function InstallAutoQuests()
         elseif event == "QUEST_COMPLETE" then
             if not Cfg("autoTurnIn") then return end
             if not ShiftAllows("autoTurnIn") then return end
+            -- Costs gold: Blizzard's question sits on its own Complete Quest button.
+            if (GetQuestMoneyToGet() or 0) > 0 then return end
             local numChoices = GetNumQuestChoices()
             if numChoices <= 1 then
                 GetQuestReward(numChoices)
@@ -239,28 +302,42 @@ end
 -- saved bindings. Override bindings avoid both: they execute a click on our
 -- button directly, and they never touch anything persistent.
 -------------------------------------------------------------------------------
+-- The item the key uses, the first in the log of the best rank: of a quest the
+-- tracker in use lists, then of any other, then of a finished quest whose item
+-- the game no longer offers (Blizzard's own test: QuestUtil.QuestShowsItemByIndex).
 local function ScanForQuestItem()
     if not C_QuestLog then return nil end
     local num = C_QuestLog.GetNumQuestLogEntries() or 0
-    local fallback = nil
+    local best, bestRank, list
     for i = 1, num do
         local info = C_QuestLog.GetInfo(i)
         if info and not info.isHeader and info.questID then
             local logIdx = C_QuestLog.GetLogIndexForQuestID
                 and C_QuestLog.GetLogIndexForQuestID(info.questID) or i
-            local link = GetQuestLogSpecialItemInfo(logIdx)
+            local link, _, _, showDone = GetQuestLogSpecialItemInfo(logIdx)
             if link then
                 local name = link:match("%[(.-)%]")
                 if name then
-                    local wt = C_QuestLog.GetQuestWatchType
-                        and C_QuestLog.GetQuestWatchType(info.questID)
-                    if wt ~= nil then return name end
-                    fallback = fallback or name
+                    -- Our tracker untracks and filters in its own list; the game's
+                    -- watch list tells for Blizzard's, and for a task on both.
+                    local listed
+                    if ns.UseCustomTracker() and not info.isTask then
+                        list = list or EQT.CustomQuests()
+                        -- With every quest listed, the tracked ones still come first.
+                        listed = tContains(list, info.questID) and (not Cfg("customShowAllQuests")
+                            or C_QuestLog.GetQuestWatchType(info.questID) ~= nil)
+                    else
+                        listed = C_QuestLog.GetQuestWatchType(info.questID) ~= nil
+                    end
+                    local rank = listed and 0 or 1
+                    if C_QuestLog.IsComplete(info.questID) and not showDone then rank = rank + 2 end
+                    if rank == 0 then return name end
+                    if not best or rank < bestRank then best, bestRank = name, rank end
                 end
             end
         end
     end
-    return fallback
+    return best
 end
 
 -- One-time repair for profiles that ran the SetBinding version below. That
@@ -410,6 +487,18 @@ local function InstallQuestItemHotkey()
         scanPending = false
         UpdateQuestItemAttribute()
     end
+    -- In a fight nothing is asked: its end scans anyway.
+    local function QueueQuestItemScan()
+        if InCombatLockdown() or not Cfg("questItemHotkey") then return end
+        dirty = true
+        if not scanPending then
+            scanPending = true
+            C_Timer.After(0.3, FlushQuestItemScan)
+        end
+    end
+    -- Our tracker's list changes with no quest event too (Stop Tracking, a pin,
+    -- a filter, the zone).
+    EQT.QuestListChanged = QueueQuestItemScan
 
     local qItemFrame = CreateFrame("Frame")
     qItemFrame:RegisterEvent("QUEST_LOG_UPDATE")
@@ -454,12 +543,7 @@ local function InstallQuestItemHotkey()
             ApplyBinding()
             return
         end
-        if not Cfg("questItemHotkey") then return end
-        dirty = true
-        if not scanPending then
-            scanPending = true
-            C_Timer.After(0.3, FlushQuestItemScan)
-        end
+        QueueQuestItemScan()
     end)
 
     C_Timer.After(1.5, function()
@@ -476,7 +560,8 @@ function EQT.InitQoL()
     InstallSplashFrameFix()
     InstallAutoQuests()
     InstallQuestItemHotkey()
-    -- WoW Forever's quest tools (EllesmereUIQuestTracker_Forever.lua; nil on retail).
+    -- The quest tools (EllesmereUIQuestTracker_Forever.lua; under Blizzard's
+    -- tracker they act on WoW Forever alone).
     if EQT.ApplyQuestWatches then EQT.ApplyQuestWatches() end
     if EQT.ApplyQuestProgress then EQT.ApplyQuestProgress() end
     if EQT.ApplyQuestLinks then EQT.ApplyQuestLinks() end

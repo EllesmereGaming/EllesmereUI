@@ -430,10 +430,19 @@ do
         if not container.GetEffectiveScale then return end
         local ok, es = pcall(container.GetEffectiveScale, container)
         if not ok or not es then return end
+        -- Near-zero scale, every border (a shown frame hidden via SetScale(0.001)): 1px would
+        -- size ~1000x. Skip and arm the one-shot re-snap for the next show; a window restored
+        -- in place (no show) re-snaps through a hook of its owner's (the auction house's
+        -- SetScale hook in the window packs). Past this line es >= 0.1.
+        if es < 0.1 then
+            container._snapEdge = nil
+            PP.ArmPendingSnap(container, frame)
+            return
+        end
         -- Degenerate PARENT-scale guard, OPT-IN via container._scaleGuard (nameplates, see
         -- PP.CreateBorder): those containers are scale-DECOUPLED so their own es pins to 1
         -- and onePixel cannot explode, but the plate they anchor to hits near-zero scale during
-        -- recycle/hide/PEW (SetScale(0.001)) -- snapping against that rect is churn, skip it (the skipped state is re-asserted via ArmPendingSnap below -- do NOT assume some later pass comes on its own, pooled plates get none); UIParent-based borders leave the flag unset.
+        -- recycle/hide/PEW (SetScale(0.001)) -- snapping against that rect is churn, skip it (the skipped state is re-asserted via ArmPendingSnap below -- do NOT assume some later pass comes on its own, pooled plates get none). Other borders leave the flag unset: they are not decoupled, so their own scale collapses with the frame and the skip above covers them.
         if container._scaleGuard then
             local pok, pes = pcall(frame.GetEffectiveScale, frame)
             if pok and pes and pes < 0.1 then
@@ -452,7 +461,7 @@ do
                 return
             end
         end
-        local onePixel = es > 0 and (PP.perfect / es) or PP.mult
+        local onePixel = PP.perfect / es
         local bs = borderSize or 1
         local edgeSize = bs > 0 and math.max(onePixel, math.floor(bs + 0.5) * onePixel) or 0
 
@@ -540,32 +549,38 @@ do
         end
     end
 
-    --  Deferred re-snap for a guarded container whose snap was swallowed at degenerate parent
-    --  scale (rationale at the guard in SnapBorderTextures). OnShow is the trigger because it is
-    --  exactly the moment the plate un-collapses, costs nothing while idle, and needs no ticker.
-    --  Nothing else scripts OnShow on a border container, so SetScript is safe here; the handler
-    --  is shared, NOT a per-container closure (these arm on pooled nameplate borders).
+    --  Deferred re-snap for a container whose snap was swallowed at near-zero scale: its own
+    --  (any border) or, for a guarded nameplate border, its parent's (rationale at the two skips
+    --  in SnapBorderTextures). OnShow is the trigger because it is exactly the moment the frame
+    --  un-collapses, costs nothing while idle, and needs no ticker. Nothing else scripts OnShow
+    --  on a border container, so SetScript is safe here; the handler is shared, NOT a
+    --  per-container closure (pooled nameplate borders arm it often).
     --  Two further nets catch a container whose OnShow never fires: the cleared _snapEdge means
     --  no later snap can skip it as unchanged, and PP.ResnapAllBorders re-snaps it wholesale.
     function PP._pendingSnapOnShow(container)
         local frame = container._pendingSnap
+        -- (each removal under pcall: refused like the arming below; the handler then
+        -- stays and returns here at every show)
         if not frame then
-            container:SetScript("OnShow", nil)
+            pcall(container.SetScript, container, "OnShow", nil)
             return
         end
         local pok, pes = pcall(frame.GetEffectiveScale, frame)
         -- Still collapsed (shown inside a hidden/zero-scale ancestor): stay armed for the next show.
         if not pok or not pes or pes < 0.1 then return end
         container._pendingSnap = nil
-        container:SetScript("OnShow", nil)
+        pcall(container.SetScript, container, "OnShow", nil)
         local bd = _ppBorderData[frame]
         SnapBorderTextures(container, frame, bd and bd.borderSize or 1)
     end
 
     function PP.ArmPendingSnap(container, frame)
         if container._pendingSnap then return end
-        container._pendingSnap = frame
-        container:SetScript("OnShow", PP._pendingSnapOnShow)
+        -- The game refuses scripts on a border inside an aura button that has shown a
+        -- secret aura, also after the match. The two nets above re-snap that one.
+        if pcall(container.SetScript, container, "OnShow", PP._pendingSnapOnShow) then
+            container._pendingSnap = frame
+        end
     end
 
     ---------------------------------------------------------------------------
@@ -663,7 +678,8 @@ do
     --     no pixel center at many sub-pixel positions -- border sides VANISH as the plate slides
     --     with the camera (DisablePixelSnap cannot fix this: it removes snap-to-0, not exact-geometry raster).
     --  2. SnapBorderTextures skips work while the PARENT's effective scale is degenerate (< 0.1,
-    --     the SetScale(0.001) hide path). Every other caller leaves scaleGuard nil, unaffected.
+    --     the SetScale(0.001) hide path). Every other caller leaves scaleGuard nil; its border
+    --     is covered by the skip on its own near-zero effective scale instead.
     local function DecoupleBorderScale(container)
         if container._scaleDecoupled then return end
         if not container.SetIgnoreParentScale then return end
@@ -860,6 +876,9 @@ do
         if c._bottom then c._bottom:SetVertexColor(r, g, b, a) end
         if c._left then c._left:SetVertexColor(r, g, b, a) end
         if c._right then c._right:SetVertexColor(r, g, b, a) end
+        -- 12.2 CHANGE [a color read back from a region carries no capability]:
+        -- the ring below takes the color from here.
+        if EllesmereUI.IS_122 == true then c._tr, c._tg, c._tb, c._ta = r, g, b, a end
         -- A rounded ring over these strips takes the new color (one lookup
         -- while none is): also a write its own pass cannot follow, such as
         -- an edit in combat, where the rounding pass waits for combat's end.
@@ -1456,6 +1475,7 @@ do
             values[entry.key] = entry.name
             order[#order + 1] = entry.key
         end
+        values._borderStyles = true   -- how the options undo knows a Border Style pick
         return values, order
     end
 
@@ -2282,6 +2302,8 @@ do
                     local gradient = bd._euiBackdropGradient
                     local cr, cg, cb, ca
                     if not gradient then cr, cg, cb, ca = bd:GetBackdropBorderColor() end
+                    -- 12.2 CHANGE [a color read back from a region carries no capability]
+                    if EllesmereUI.IS_122 == true and issecretvalue(cr) then cr, cg, cb, ca = bd._tr, bd._tg, bd._tb, bd._ta end
                     local wasShown = bf:IsShown()
                     EllesmereUI.ApplyBorderStyle(bf, bd._pxSize, bd._pxR, bd._pxG, bd._pxB, bd._pxA,
                         bd._pxTex, bd._pxOffX, bd._pxOffY, bd._pxShX, bd._pxShY,
@@ -2493,6 +2515,8 @@ do
         if bdFrame and bdFrame:IsShown() then
             if bdFrame._euiBackdropGradient then ClearBackdropGradient(bdFrame) end
             bdFrame:SetBackdropBorderColor(r, g, b, a)
+            -- 12.2 CHANGE [a color read back from a region carries no capability]
+            if EllesmereUI.IS_122 == true then bdFrame._tr, bdFrame._tg, bdFrame._tb, bdFrame._ta = r, g, b, a end
         end
     end
 

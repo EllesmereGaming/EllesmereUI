@@ -164,14 +164,14 @@ local function RegisterPABCustomUnlock()
                 return { point = pos.point, relPoint = pos.relPoint, x = x, y = y }
             end,
             -- Raw stored position for spec-override layers, as in MakeBarElement.
-            loadRawPosition = function()
+            loadRawPos = function()
                 local b = isBuff and ns.PAB_GetCustomBuffBar(barId) or ns.PAB_GetCustomDebuffBar(barId)
                 local pos = b and b.pos
                 if not pos then return nil end
                 return { point = pos.point, relPoint = pos.relPoint, x = pos.x, y = pos.y,
                     design = pos.design }
             end,
-            saveRawPosition = function(_, p)
+            saveRawPos = function(_, p)
                 local b = isBuff and ns.PAB_GetCustomBuffBar(barId) or ns.PAB_GetCustomDebuffBar(barId)
                 if not (b and p and p.point) then return end
                 b.pos = { point = p.point, relPoint = p.relPoint or p.point,
@@ -403,10 +403,15 @@ local function ReloadCustomBuffBarImpl(barId)
     end)
 end
 
-function ns.PAB_ReloadCustomBuffBar(barId)
+local function ReloadOneBuffNoVis(barId)
     ReloadCustomBuffBarImpl(barId)
     RegisterPABCustomUnlock()
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview("buff", barId) end
+end
+
+function ns.PAB_ReloadCustomBuffBar(barId)
+    ReloadOneBuffNoVis(barId)
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 
 -- Public hook for the Options UI: (re)builds one custom debuff bar's engine state to
@@ -479,10 +484,15 @@ local function ReloadCustomDebuffBarImpl(barId)
     end
 end
 
-function ns.PAB_ReloadCustomDebuffBar(barId)
+local function ReloadOneDebuffNoVis(barId)
     ReloadCustomDebuffBarImpl(barId)
     RegisterPABCustomUnlock()
     if PAB_MaybeRefreshPreview then PAB_MaybeRefreshPreview("debuff", barId) end
+end
+
+function ns.PAB_ReloadCustomDebuffBar(barId)
+    ReloadOneDebuffNoVis(barId)
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 
 -- Rebuilds every persisted custom bar's engine state. Called once from CreateBars
@@ -497,14 +507,14 @@ local function ReloadAllCustomBarsImpl()
     if buffList then
         for i = 1, #buffList do
             presentBuff[buffList[i].id] = true
-            ns.PAB_ReloadCustomBuffBar(buffList[i].id)
+            ReloadOneBuffNoVis(buffList[i].id)
         end
     end
     local debuffList = ns.PAB_CustomDebuffBars()
     if debuffList then
         for i = 1, #debuffList do
             presentDebuff[debuffList[i].id] = true
-            ns.PAB_ReloadCustomDebuffBar(debuffList[i].id)
+            ReloadOneDebuffNoVis(debuffList[i].id)
         end
     end
     local s = PAB()
@@ -515,14 +525,14 @@ local function ReloadAllCustomBarsImpl()
             if bl then
                 for i = 1, #bl do
                     presentBuff[bl[i].id] = true
-                    ns.PAB_ReloadCustomBuffBar(bl[i].id)
+                    ReloadOneBuffNoVis(bl[i].id)
                 end
             end
             local dl = b.debuffBars
             if dl then
                 for i = 1, #dl do
                     presentDebuff[dl[i].id] = true
-                    ns.PAB_ReloadCustomDebuffBar(dl[i].id)
+                    ReloadOneDebuffNoVis(dl[i].id)
                 end
             end
         end
@@ -535,11 +545,12 @@ local function ReloadAllCustomBarsImpl()
     -- (Lua 5.1: clearing the CURRENT key during pairs() is legal; the
     -- deleted-bar branch nils exactly the iterated id.)
     for barId in pairs(customBuffParents) do
-        if not presentBuff[barId] then ns.PAB_ReloadCustomBuffBar(barId) end
+        if not presentBuff[barId] then ReloadOneBuffNoVis(barId) end
     end
     for barId in pairs(customDebuffParents) do
-        if not presentDebuff[barId] then ns.PAB_ReloadCustomDebuffBar(barId) end
+        if not presentDebuff[barId] then ReloadOneDebuffNoVis(barId) end
     end
+    if ns.PAB_SyncVisibility then ns.PAB_SyncVisibility() end
 end
 ReloadAllCustomBars = ReloadAllCustomBarsImpl
 SetReloadAllCustomBars(ReloadAllCustomBars)
@@ -550,3 +561,41 @@ I.customDebuffContainers, I.customDebuffParents = customDebuffContainers, custom
 I.RegisterPABCustomUnlock = RegisterPABCustomUnlock
 I.ReloadAllCustomBars = ReloadAllCustomBars
 I.broken = false
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the custom bars the profile in
+-- use shows (every list and spec bucket, active as in isHidden), as plain
+-- geometry in UIParent units, read only, so a bar only the other profile has
+-- gets a ghost where it has no mover. A bar never placed is not listed.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.PlayerAuraBarsCustom = function()
+    local out, ids = {}, {}
+    local function Collect(list, isBuff)
+        for _, bar in ipairs(list or {}) do
+            if type(bar) == "table" and bar.id ~= nil then ids[#ids + 1] = { bar.id, isBuff } end
+        end
+    end
+    Collect(ns.PAB_CustomBuffBars(), true)
+    Collect(ns.PAB_CustomDebuffBars(), false)
+    local st = PAB() and PAB().pabSpecBars
+    for _, b in pairs(st or {}) do
+        Collect(b.buffBars, true)
+        Collect(b.debuffBars, false)
+    end
+    for _, e in ipairs(ids) do
+        local id, isBuff = e[1], e[2]
+        local bar, bk
+        if isBuff then bar, bk = ns.PAB_GetCustomBuffBar(id) else bar, bk = ns.PAB_GetCustomDebuffBar(id) end
+        local pos = bar and bar.pos
+        if pos and pos.point and ns.PAB_BarActive(bar, bk) then
+            local ok, grid = pcall(ComputeGrid, isBuff, bar)
+            if ok and grid then
+                local x, y = BarAnchorOffset(nil, bar, grid, pos)
+                out[#out + 1] = { key = (isBuff and "PAB_CustomBuff_" or "PAB_CustomDebuff_") .. id,
+                    label = EllesmereUI.Lf("PAB: %1$s", bar.name or EllesmereUI.L(isBuff and "Buff Bar" or "Debuff Bar")),
+                    w = grid.width, h = grid.height,
+                    point = pos.point, relPoint = pos.relPoint or pos.point, x = x or 0, y = y or 0 }
+            end
+        end
+    end
+    return out
+end

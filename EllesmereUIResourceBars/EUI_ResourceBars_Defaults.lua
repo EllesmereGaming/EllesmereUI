@@ -11,7 +11,7 @@ local I = ns._internals
 if not I or I.broken then return end
 I.broken = true
 
-local UnitClass, GetShapeshiftFormID = UnitClass, GetShapeshiftFormID
+local UnitClass = UnitClass
 
 -- per-element scale, border, colors, text, alerts
 -------------------------------------------------------------------------------
@@ -21,7 +21,7 @@ local _, playerClassFile = UnitClass("player")
 -- WoW Forever's Dire Bear Form, 8) and Moonkin (31/35) each have their own; any
 -- other form, or none, is "Caster" ("mana").
 local function FormBucket()
-    local f = GetShapeshiftFormID()
+    local f = EllesmereUI.ShapeshiftFormID()
     return (f == 1) and "energy" or (f == 5 or f == 8) and "rage" or (f == 31 or f == 35) and "moonkin" or "mana"
 end
 -- Druid "hide bar text per form", driven by cfg.textDisabledForms.
@@ -281,6 +281,14 @@ local DEFAULTS = {
             bandReverse = false,
             bands = {},
             staggerCeilingPercent = 100,   -- % required for bar to fill up
+            -- Brewmaster Extended Stagger (opt-in): the bar spans Scale steps of 100% max
+            -- health, one fill color and divider per step. Off: nothing below is read.
+            brewExtendedStaggerBar = false,
+            brewExtendedStaggerScale = 4,        -- 2-6
+            brewExtendedStaggerColors = {},      -- per-step {r,g,b}; missing steps use ns.EXT_STAGGER_COLORS
+            brewExtendedStaggerDividers = true,
+            brewExtendedStaggerDividerWidth = 1,
+            brewExtendedStaggerDividerR = 0, brewExtendedStaggerDividerG = 0, brewExtendedStaggerDividerB = 0, brewExtendedStaggerDividerA = 1,
             guardianIronfurBar = true,     -- Guardian Druid: Ironfur duration bar (moving hash lines). New-user default; existing profiles pinned off by migration "resourcebars_guardian_ironfur_existing_off_v1".
             guardianShowHashLines = true,  -- Guardian Ironfur: draw the moving per-cast hash lines
             protIgnorePainBar = true,      -- Prot Warrior: Ignore Pain bar (absorbs vs the IP cap = 30% max health; aura stacks are secret). New-user default; existing profiles pinned off by migration "resourcebars_protwar_ignorepain_existing_off_v1".
@@ -288,6 +296,19 @@ local DEFAULTS = {
             armsSweepingStrikesBar = false, -- Arms Warrior: Sweeping Strikes charge pips on the resource bar (opt-in, default off). Unit Frames + personal Nameplate show them regardless.
             fireMageFireBlastBar = false,    -- Fire Mage: Fire Blast charge pips on the resource bar (opt-in, default off)
             fireMageFireBlastTimers = false, -- Fire Mage Fire Blast Bar: a countdown on the recharging pip
+            -- WoW Forever Buff Stack Bar: stacks of one player buff in the class
+            -- resource slot, only for a class with no class resource. Forever-only
+            -- defaults (nil elsewhere, where nothing reads them); the switches that
+            -- default off are left unset (nil = off).
+            buffStacksSpellID = (EllesmereUI.IS_FOREVER == true) and 0 or nil,      -- the buff's spell ID (0 = none)
+            buffStacksMax = (EllesmereUI.IS_FOREVER == true) and 5 or nil,          -- stacks at a full bar
+            buffStacksTicks = (EllesmereUI.IS_FOREVER == true) or nil,              -- segment ticks; off = one continuous bar, count text as cur/max
+            buffStacksFullR = (EllesmereUI.IS_FOREVER == true) and 1 or nil, buffStacksFullG = (EllesmereUI.IS_FOREVER == true) and 0.82 or nil,
+            buffStacksFullB = (EllesmereUI.IS_FOREVER == true) and 0 or nil, buffStacksFullA = (EllesmereUI.IS_FOREVER == true) and 1 or nil,
+            buffStacksDurSize = (EllesmereUI.IS_FOREVER == true) and 11 or nil, buffStacksDurAnchor = (EllesmereUI.IS_FOREVER == true) and "RIGHT" or nil,
+            buffStacksDurX = (EllesmereUI.IS_FOREVER == true) and -4 or nil, buffStacksDurY = (EllesmereUI.IS_FOREVER == true) and 0 or nil,
+            buffStacksDurR = (EllesmereUI.IS_FOREVER == true) and 1 or nil, buffStacksDurG = (EllesmereUI.IS_FOREVER == true) and 1 or nil,
+            buffStacksDurB = (EllesmereUI.IS_FOREVER == true) and 1 or nil, buffStacksDurA = (EllesmereUI.IS_FOREVER == true) and 1 or nil,
             runesSimple = false,  -- DK: treat runes as flat pips (no recharge animation/timer)
             runesCustomRecharge = false,  -- DK: use a custom color for recharging runes instead of a dimmed version of the rune color
             runesRechargeR = 0.5, runesRechargeG = 0.5, runesRechargeB = 0.5, runesRechargeA = 1,
@@ -451,6 +472,7 @@ local DEFAULTS = {
             hideLabelNoWeapon = false, -- true = with Always Show Rows, a row with no weapon in its slot shows no label
             shieldRow     = false, -- true = an equipped shield shows the Off Hand row, labelled Shield
             queueMainHandOnly = false, -- true = a queued attack shows on the Main Hand row only
+            queueIcon     = "off", -- "center" / "right" = the queued attack's icon there on the Main Hand row
             combineHands  = false,  -- off hand as a spark on the Main Hand bar instead of its own row
             textSize      = 11,
             rangeCheck    = true,   -- dim rows whose target is out of auto-attack range

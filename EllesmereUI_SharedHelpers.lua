@@ -628,8 +628,13 @@ end
 -- leaves every earlier silence unattributed. File scope runs during the ADDON_LOADED sequence,
 -- before any addon's PLAYER_LOGIN handler, so this closes the window to everything except
 -- file-scope silences in addons that load before EUI. Guarded on BOTH frames: the list is cached on first build, so building it while either frame is missing would drop that bar for the whole session.
+-- A standalone build hooks them only where its module draws a cast bar of its own.
 if PlayerCastingBarFrame and PetCastingBarFrame then
-    EllesmereUI._BlizzCastBars()
+    local host = ...
+    if type(host) ~= "string" or not host:find("Standalone")
+       or host == "EllesmereUIUnitFrames" or host == "EllesmereUIResourceBars" then
+        EllesmereUI._BlizzCastBars()
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -863,6 +868,20 @@ do
     EllesmereUI._SWIFTMEND_ICON  = 134914
 end
 
+-- The level to display: the effective one, except on WoW Forever, where it reads
+-- -1 for units 10+ above you while UnitLevel still has the real level.
+if EllesmereUI.IS_FOREVER then
+    function EllesmereUI.UnitShownLevel(unit)
+        local lvl = UnitEffectiveLevel(unit)
+        if issecretvalue(lvl) or not lvl or lvl >= 0 then return lvl end
+        local base = UnitLevel(unit)
+        if issecretvalue(base) or not base or base <= 0 then return lvl end
+        return base
+    end
+else
+    EllesmereUI.UnitShownLevel = UnitEffectiveLevel
+end
+
 -------------------------------------------------------------------------------
 --  Level difficulty colors (unit frame and nameplate level text), Blizzard's
 --  rule: "??" (level <= 0) red, a unit you cannot attack gold, otherwise the
@@ -1081,6 +1100,114 @@ function EllesmereUI.PlainString(v)
     -- The secrecy test comes first: comparing a secret string raises.
     if type(v) == "string" and not issecretvalue(v) and v ~= "" then return v end
     return nil
+end
+
+-------------------------------------------------------------------------------
+--  EllesmereUI.BuildWindowShell(frame, opts): the EllesmereUI window look on a
+--  window of ours, as Blizzard Skins+' window shell draws a skinned window at
+--  its EllesmereUI style, whatever that module's settings say (it need not be
+--  loaded): the stone backdrop cover-fit under a 62% black wash, a black title
+--  bar at 50%, and the window border atlas over the content (a 1 px gray line
+--  on a client without the atlas). Build once per frame: the backdrop refits
+--  on the frame's own size changes.
+--    opts.topBar   the title bar's height (25), false for none
+--    opts.border   false for no edge (a backdrop alone, for an area inside a
+--                  window)
+--    opts.onClose  a close button in the bar's right end (the house close
+--                  glyph), calling onClose on a click
+--  Returns { bg, wash, topBar, border, close }; border is the frame over the
+--  content that carries the edge (frame level + 6, no mouse), nil with
+--  border = false.
+-------------------------------------------------------------------------------
+local SHELL_ART = "Interface\\AddOns\\EllesmereUI\\media\\modern_blizz.png"
+local SHELL_ASPECT = 561 / 433      -- the art's part the shell shows
+local SHELL_L, SHELL_R, SHELL_T, SHELL_B = 0.25, 1, 0, 0.75
+local SHELL_EDGE = "AdventureMap_TopBorder"
+local SHELL_CLOSE = "uitools-icon-close"
+
+local function AtlasExists(name)
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil
+end
+
+local function FitShellArt(tex, w, h)
+    if not (w and h) or issecretvalue(w) or issecretvalue(h) or w <= 0 or h <= 0 then return end
+    local l, r, t, b = SHELL_L, SHELL_R, SHELL_T, SHELL_B
+    local ratio = w / h
+    if ratio > SHELL_ASPECT then
+        local trim = (b - t) * (1 - SHELL_ASPECT / ratio) / 2
+        t, b = t + trim, b - trim
+    else
+        local trim = (r - l) * (1 - ratio / SHELL_ASPECT) / 2
+        l, r = l + trim, r - trim
+    end
+    tex:SetTexCoord(l, r, t, b)
+end
+
+function EllesmereUI.BuildWindowShell(frame, opts)
+    local shell = {}
+    local bg = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
+    bg:SetTexture(SHELL_ART)
+    bg:SetAllPoints(frame)
+    shell.bg = bg
+    local wash = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+    wash:SetColorTexture(0, 0, 0, 0.62)
+    wash:SetAllPoints(frame)
+    shell.wash = wash
+    local barH = opts and opts.topBar
+    if barH ~= false then
+        barH = type(barH) == "number" and barH or 25
+        local bar = frame:CreateTexture(nil, "BACKGROUND", nil, -5)
+        bar:SetColorTexture(0, 0, 0, 0.5)
+        bar:SetPoint("TOPLEFT")
+        bar:SetPoint("TOPRIGHT")
+        bar:SetHeight(barH)
+        shell.topBar = bar
+    end
+
+    if not (opts and opts.border == false) then
+        local border = CreateFrame("Frame", nil, frame)
+        border:SetAllPoints(frame)
+        border:SetFrameLevel(frame:GetFrameLevel() + 6)
+        if AtlasExists(SHELL_EDGE) then
+            local edge = border:CreateTexture(nil, "OVERLAY", nil, 7)
+            edge:SetAtlas(SHELL_EDGE)
+            edge:SetAllPoints(border)
+        else
+            EllesmereUI.MakeBorder(border, 0.2, 0.2, 0.2, 1, EllesmereUI.PanelPP)
+        end
+        shell.border = border
+    end
+
+    local onClose = opts and opts.onClose
+    if onClose then
+        local h = shell.topBar and barH or 25
+        local close = CreateFrame("Button", nil, frame)
+        close:SetSize(h, h)
+        close:SetPoint("CENTER", frame, "TOPRIGHT", -13, -h / 2)
+        local glyph = close:CreateTexture(nil, "OVERLAY")
+        if AtlasExists(SHELL_CLOSE) then
+            glyph:SetAtlas(SHELL_CLOSE)
+        else
+            glyph:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png")
+        end
+        glyph:SetSize(14, 14)
+        glyph:SetPoint("CENTER")
+        glyph:SetVertexColor(1, 1, 1, 0.75)
+        close:SetScript("OnEnter", function() glyph:SetVertexColor(1, 1, 1, 1) end)
+        close:SetScript("OnLeave", function() glyph:SetVertexColor(1, 1, 1, 0.75) end)
+        close:SetScript("OnClick", function() onClose() end)
+        shell.close = close
+    end
+
+    frame:HookScript("OnSizeChanged", function(_, w, h) FitShellArt(bg, w, h) end)
+    FitShellArt(bg, frame:GetSize())
+    return shell
+end
+
+-- Paints tex with the shell's art as a w x h window shows it (its TexCoord fitted).
+function EllesmereUI.PaintShellArt(tex, w, h)
+    tex:SetTexture(SHELL_ART)
+    FitShellArt(tex, w, h)
 end
 
 -------------------------------------------------------------------------------
@@ -1387,10 +1514,12 @@ do
             else
                 btn:SetAttribute("unit", owner:GetAttribute("unit"))
             end
-            EllesmereUI.SetLeftClickTarget(btn)
+            -- Only the unit and raid frames modules come here; a standalone build of
+            -- another module leaves EllesmereUI_Kick.lua, which defines these two, out.
+            if EllesmereUI.SetLeftClickTarget then EllesmereUI.SetLeftClickTarget(btn) end
             btn:SetAttribute("toggleForVehicle", true)
             btn:RegisterForClicks("AnyUp")
-            EllesmereUI.AttachSecureUnitMenu(btn)
+            if EllesmereUI.AttachSecureUnitMenu then EllesmereUI.AttachSecureUnitMenu(btn) end
             btn._euiPtCfg = cfg
             btn:HookScript("OnEnter", OverlayEnter)
             btn:HookScript("OnLeave", OverlayLeave)
@@ -1467,6 +1596,18 @@ do
         end
         listeners[#listeners + 1] = fn
     end
+end
+
+-- Health Bar Overlay portraits (Unit Frames, Raid & Party Frames): the Fill Opacity fA
+-- split between the veil drawn over the 3D model and the fill under it, so the two
+-- together give exactly fA at any Overlay Opacity: veil v = (1 - overlay) * fA, fill f
+-- with v + f * (1 - v) = fA. Returns the veil's alpha and the fill region's alpha
+-- (divided by fA when baked: the fill's color already carries fA).
+function EllesmereUI.PortraitVeilSplit(fA, overlay, baked)
+    local v = (1 - overlay) * fA
+    local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
+    if baked then f = (fA > 0) and f / fA or 0 end
+    return v, f
 end
 
 -------------------------------------------------------------------------------
@@ -1716,10 +1857,10 @@ do
     -- A dual spec group's talents: the trees of that group's own build in their
     -- order, each { name, spent } (the points spent in it), and lead, the index
     -- of the tree with the most points (the leftmost on a tie, nil with none
-    -- spent). nil while the group has no readable build; a read the game
-    -- refuses counts as none. Readers: the Data Bars Dual Spec block and the
-    -- Loadout Manager's spec group names (both list it in their stale-parent
-    -- guards).
+    -- spent), and tied when another tree has as many. nil while the group has no
+    -- readable build; a read the game refuses counts as none. Readers: the Data
+    -- Bars Dual Spec block, the Loadout Manager's spec group names (both list it
+    -- in their stale-parent guards) and AuraBuff Reminders' class buff tree filter.
     local NO_GROUPS = {}
     local function ReadSpecGroup(group)
         local configID = C_SpecializationInfo.GetCombatConfigIDForSpecGroup(group)
@@ -1733,13 +1874,14 @@ do
             local c = g.currencyInfos and g.currencyInfos[1]
             if c then spent[g.traitNodeGroupID] = c.spent end
         end
-        local trees, lead, best = {}, nil, 0
+        local trees, lead, best, tied = {}, nil, 0, false
         for i = 1, #list do
             local n = spent[list[i].groupID] or 0
             trees[i] = { name = list[i].name, spent = n }
-            if n > best then lead, best = i, n end
+            if n > best then lead, best, tied = i, n, false
+            elseif n == best and n > 0 then tied = true end
         end
-        return { trees = trees, lead = lead }
+        return { trees = trees, lead = lead, tied = tied }
     end
     function EllesmereUI.ForeverSpecGroupTalents(group)
         local ok, build = pcall(ReadSpecGroup, group)
@@ -1892,5 +2034,109 @@ do
             end
         end
         return true
+    end
+end
+
+-- Spell and macro usability for this character.
+do
+    -- Player or pet book.
+    local function KnownForm(sid)
+        if not sid or sid <= 0 then return false end
+        if C_SpellBook.IsSpellKnown(sid) then return true end
+        local inBook = C_SpellBook.IsSpellKnownOrInSpellBook
+        if not inBook then return false end
+        if inBook(sid) then return true end
+        local pet = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet
+        return pet ~= nil and inBook(sid, pet) or false
+    end
+
+    -- Errs toward yes (any stored/override/base form; bad id): hiding a castable entry is worse than showing a dead one.
+    local function SpellKnownHere(id)
+        if type(id) ~= "number" or id <= 0 then return true end
+        if KnownForm(id) then return true end
+        local ovr = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+            and C_SpellBook.FindSpellOverrideByID(id)
+        if ovr ~= id and KnownForm(ovr) then return true end
+        local base = C_Spell.GetBaseSpell and C_Spell.GetBaseSpell(id)
+        return base ~= id and KnownForm(base)
+    end
+    EllesmereUI.SpellKnownHere = SpellKnownHere
+
+    local function MountCollected(sid)
+        local journal = C_MountJournal
+        local mountID = journal and journal.GetMountFromSpell and journal.GetMountFromSpell(sid)
+        if not mountID then return false end
+        local isCollected = select(11, journal.GetMountInfoByID(mountID))
+        return isCollected or false
+    end
+
+    -- Only the list commands take comma-separated entries; spell names can contain commas.
+    local SLASH_KINDS = {
+        CAST         = { use = false, list = false },
+        CASTSEQUENCE = { use = false, list = true },
+        CASTRANDOM   = { use = false, list = true },
+        USE          = { use = true,  list = false },
+        USERANDOM    = { use = true,  list = true },
+    }
+    local slashKinds
+    local function SlashKinds()
+        if slashKinds then return slashKinds end
+        slashKinds = {}
+        for key, kind in pairs(SLASH_KINDS) do
+            for i = 1, 20 do
+                local cmd = _G["SLASH_" .. key .. i]
+                if not cmd then break end
+                slashKinds[strlower(cmd)] = kind
+            end
+        end
+        return slashKinds
+    end
+
+    -- Forever ranks are part of the name ("Create Soulstone (Minor)"), so the full name goes first.
+    local function SpellIDByName(name)
+        local info = C_Spell.GetSpellInfo(name)
+        if not info then
+            local unranked = name:gsub("%s*%(.-%)$", "")
+            if unranked ~= name then info = C_Spell.GetSpellInfo(unranked) end
+        end
+        return info and info.spellID
+    end
+
+    -- true: usable here; false: a spell this character lacks; nil: cannot tell.
+    local function TokenVerdict(token, isUse)
+        token = strtrim(token):gsub("^!%s*", "")
+        if token == "" or token:find("^%d+$") then return nil end
+        local itemID = tonumber(token:match("^item:(%d+)"))
+            or (C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(token))
+        if itemID then return nil end
+        local sid = SpellIDByName(token)
+        if sid and (SpellKnownHere(sid) or MountCollected(sid)) then return true end
+        if isUse and not sid then return nil end
+        return false
+    end
+
+    -- Hidden only when the macro casts spells and this character knows none of them; items count neither way.
+    function EllesmereUI.MacroUsableHere(nameOrIndex)
+        local idx = nameOrIndex
+        if type(idx) ~= "number" then idx = idx and GetMacroIndexByName(idx) end
+        if not idx or idx <= 0 then return false end
+        local body = GetMacroBody(idx)
+        if not body then return false end
+        local sid = GetMacroSpell(idx)
+        if sid and SpellKnownHere(sid) then return true end
+        local kinds, sawUnknown = SlashKinds(), false
+        for line in body:gmatch("[^\r\n]+") do
+            local cmd, args = line:match("^%s*(/%S+)%s*(.*)$")
+            local kind = cmd and kinds[strlower(cmd)]
+            if kind then
+                args = args:gsub("%b[]", ""):gsub("reset=%S+", "")
+                for token in args:gmatch(kind.list and "[^;,]+" or "[^;]+") do
+                    local verdict = TokenVerdict(token, kind.use)
+                    if verdict then return true end
+                    if verdict == false then sawUnknown = true end
+                end
+            end
+        end
+        return not sawUnknown
     end
 end

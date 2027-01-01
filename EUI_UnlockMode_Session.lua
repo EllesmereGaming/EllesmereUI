@@ -65,7 +65,7 @@ local function CreateHUD(parent)
         if EllesmereUIDB.unlockSnapEnabled == nil then EllesmereUIDB.unlockSnapEnabled = true end
     end
     UM.gridMode = (EllesmereUIDB and EllesmereUIDB.unlockGridMode) or "dimmed"
-    UM.snapEnabled = (EllesmereUIDB and EllesmereUIDB.unlockSnapEnabled ~= false) or true
+    UM.snapEnabled = not (EllesmereUIDB and EllesmereUIDB.unlockSnapEnabled == false)
 
     -- Pixel-perfect scale: 1 frame unit = 1 physical screen pixel
     local physW = (GetPhysicalScreenSize())
@@ -864,7 +864,8 @@ local function SnapshotPositions()
             local elem = registeredElements[key]
             if elem then
                 local pos = elem.loadPosition and elem.loadPosition(key)
-                if pos then
+                -- A table without a point (Secondary Stats keeps its scale there) is no position.
+                if pos and pos.point then
                     snapshotPositions[key] = { point = pos.point, relPoint = pos.relPoint or pos.point, x = pos.x, y = pos.y }
                 else
                     local fr = elem.getFrame and elem.getFrame(key)
@@ -875,7 +876,10 @@ local function SnapshotPositions()
                             if point then
                                 -- relPoint may be a frame object here (not a string) if anchored to
                                 -- a parent frame rather than UIParent; mark this snapshot so RevertPositions skips writing it to SavedVariables.
-                                snapshotPositions[key] = { point = point, relPoint = relPoint, x = x, y = y, _fromLiveFrame = true }
+                                -- It goes back onto livePoints, every point with its own relative frame.
+                                local livePoints = {}
+                                for i = 1, nPts do livePoints[i] = { fr:GetPoint(i) } end
+                                snapshotPositions[key] = { point = point, relPoint = relPoint, x = x, y = y, _fromLiveFrame = true, livePoints = livePoints }
                             end
                         end
                     end
@@ -905,17 +909,56 @@ local function SnapshotPositions()
                 fallback = info.fallback and CopyTable(info.fallback) or nil,
                 edge = info.edge and CopyTable(info.edge) or nil,
             }
+            -- A target without a frame now (a Cooldown Manager bar on the cursor)
+            -- places nothing: a discard puts the element back where it stands.
+            local snap = snapshotPositions[childKey]
+            local fr = snap and not snap.livePoints and info.target
+                and not UM.GetAnchorTargetFrame(info.target) and UM.GetBarFrame(childKey)
+            local nPts = fr and fr:GetNumPoints() or 0
+            if nPts > 0 then
+                snap.livePoints = {}
+                for i = 1, nPts do snap.livePoints[i] = { fr:GetPoint(i) } end
+            end
         end
     end
 
-    -- Snapshot element sizes so we can revert width/height changes on discard
+    -- Snapshot the override anchors, with the profile they belong to: a profile
+    -- import swaps the active profile before it force-closes the session.
+    local ovProf = EllesmereUI.GetActiveProfileData()
+    local ovStore = ovProf and ovProf.unlockOverrideAnchors
+    UM.snapshotOverrideProfile = ovProf
+    UM.snapshotOverrideAnchors = ovStore and CopyTable(ovStore) or nil
+
+    -- The screen point an element with a Relative to Screen of its own measures
+    -- its saved spot from (main chat; false: none picked).
+    UM.snapshotScreenPoints = {}
+    for _, key in ipairs(registeredOrder) do
+        local elem = registeredElements[key]
+        if elem and elem.getScreenPoint then
+            local _, picked = elem.getScreenPoint(key)
+            UM.snapshotScreenPoints[key] = picked or false
+        end
+    end
+
+    -- Snapshot element sizes so we can revert width/height changes on discard:
+    -- the saved settings a size comes from (sizeStore), and the size itself.
     wipe(snapshotSizes)
     for _, key in ipairs(registeredOrder) do
         local elem = registeredElements[key]
         if elem and elem.getSize then
             local w, h = elem.getSize(key)
             if w and h then
-                snapshotSizes[key] = { w = w, h = h }
+                local snap = { w = w, h = h }
+                if elem.sizeStore then
+                    snap.store, snap.keys, snap.apply = elem.sizeStore(key)
+                    if snap.keys then
+                        snap.saved = {}
+                        for i, k in ipairs(snap.keys) do
+                            snap.saved[i] = snap.store and snap.store[k]
+                        end
+                    end
+                end
+                snapshotSizes[key] = snap
             end
         end
     end
@@ -960,10 +1003,25 @@ local function SnapshotPositions()
     local eab = EllesmereUI.Lite.GetAddon("EllesmereUIActionBars", true)
     local abBars = eab and eab.db and eab.db.profile and eab.db.profile.bars
     if abBars then
-        local abGrowKeys = { MainBar=1, Bar2=1, Bar3=1, Bar4=1, Bar5=1, Bar6=1, Bar7=1, Bar8=1 }
+        local abGrowKeys = { MainBar=1, Bar2=1, Bar3=1, Bar4=1, Bar5=1, Bar6=1, Bar7=1, Bar8=1,
+                             StanceBar=1, PetBar=1 }
         for bk, cfg in pairs(abBars) do
             if abGrowKeys[bk] then
                 snapshotGrowDirs[bk] = cfg.growDirection or false
+            end
+        end
+    end
+    local erb = EllesmereUI.Lite.GetAddon("EllesmereUIResourceBars", true)
+    local tb = erb and erb.db and erb.db.profile and erb.db.profile.totemBar
+    if tb then snapshotGrowDirs.ERB_TotemBar = tb.growDirection or false end
+    if EllesmereUI.GetAuraBuffGrowDir then
+        snapshotGrowDirs.EABR_Reminders = EllesmereUI.GetAuraBuffGrowDir()
+    end
+    local euf = EllesmereUI.Lite.GetAddon("EllesmereUIUnitFrames", true)
+    if euf and euf.GetGrowDirectionForBar then
+        for _, key in ipairs(registeredOrder) do
+            if key:sub(1, 4) == "PAB_" then
+                snapshotGrowDirs[key] = euf:GetGrowDirectionForBar(key)
             end
         end
     end
@@ -983,13 +1041,18 @@ local function SnapshotPositions()
             if e then rawSnap["CDM_" .. bar.key] = CopyTable(e) end
         end
     end
-    local abPos = UM.GetPositionDB()
+    local abPos = eab and eab.db and eab.db.profile and eab.db.profile.barPositions
     if abPos and EllesmereUI._abBarKeys then
         for bk in pairs(EllesmereUI._abBarKeys) do
             local e = abPos[bk]
             if e then rawSnap[bk] = CopyTable(e) end
         end
     end
+    -- The reminders too: the center above was read before getSize gave an empty
+    -- row its width, and the row's width follows the reminders that show.
+    local abr = registeredElements.EABR_Reminders
+    local abrPos = abr and abr.loadRawPosition and abr.loadRawPosition("EABR_Reminders")
+    if abrPos and abrPos.point then rawSnap.EABR_Reminders = CopyTable(abrPos) end
 end
 
 -------------------------------------------------------------------------------
@@ -1155,6 +1218,8 @@ local function CommitPositions()
                     snap.heightMatchExtra = CopyTable(bhx or {})
                 end
             end
+            -- Links to Tracking Bars: the ones every spec shares, not this spec's.
+            if EllesmereUI._TBBShareLinks then EllesmereUI._TBBShareLinks(snap.anchors) end
             profileData.unlockLayout = snap
         end
     end
@@ -1162,10 +1227,11 @@ local function CommitPositions()
     -- so a profile restore before the next bar build cannot swap older ones in.
     if EllesmereUI._TBBBankUnlockLinks then EllesmereUI._TBBBankUnlockLinks() end
 
-    -- Bank CAPTURED settings the session edited (cog size inputs) into
-    -- values.default -- a normal unlock session edits the shared baseline, exactly
-    -- like the panel's Default Editing Mode. Without this the next value apply
-    -- reverts the user's unlock-mode resize (the sticky harvest deliberately never adopts foreign live diffs).
+    -- Bank CAPTURED settings the session edited (cog size inputs) into the current
+    -- spec's own value where it holds one, else the applied conditional's own, else
+    -- into values.default. Without this the next value apply reverts the user's
+    -- unlock-mode resize (the sticky harvest deliberately never adopts foreign live
+    -- diffs).
     if EllesmereUI.SpecOverrides_UnlockValueSnapCommit then
         pcall(EllesmereUI.SpecOverrides_UnlockValueSnapCommit)
     end
@@ -1174,7 +1240,7 @@ local function CommitPositions()
     -- active group layer, else the stored baseline). Wholesale harvest -- no
     -- per-aspect routing exists. true = user commit: banks even inside the post-import suppression window (and closes it).
     if EllesmereUI.SpecOverrides_HarvestUnlockLayout then
-        local okH, errH = pcall(EllesmereUI.SpecOverrides_HarvestUnlockLayout, true)
+        local okH, errH = pcall(EllesmereUI.SpecOverrides_HarvestUnlockLayout, true, pendingPositions)
         if not okH then
             print("|cffff6060[EllesmereUI]|r Unlock layer harvest failed: "
                 .. tostring(errH))
@@ -1182,9 +1248,113 @@ local function CommitPositions()
     end
 end
 
--- Revert bars to their snapshot positions (discard all pending changes)
+-- Puts the settings an element's size comes from back as the session found them.
+-- True when one of them had changed.
+local function RestoreSizeStore(key, snap)
+    if not snap.keys then return false end
+    local store = snap.store or registeredElements[key].sizeStore(key)
+    local changed = false
+    if store then
+        for i, k in ipairs(snap.keys) do
+            if store[k] ~= snap.saved[i] then
+                store[k] = snap.saved[i]
+                changed = true
+            end
+        end
+    end
+    return changed
+end
+
+-- Lays an element out at the size it had, if the session gave it another one.
+local function RestoreSize(key, snap, changed)
+    local elem = registeredElements[key]
+    local function Off(axis)
+        local now = select(axis, elem.getSize(key))
+        return now and math.abs(now - (axis == 1 and snap.w or snap.h)) > 0.01
+    end
+    if snap.keys then
+        if changed or Off(1) or Off(2) then snap.apply(snap.w, snap.h) end
+        return
+    end
+    if elem.setWidth and Off(1) then elem.setWidth(key, snap.w) end
+    if elem.setHeight and Off(2) then elem.setHeight(key, snap.h) end
+    -- A width can include the height, so the first pass may have worked it out
+    -- from the session's height. linkedDimensions elements size from one value:
+    -- their height decides.
+    if elem.setWidth and not elem.linkedDimensions and Off(1) then elem.setWidth(key, snap.w) end
+end
+
+-- Puts the entry an action bar or Cooldown Manager bar had stored back verbatim:
+-- its saved edge PLUS the tgt* follow baselines, which the center-only snapshot
+-- lacks, and no frame is read (in combat it still has the session's size). The
+-- reminders' the same way, for their saved edge.
+local function RestoreRawPosition(barKey)
+    local raw = EllesmereUI._unlockSnapRawPos[barKey]
+    if not raw then return false end
+    if barKey:sub(1, 4) == "CDM_" then
+        local cdm = EllesmereUI.Lite.GetAddon("EllesmereUICooldownManager")
+        cdm.db.profile.cdmBarPositions[barKey:sub(5)] = CopyTable(raw)
+    elseif barKey == "EABR_Reminders" then
+        registeredElements[barKey].saveRawPosition(barKey, raw)
+    else
+        local eab = EllesmereUI.Lite.GetAddon("EllesmereUIActionBars")
+        eab.db.profile.barPositions[barKey] = CopyTable(raw)
+    end
+    return true
+end
+
+local function PlaceOnLivePoints(barKey, points)
+    local bar = UM.GetBarFrame(barKey)
+    if not bar then return end
+    pcall(function()
+        EllesmereUI.ClearFramePoints(bar)
+        for _, pt in ipairs(points) do
+            EllesmereUI.SetFramePoint(bar, unpack(pt, 1, 5))
+        end
+    end)
+end
+
+-- A discard in combat: the frames follow once it ends, from what the profile in
+-- use then has saved. One it has no position for, or whose link has no target
+-- frame (see SnapshotPositions), goes to the points it opened on,
+-- unless its module has placed it since: a profile can place it by settings of
+-- its own (offsets, the cursor, the default stack).
+local function PlaceAfterCombat()
+    local spots = {}
+    for barKey, snap in pairs(snapshotPositions) do
+        local bar = snap.livePoints and UM.GetBarFrame(barKey)
+        if bar then spots[barKey] = { points = snap.livePoints, at = { bar:GetPoint(1) } } end
+    end
+    local function Moved(barKey, at)
+        local bar = UM.GetBarFrame(barKey)
+        if not bar then return true end
+        local now = { bar:GetPoint(1) }
+        for i = 1, 5 do
+            if EllesmereUI.IsSecret(now[i]) or EllesmereUI.IsSecret(at[i]) or now[i] ~= at[i] then return true end
+        end
+        return false
+    end
+    EllesmereUI._UnlockCombatQueue.Defer("DiscardedSession", function()
+        for barKey, spot in pairs(spots) do
+            local elem = registeredElements[barKey]
+            local pos = elem and elem.loadPosition and elem.loadPosition(barKey)
+            local ai = UM.GetAnchorInfo(barKey)
+            local idleLink = ai and ai.target and not UM.GetAnchorTargetFrame(ai.target)
+            if elem and (idleLink or not (pos and pos.point) and not EllesmereUI.IsUnlockAnchored(barKey))
+               and not Moved(barKey, spot.at) then
+                PlaceOnLivePoints(barKey, spot.points)
+            end
+        end
+        EllesmereUI._applySavedPositions()
+    end)
+end
+
+-- Revert bars to their snapshot positions (discard all pending changes). In combat
+-- the saved data goes back at once and the frames follow after it.
 local function RevertPositions()
-    if InCombatLockdown() then return end
+    -- The Unsaved Changes prompt answered while a fight has the session suspended:
+    -- it stays open (DoClose), changes included.
+    if not UM.isUnlocked then return end
 
     -- Cancel: unlock-session value edits are discarded too (the module store may
     -- keep the cog-edited size until the next value apply restores the recorded default -- correct for a discard).
@@ -1192,42 +1362,49 @@ local function RevertPositions()
         EllesmereUI.SpecOverrides_UnlockValueSnapDiscard()
     end
 
-    -- 1) Restore all DB state from snapshots (suppress rebuilds)
-    EllesmereUI._propagatingSave = true
-
-    local db = UM.GetPositionDB()
-    if db then
-        for barKey, _ in pairs(pendingPositions) do
-            if not registeredElements[barKey] then
-                -- Prefer the verbatim pre-session entry (saved edge PLUS the tgt*
-                -- follow baselines): the coordinate-only snapshot would strip the baselines from grow bars on every cancel, costing a bless cycle before target-follow works again.
-                local rawSnap = EllesmereUI._unlockSnapRawPos
-                    and EllesmereUI._unlockSnapRawPos[barKey]
-                local snap = snapshotPositions[barKey]
-                if rawSnap then
-                    db[barKey] = CopyTable(rawSnap)
-                elseif snap then
-                    db[barKey] = { point = snap.point, relPoint = snap.relPoint, x = snap.x, y = snap.y }
-                else
-                    db[barKey] = nil
+    -- Growth directions go back first: savePosition below stores the edge that
+    -- the bar's current direction keeps fixed.
+    for key, snapGrow in pairs(snapshotGrowDirs) do
+        local val = snapGrow or nil
+        if key:sub(1, 4) == "CDM_" then
+            local rawKey = key:sub(5)
+            local cdmA = EllesmereUI.Lite.GetAddon("EllesmereUICooldownManager", true)
+            local cdmB = cdmA and cdmA.db and cdmA.db.profile and cdmA.db.profile.cdmBars
+            if cdmB and cdmB.bars then
+                for _, bar in ipairs(cdmB.bars) do
+                    if bar.key == rawKey then bar.growDirection = val; break end
                 end
             end
-        end
-    end
-
-    for barKey, _ in pairs(pendingPositions) do
-        local elem = registeredElements[barKey]
-        if elem and elem.savePosition then
-            local snap = snapshotPositions[barKey]
-            if snap and not snap._fromLiveFrame then
-                elem.savePosition(barKey, snap.point, snap.relPoint or snap.point, snap.x, snap.y)
+        elseif key == "ERB_TotemBar" then
+            local tb = EllesmereUI.Lite.GetAddon("EllesmereUIResourceBars").db.profile.totemBar
+            if tb.growDirection ~= val then
+                tb.growDirection = val
+                pcall(EllesmereUI.LayoutTotemBar)
             end
+        elseif key == "EABR_Reminders" then
+            if EllesmereUI.GetAuraBuffGrowDir() ~= val then
+                pcall(EllesmereUI.SetAuraBuffGrowDir, val)
+            end
+        elseif key:sub(1, 4) == "PAB_" then
+            local euf = EllesmereUI.Lite.GetAddon("EllesmereUIUnitFrames")
+            -- Centered growth stores a position on a bar that had none, also when
+            -- the bar was turned back to its own direction afterwards.
+            local elem, snap = registeredElements[key], snapshotPositions[key]
+            local stored = elem and snap and snap._fromLiveFrame and elem.loadPosition(key)
+            if stored then elem.clearPosition(key) end
+            if euf:GetGrowDirectionForBar(key) ~= val then
+                pcall(euf.SetGrowDirectionForBar, euf, key, val)
+            elseif stored and not InCombatLockdown() then
+                pcall(elem.applyPosition, key)
+            end
+        else
+            local eabA = EllesmereUI.Lite.GetAddon("EllesmereUIActionBars", true)
+            local abB = eabA and eabA.db and eabA.db.profile and eabA.db.profile.bars
+            if abB and abB[key] then abB[key].growDirection = val end
         end
     end
 
-    EllesmereUI._propagatingSave = false
-
-    -- 2) Restore anchor data before repositioning
+    -- 1) Restore anchor data before repositioning
     local anchorDB = GetAnchorDB()
     if anchorDB then
         -- fallback rides the snapshot (copied both ways), so pre-session
@@ -1251,21 +1428,28 @@ local function RevertPositions()
         -- The restored links may hold a pet-target fallback again.
         EllesmereUI._EnsureFallbackWatchers()
     end
-
-    -- 3) Restore element sizes
-    for key, snap in pairs(snapshotSizes) do
-        local elem = registeredElements[key]
-        if elem then
-            if elem.setWidth and snap.w then
-                pcall(elem.setWidth, key, snap.w)
-            end
-            if elem.setHeight and snap.h then
-                pcall(elem.setHeight, key, snap.h)
+    -- ...and the override anchors (DoClose re-engages them). A copy: the session
+    -- can outlive this (closed in the combat resume delay), and ghosts edit in place.
+    local ovProf, ovSnap = UM.snapshotOverrideProfile, UM.snapshotOverrideAnchors
+    if ovProf then ovProf.unlockOverrideAnchors = ovSnap and CopyTable(ovSnap) or nil end
+    -- ...and the screen points, only while that profile is the active one: the
+    -- element writes into it.
+    if ovProf == EllesmereUI.GetActiveProfileData() then
+        for key, was in pairs(UM.snapshotScreenPoints) do
+            local elem, snap = registeredElements[key], snapshotPositions[key]
+            local _, picked = elem.getScreenPoint(key)
+            if (picked or false) ~= was then
+                elem.setScreenPoint(key, was or nil)
+                -- An apply during a fight may have re-expressed the saved spot from it.
+                if snap and not snap._fromLiveFrame then
+                    elem.savePosition(key, snap.point, snap.relPoint, snap.x, snap.y)
+                end
             end
         end
     end
 
-    -- 4) Restore width/height match DBs
+    -- 2) Restore width/height match DBs: a Cooldown Manager bar takes its size
+    -- from its match, so they go back before the sizes
     local wmDB = MatchH.GetWidthMatchDB()
     if wmDB then
         wipe(wmDB)
@@ -1277,7 +1461,7 @@ local function RevertPositions()
         for k, v in pairs(snapshotHeightMatch) do hmDB[k] = v end
     end
     -- Each match's Extra Width / Height, in the same step as its link. A CDM bar
-    -- reads both live (its setWidth only re-lays it out) and step 6 rebuilds only
+    -- reads both live (its setWidth only re-lays it out) and step 5 rebuilds only
     -- bars that moved, so a bar whose extra the restore changes is re-laid out here.
     if EllesmereUIDB then
         local sx = MatchH.snapExtra
@@ -1310,26 +1494,50 @@ local function RevertPositions()
         end
     end
 
-    -- 5) Restore growth directions
-    for key, snapGrow in pairs(snapshotGrowDirs) do
-        local val = snapGrow == false and nil or snapGrow
-        if key:sub(1, 4) == "CDM_" then
-            local rawKey = key:sub(5)
-            local cdmA = EllesmereUI.Lite.GetAddon("EllesmereUICooldownManager", true)
-            local cdmB = cdmA and cdmA.db and cdmA.db.profile and cdmA.db.profile.cdmBars
-            if cdmB and cdmB.bars then
-                for _, bar in ipairs(cdmB.bars) do
-                    if bar.key == rawKey then bar.growDirection = val; break end
-                end
+    -- 3) Restore element sizes: all saved settings first, a layout reads them all
+    local resized = {}
+    for key, snap in pairs(snapshotSizes) do
+        if registeredElements[key] then resized[key] = RestoreSizeStore(key, snap) end
+    end
+    -- A match target before what is matched to it: a Cooldown Manager bar lays
+    -- itself out from its target's frame.
+    local done = {}
+    local function Restore(key)
+        if resized[key] == nil or done[key] then return end
+        done[key] = true
+        Restore(snapshotWidthMatch[key])
+        Restore(snapshotHeightMatch[key])
+        pcall(RestoreSize, key, snapshotSizes[key], resized[key])
+    end
+    for key in pairs(resized) do Restore(key) end
+
+    -- 4) Restore the saved positions (suppress rebuilds). After the sizes: a bar's
+    -- savePosition works the edge it stores out of the frame's present size.
+    EllesmereUI._propagatingSave = true
+
+    local db = UM.GetPositionDB()
+    for barKey, _ in pairs(pendingPositions) do
+        local elem, snap = registeredElements[barKey], snapshotPositions[barKey]
+        if RestoreRawPosition(barKey) then
+            -- stored entry back
+        elseif elem then
+            if elem.savePosition and snap and not snap._fromLiveFrame then
+                -- The last argument marks a restore, not a move of the player's.
+                elem.savePosition(barKey, snap.point, snap.relPoint or snap.point, snap.x, snap.y, nil, nil, true)
             end
-        else
-            local eabA = EllesmereUI.Lite.GetAddon("EllesmereUIActionBars", true)
-            local abB = eabA and eabA.db and eabA.db.profile and eabA.db.profile.bars
-            if abB and abB[key] then abB[key].growDirection = val end
+        elseif db then
+            db[barKey] = snap and { point = snap.point, relPoint = snap.relPoint, x = snap.x, y = snap.y } or nil
         end
     end
 
-    -- 6) Rebuild CDM bars so they read the restored DB and position correctly.
+    EllesmereUI._propagatingSave = false
+
+    if InCombatLockdown() then
+        PlaceAfterCombat()
+        return
+    end
+
+    -- 5) Rebuild CDM bars so they read the restored DB and position correctly.
     -- Without this, CDM bars revert to wrong positions (CENTER vs edge mismatch).
     local didCDMRebuild = false
     for barKey in pairs(pendingPositions) do
@@ -1342,6 +1550,19 @@ local function RevertPositions()
         end
     end
 
+    -- 6) Nothing saved: applyPosition may place a saved position only, so an
+    -- unanchored element goes back onto the points it opened with. So does one
+    -- whose link has no target frame: nothing below places it. One that takes
+    -- Override Anchors also without a pending move: a fight engages the session's
+    -- override, and letting go of it leaves the frame there.
+    for barKey, snap in pairs(snapshotPositions) do
+        local ai = anchorDB and anchorDB[barKey]
+        if snap.livePoints and not (ai and ai.target and UM.GetAnchorTargetFrame(ai.target))
+           and (pendingPositions[barKey] or EllesmereUI._OverrideAnchorEligible(barKey)) then
+            PlaceOnLivePoints(barKey, snap.livePoints)
+        end
+    end
+
     -- 6) Reposition unanchored elements through normal path.
     -- Skip anchored elements -- step 7 handles them via ApplyAnchorPosition.
     for barKey, _ in pairs(pendingPositions) do
@@ -1351,8 +1572,9 @@ local function RevertPositions()
             if bar then
                 local snap = snapshotPositions[barKey]
                 local revElem = registeredElements[barKey]
-                if revElem and revElem.noInitHook then
-                    -- Self-positioning: its own authority, from the restored save.
+                if revElem and (revElem.noInitHook or barKey == "EABR_Reminders") then
+                    -- Self-positioning (or the reminders, by the edge just put back):
+                    -- its own authority, from the restored save.
                     if revElem.applyPosition then pcall(revElem.applyPosition, barKey) end
                 elseif snap and not snap._fromLiveFrame then
                     if not UM.ApplyCenterPosition(barKey, snap) then
@@ -1383,15 +1605,28 @@ local function RevertPositions()
         end
         EllesmereUI._reapplyForceEdgePreserve = false
     end
+
+    -- 8) An element something else places goes back there, not to its saved spot.
+    -- Last: a timer on the meter windows picks its window by where they stand.
+    for barKey in pairs(pendingPositions) do
+        local elem = registeredElements[barKey]
+        if elem and elem.isPositionHeld and elem.isPositionHeld(barKey) then
+            pcall(elem.applyPosition, barKey)
+        end
+    end
 end
 
 local pendingAfterClose        -- callback to run after DoClose completes
+local exitPrompt               -- handle of the last Unsaved Changes popup shown
 local cogHoveredMover = nil    -- the mover whose cog button is currently hovered
 
 -- Internal close (actually hides everything and returns to options)
 local function DoClose(closeAction)
     if not UM.isUnlocked then return end
     UM.isUnlocked = false
+    -- A prompt still up belongs to this session: its Exit Without Saving would
+    -- revert the next layout from the snapshots wiped below.
+    EllesmereUI:CloseConfirmPopup(exitPrompt)
     EllesmereUI._unlockActive = false
     EllesmereUI._unlockModeActive = false
     EllesmereUI:_NotifyUnlockModeListeners(false, closeAction or "exit")
@@ -1418,6 +1653,8 @@ local function DoClose(closeAction)
     -- PropagateAnchorChain is no longer a no-op. Each provider gates itself so
     -- None = no work.
     EllesmereUI.RestoreAnchorShifts()
+    -- A running session holds nothing back: the followers were not placed since it opened.
+    UM.PlaceHeldFollowers()
 
     -- Restore unit frame buffs/debuffs
     local UF_FRAME_NAMES = {
@@ -1471,7 +1708,7 @@ local function DoClose(closeAction)
     if UM.logoFadeFrame then UM.logoFadeFrame:SetScript("OnUpdate", nil); UM.logoFadeFrame:Hide() end
     if UM.openAnimFrame then UM.openAnimFrame:Hide() end
     if lockAnimFrame then lockAnimFrame:Hide() end
-    if UM.gridFrame then UM.gridFrame:SetScript("OnUpdate", nil); UM.gridFrame:Hide() end
+    if UM.gridFrame then UM.gridFrame:Hide() end
     if UM.hudFrame then UM.hudFrame:Hide() end
     if UM.unlockTipFrame then UM.unlockTipFrame:SetScript("OnUpdate", nil); UM.unlockTipFrame:Hide() end
     if UM.unlockFrame._anchorLineDriver then UM.unlockFrame._anchorLineDriver:Hide() end
@@ -1507,6 +1744,7 @@ local function DoClose(closeAction)
     wipe(snapshotPositions)
     wipe(snapshotAnchors)
     wipe(snapshotGrowDirs)
+    UM.snapshotOverrideProfile, UM.snapshotOverrideAnchors = nil, nil
     UM.hasChanges = false
 
     -- End any special spec-override session and clear its mover marks (the
@@ -1597,7 +1835,7 @@ function ns.RequestClose(save, afterFn)
         return
     end
     -- Has unsaved changes -> show confirm popup
-    EllesmereUI:ShowConfirmPopup({
+    exitPrompt = EllesmereUI:ShowConfirmPopup({
         title = "Unsaved Changes",
         frameLevel = (UM.moverOverlayLevel or 250) + 100,
         message = "You have unsaved position changes.\nWhat would you like to do?",
@@ -1621,6 +1859,13 @@ function ns.RequestClose(save, afterFn)
     })
 end
 
+-- Takes the Unsaved Changes popup down unanswered, as a dismiss does: the
+-- session keeps its changes and the abandoned close drops its follow-up.
+function UM.CloseExitPrompt()
+    pendingAfterClose = nil
+    EllesmereUI:CloseConfirmPopup(exitPrompt)
+end
+
 --- Force-closes unlock mode DISCARDING the session. Called by the profile system
 --- on a spec transition: movers, snapshots, and pending edits all belong to the
 --- OUTGOING spec's layout, so saving them against the incoming spec would corrupt both baseline and spec-override data.
@@ -1630,6 +1875,10 @@ function EllesmereUI.ForceCloseUnlockDiscard()
     if UM.combatSuspended then
         UM.combatSuspended = false
         UM.isUnlocked = true
+        -- The modules' save functions place no frame while these are set.
+        EllesmereUI._unlockActive = true
+        EllesmereUI._unlockModeActive = true
+        UM.FollowResizes()
     end
     if not UM.isUnlocked then return end
     EllesmereUI.PrintError(EllesmereUI.L("Layout changed: Unlock Mode closed, unsaved layout changes discarded."))
@@ -2021,7 +2270,7 @@ function ns.ShowUnlockTip()
     if not UM.unlockTipFrame then
         -- The shared tip callout, its arrow pointing up at the banner
         local tip = EllesmereUI.BuildTipCallout(UIParent, {
-            width = 450, height = 175, pp = EllesmereUI.PP,
+            width = 450, pp = EllesmereUI.PP,
             strata = "TOOLTIP", level = 900, bgAlpha = 0.95,
             font = FONT_PATH, fontFlags = "OUTLINE, SLUG",
             text = EllesmereUI.L("This is where you can control the settings of Unlock Mode.\n\nElements can be repositioned by dragging or arrow keys (+shift)\nAnchor, Height Match, or Width match any element.\nSnapping is based on closest element, but you can snap only to\n a specific element via right click or the settings icon."),
@@ -2090,10 +2339,10 @@ function ns.OpenUnlockMode()
     if EllesmereUI.SpecOverrides_CloseEditSessions then
         EllesmereUI.SpecOverrides_CloseEditSessions()
     end
-    -- Value-edit banking baseline: captured settings edited from unlock mode (cog
-    -- size inputs) are Default-baseline edits; Save & Exit diffs against this
-    -- snapshot and banks into values.default (special sessions skipped inside --
-    -- their size inputs are hidden). Must run AFTER the special-group derivation above.
+    -- Value-edit banking baseline: Save & Exit diffs the captured settings edited
+    -- from unlock mode (cog size inputs) against this snapshot and banks them (special
+    -- sessions skipped inside -- their size inputs are hidden). Must run AFTER the
+    -- special-group derivation above.
     if EllesmereUI.SpecOverrides_UnlockValueSnapBegin then
         EllesmereUI.SpecOverrides_UnlockValueSnapBegin()
     end
@@ -2522,7 +2771,7 @@ function ns.OpenUnlockMode()
                             -- Mover exists but bar frame was not ready on
                             -- first Sync -- re-sync now that it may be available
                             local re = registeredElements[rk]
-                            if not (re and re.isHidden and re.isHidden()) then
+                            if not (re and re.isHidden and re.isHidden(rk)) then
                                 local rm = movers[rk]
                                 rm:Sync()
                                 if rm:IsShown() then

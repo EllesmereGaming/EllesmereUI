@@ -186,7 +186,7 @@ local PREVIEW_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 --------------------------------------------------------------------------------
 --  State
 --------------------------------------------------------------------------------
-local icons = {}            -- key -> icon: a kicker's unit, "~" .. plate for a sample
+local icons = {}            -- key -> icon: a kicker's unit (their GUID once they left), "~" .. plate for a sample
 local onPlate = {}          -- plate unit -> ordered list of the icons shown on it
 local detached = {}         -- key -> icon whose plate went away (kept for its kicker)
 local free = {}             -- parked icons, reused forever
@@ -758,6 +758,18 @@ local function PlaceEdge(b)
     end
 end
 
+do
+local KickPositions = { off = PlaceEdge, sideOff = SideRow }
+function ns.KT_SetAuraPositionMode(enabled, x, y)
+    if enabled and not KickPositions.sideOn then
+        KickPositions.sideOn = function() return nil end
+    end
+    SideRow = enabled and KickPositions.sideOn or KickPositions.sideOff
+    PlaceEdge = KickPositions.off
+    if ns.KT_ConfigureIndependentAnchor then ns.KT_ConfigureIndependentAnchor(enabled, x or 0, y or 0) end
+end
+end
+
 -- Whether the icon's cooldown is still running. The modeled cooldowns are
 -- plain numbers. A ghost counts as on cooldown until the driver lets it go
 -- (Ghosts.Tick), so it never sorts among the ready icons meanwhile.
@@ -852,6 +864,81 @@ local function AnchorIcon(b)
         Gate.HangWhole(b.clip, b.fill, b.gate)
         if b.cCur ~= nil then b.feed = true end
     end
+end
+
+do
+local native, current, lastX, lastY = AnchorIcon
+local function AnchorIndependent(b, x, y)
+    if not b.euiPlate then return native(b) end
+    local rel = b.rel
+    if b.row then
+        PlaceEdge(b)
+        rel = b.edge
+    end
+    local ratio = PlateRatio(b.euiPlate)
+    local ox, oy = b.ox + x / ratio, b.oy + y / ratio
+    local bottom = b.euiPlate.health
+    local f = b.wrap or b
+    f:ClearAllPoints()
+    if b.isRail then
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", rel, "LEFT", ox, oy)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", rel, "RIGHT", ox, oy)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOMLEFT", rel, "TOP", ox - sSize / 2, oy)
+        else
+            PP.Point(f, "TOPLEFT", bottom, "BOTTOM", ox - sSize / 2, oy)
+        end
+        return
+    end
+    local half = PP.Scale(sSize) / 2
+    local hang, prev = b.hang, b.prevEl
+    if hang then
+        local const = b.hangConst or 0
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", hang, "CENTER", const, 0)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", hang, "CENTER", -const, 0)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOMLEFT", hang, "CENTER", -const, -half)
+        else
+            PP.Point(f, "TOPLEFT", hang, "CENTER", -const, half)
+        end
+    elseif prev then
+        local ef, ep, eo = Gate.ElementEnd(prev)
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", ef, ep, eo, 0)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", ef, ep, eo, 0)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOMLEFT", ef, ep, eo, -half)
+        else
+            PP.Point(f, "TOPLEFT", ef, ep, eo, half)
+        end
+    else
+        if sAnchor == "LEFT" then
+            PP.Point(f, "RIGHT", rel, "LEFT", ox, oy)
+        elseif sAnchor == "RIGHT" then
+            PP.Point(f, "LEFT", rel, "RIGHT", ox, oy)
+        elseif sAnchor == "TOP" then
+            PP.Point(f, "BOTTOM", rel, "TOP", ox, oy)
+        else
+            PP.Point(f, "TOP", bottom, "BOTTOM", ox, oy)
+        end
+    end
+    if b.gate then
+        Gate.HangWhole(b.clip, b.fill, b.gate)
+        if b.cCur ~= nil then b.feed = true end
+    end
+end
+function ns.KT_ConfigureIndependentAnchor(enabled, x, y)
+    if enabled and (not current or x ~= lastX or y ~= lastY) then
+        lastX, lastY = x, y
+        current = function(b) return AnchorIndependent(b, x, y) end
+    end
+    AnchorIcon = enabled and current or native
+end
 end
 
 local function OnCastShown(self)
@@ -1263,6 +1350,7 @@ local function Release(b)
         detached[key] = nil
     end
     b.key, b.kicker, b.guid, b.kClass, b.kTex, b.preview, b.at = nil, nil, nil, nil, nil, nil, nil
+    b.kGuid = nil
     b.cdStart, b.cdDur, b.onTarget, b.waitTarget, b.seq, b.rdy = nil, nil, nil, nil, nil, nil
     b.hang, b.hangConst, b.slotAt, b.prevEl, b.prevGen = nil, nil, nil, nil, nil
     -- The count gate whole again from plain values, its baseline dropped.
@@ -2260,7 +2348,7 @@ local function OnKick(unit, who, _, _, _, _)
     local cls = (m and m.class) or UnitClassBase(who)
     local start, dur = KE.Cooldown(who)
     b = ShowIcon(who, who, unit, host, isEUI, cls, KickerTexture(m), start, dur, false)
-    b.at = now
+    b.at, b.kGuid = now, m and m.guid
     -- The count gate's baseline: the kicker's count as the engine read it at
     -- this kick, in this fight (none for your own cast: you are never a
     -- candidate), the gate whole until a later read says they kicked again.
@@ -2278,9 +2366,44 @@ local function OnCooldown(kicker, start, dur)
     if Ghosts.live[1] then Ghosts.Supersede(kicker, start) end
 end
 
--- A member's spec or interrupt became known: their icon's picture may change.
+-- The party tokens close up when someone leaves: a live icon follows its
+-- kicker to the token they hold now, so their next kick moves it. One whose
+-- kicker left the group keeps its picture and its cooldown until its mob's
+-- plate goes, under their GUID, where nobody else's kick or cooldown finds
+-- it. All of them leave their old keys before any takes a new one.
+function Rails.FollowKickers()
+    local moved
+    for key, b in pairs(icons) do
+        local guid = b.kGuid
+        if guid and (KE.UnitOf(guid) or guid) ~= key then
+            moved = moved or {}
+            moved[#moved + 1] = b
+        end
+    end
+    if not moved then return end
+    for i = 1, #moved do
+        local key = moved[i].key
+        icons[key], detached[key] = nil, nil
+    end
+    for i = 1, #moved do
+        local b = moved[i]
+        b.kicker = KE.UnitOf(b.kGuid)
+        b.key = b.kicker or b.kGuid
+        icons[b.key] = b
+        if not b.unit then detached[b.key] = b end
+    end
+    -- The lanes standing down for them (laid out again by the caller).
+    wipe(Rails.liveHidden)
+    for _, b in pairs(icons) do
+        if b.unit and b.kicker then Rails.liveHidden[b.kicker] = true end
+    end
+end
+
+-- The roster changed, or a member's spec or interrupt became known: their
+-- icon's picture may change.
 local function OnRoster()
     if curMode ~= MODE_LIVE then return end
+    Rails.FollowKickers()
     for key, b in pairs(icons) do
         if b.kicker then
             local m = KE.Member(b.kicker)
@@ -2992,6 +3115,13 @@ function Rails.SyncPlate(unit)
         Rails.Release(unit)
         return
     end
+    -- 12.2 UNTAGGED [GetRaidTargetIndex as a bar's value]: the index carries Index
+    -- and Format, and the rail's gates are bars, which ask for Scalar: no rail, so
+    -- a marked mob shows the kicks alone. Once it carries Scalar, drop this branch.
+    if EllesmereUI.IS_122 == true and not EllesmereUI.SecretTakes("GetRaidTargetIndex", "Scalar", idx) then
+        Rails.Release(unit)
+        return
+    end
     local host, isEUI = ResolveHost(unit)
     if not host then
         Rails.Release(unit)
@@ -3454,6 +3584,12 @@ end
 -- Options call this after every Kick Tracker settings write, and the module's
 -- profile apply (_EMT_Apply) after a profile switch or a Spec Override flip.
 function ns.KT_Refresh()
+    local reg = EllesmereUI._ModuleNS
+    local np = reg and reg.EllesmereUINameplates
+    local profile = np and np.NP_GetProfile and np.NP_GetProfile()
+    local x, y = 0, 0
+    if np and np.NP_AuraPosition then x, y = np.NP_AuraPosition(profile, "kick") end
+    ns.KT_SetAuraPositionMode(profile and profile.independentAuraPositions == true and profile.auraPositionSchema == 2, x, y)
     -- The bars (EUI_MythicTimer_KickBars.lua) read the same settings table.
     if ns.KTB_Refresh then ns.KTB_Refresh() end
     local cfg = Cfg()
@@ -3473,6 +3609,22 @@ function ns.KT_Refresh()
     MTWhere.Subscribe(WHERE_KEY, OnWhere)
     SyncState()
     RestyleLive()
+end
+
+-- Configuration-only refresh: row identity does not change on an offset edit.
+function ns.KT_RefreshAuraPositions()
+    for _, list in pairs(onPlate) do
+        for i = 1, #list do
+            local b = list[i]
+            if b.euiPlate then
+                Place(b, b.euiPlate, true)
+                if b.isGhost then b.feed = true end
+            end
+        end
+    end
+    for _, rail in pairs(Rails.railOf) do
+        if rail.euiPlate then Place(rail, rail.euiPlate, true) end
+    end
 end
 
 -- Sample icons on the live plates (the harness; the options page shows its

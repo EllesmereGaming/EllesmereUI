@@ -8,6 +8,7 @@ if not (EllesmereUI and EllesmereUI.IS_FOREVER) then return end
 --    Ctrl + Left Click  : delete the stack (above Delete Without Confirming: a
 --                         second Ctrl + Left Click confirms; Rare and better type DELETE first)
 --    Middle Click       : never show this item again (account-wide)
+--  Bags' Protected Items and pinned items never list and are never deleted.
 --  Each icon shows its stack's value underneath (vendor, or the price addon's
 --  with Use Auction Prices on), cut to whole silver (1g 15s 12c -> 1g 15s).
 --  Copper only appears while the value is under 1g.
@@ -111,21 +112,23 @@ local GOLD_ICON   = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:1:0|t"
 local SILVER_ICON = "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12:1:0|t"
 local COPPER_ICON = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:1:0|t"
 
-local function FormatValue(copper, short)
+local function FormatValue(copper, short, letters)
+    local gi, si, ci = GOLD_ICON, SILVER_ICON, COPPER_ICON
+    if letters then gi, si, ci = GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL end
     local g = math.floor(copper / 10000)
     local s = math.floor((copper % 10000) / 100)
     local c = copper % 100
     if g > 0 then
-        local out = BreakUpLargeNumbers(g) .. GOLD_ICON
-        if s > 0 and not short then out = out .. " " .. s .. SILVER_ICON end
+        local out = BreakUpLargeNumbers(g) .. gi
+        if s > 0 and not short then out = out .. " " .. s .. si end
         return out
     end
     if s > 0 then
-        local out = s .. SILVER_ICON
-        if c > 0 and not short then out = out .. " " .. c .. COPPER_ICON end
+        local out = s .. si
+        if c > 0 and not short then out = out .. " " .. c .. ci end
         return out
     end
-    return c .. COPPER_ICON
+    return c .. ci
 end
 
 -------------------------------------------------------------------------------
@@ -275,6 +278,9 @@ local function Select(limit)
     local maxQuality = Get("maxQuality")
     local cm = _G.EUI_CategoryManager
     local ex = EllesmereUIDB.junkListExcluded
+    local bags = _G.EUI_Bags
+    local prot = bags and bags.IsItemProtected
+    local pins = bags and bags.PinnedItems and bags.PinnedItems()
     wipe(pending)
     local n = 0
     for bag = 0, NUM_BAG_SLOTS do
@@ -284,7 +290,8 @@ local function Select(limit)
             local id, q = r.id, r.quality
             if r.pending then
                 if not failed[id] then pending[id] = true end
-            elseif q and not (ex and ex[id]) and Listable(q, id, maxQuality, cm) then
+            elseif q and not (ex and ex[id]) and not (prot and prot(id)) and Listable(q, id, maxQuality, cm)
+                and not (pins and bags.IsItemPinned(pins, r.link, id)) then
                 if r.quest == nil then r.quest = IsQuestSlot(bag, slot) end
                 if not r.quest then
                     if r.inSet == nil then r.inSet = InEquipmentSet(bag, slot) end
@@ -356,12 +363,15 @@ end
 -------------------------------------------------------------------------------
 -- The slot still holds the stack the player chose and it still qualifies: same
 -- item and count, not locked, no better than the quality they saw, and still no
--- quest item, battle pet, keeper or equipment-set item.
+-- quest item, battle pet, keeper, pinned or equipment-set item.
 local function StillJunk(bag, slot, id, count, maxQuality)
     local info = GetContainerItemInfo(bag, slot)
     if not info or info.itemID ~= id or info.isLocked or (info.stackCount or 1) ~= count then
         return false
     end
+    local bags = _G.EUI_Bags
+    if bags and bags.IsItemProtected and bags.IsItemProtected(id) then return false end
+    if bags and bags.IsItemPinned and bags.IsItemPinned(bags.PinnedItems(), info.hyperlink, id) then return false end
     local q = Classify(info)
     if not q or q > maxQuality then return false end
     return not IsQuestSlot(bag, slot) and not InEquipmentSet(bag, slot)
@@ -435,6 +445,7 @@ local function AskDelete(cell)
         confirmText   = DELETE,
         cancelText    = CANCEL,
         typeToConfirm = DELETE_ITEM_CONFIRM_STRING,
+        outsidePanel  = true,
         onConfirm = function()
             if confirmHandle ~= handle then return end
             CloseConfirm()
@@ -561,11 +572,13 @@ local function PaintCell(cell, r)
     if r.count ~= cell.count then cell._count:SetText(r.count > 1 and r.count or "") end
     if r.icon ~= cell.icon then cell._icon:SetTexture(r.icon) end
     -- A price wider than its slot shows its largest coin alone, so prices never collide.
-    if r.total ~= cell.total or cell.fitW ~= priceFitW then
+    -- Colorblind Mode shows letters instead of coin icons.
+    local letters = C_CVar.GetCVarBool("colorblindMode")
+    if r.total ~= cell.total or cell.fitW ~= priceFitW or cell.letters ~= letters then
         local fs = cell._price
-        fs:SetText(FormatValue(r.total))
-        if fs:GetStringWidth() > priceFitW then fs:SetText(FormatValue(r.total, true)) end
-        cell.fitW = priceFitW
+        fs:SetText(FormatValue(r.total, false, letters))
+        if fs:GetStringWidth() > priceFitW then fs:SetText(FormatValue(r.total, true, letters)) end
+        cell.fitW, cell.letters = priceFitW, letters
     end
     -- A different stack under the cursor while Ctrl is held: see the double-click guard.
     if moved and cell.id and IsControlKeyDown() and cell:IsMouseOver() then FlagSwap(cell) end
@@ -861,7 +874,7 @@ EllesmereUI._JunkItems = {
         EllesmereUIDB.junkListExcluded = nil
         RequestRefresh()
     end,
-    -- Bags: a Junk Marker mark came or went, or the marker was switched. Does
+    -- Bags: a Junk Marker mark or a pin came or went, or the marker was switched. Does
     -- nothing while the window is inactive (coming back re-reads every bag).
     Refresh = RequestRefresh,
 }

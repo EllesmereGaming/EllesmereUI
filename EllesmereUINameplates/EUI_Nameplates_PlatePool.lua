@@ -50,11 +50,15 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     plate.hashLine:SetPoint("TOP", plate.health, "TOP", 0, 0)
     plate.hashLine:SetPoint("BOTTOM", plate.health, "BOTTOM", 0, 0)
     plate.hashLine:Hide()
-    -- Mask texture: constrains absorb rendering to exact health bar bounds at the GPU level,
-    -- preventing the 1px subpixel bleed absorb textures show at certain nameplate positions.
+    -- Bar-sized mask: holds the absorbs, cast tints, debuff tints and the target / focus /
+    -- hover patterns to the health bar's exact bounds (their clip frames alone let a pixel
+    -- row past the bar at some plate positions).
+    -- CLAMPTOBLACKADDITIVE is what makes it a bound: under the default wrap the white edge
+    -- texels extend past the mask's rect and nothing is held in. NEAREST keeps bilinear from
+    -- fading the outer 1/16 of each side of the stretched 8x8 texture into that black.
     local absorbMask = plate.health:CreateMaskTexture()
     absorbMask:SetAllPoints(plate.health)
-    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8")
+    absorbMask:SetTexture("Interface\\Buttons\\WHITE8X8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
     plate._absorbMask = absorbMask
 
     ns.NP_BuildAbsorbBars(plate, plate.health, absorbMask)
@@ -78,11 +82,11 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     -- Border: single pixel-perfect PP.CreateBorder (BackdropTemplate).
     -- Two settings: showBorder (bool) and borderSize (physical pixels).
     local PP = EllesmereUI and EllesmereUI.PP
-    local bc = { r = 0, g = 0, b = 0 }
-    bc.r, bc.g, bc.b = GetBorderColor()
+    local bc = { r = 0, g = 0, b = 0, a = 1 }
+    bc.r, bc.g, bc.b, bc.a = GetBorderColor()
     if PP and PP.CreateBorder then
         local sz = ns.NP_BorderSize()
-        PP.CreateBorder(plate.health, bc.r, bc.g, bc.b, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+        PP.CreateBorder(plate.health, bc.r, bc.g, bc.b, bc.a, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
         if not IsBorderEnabled() or ns.NP_Classic() then PP.HideBorder(plate.health) end
     end
 
@@ -104,7 +108,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
         else
             ns.HideCustomBorder(plate)
             if IsBorderEnabled() then
-                PP.SetBorderSize(plate.health, ns.NP_BorderSize())
+                ns.NP_BasicBorderSize(plate, ns.NP_BorderSize())
                 PP.ShowBorder(plate.health)
             else
                 PP.HideBorder(plate.health)
@@ -152,8 +156,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                 ns.ApplyCustomBorderColor(plate)
             else
                 -- The Basic border's color, or the unit's class color under Class Colored.
-                local cr, cg, cb = ns.NP_BaseBorderColor(plate)
-                ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
+                local cr, cg, cb, ca = ns.NP_BaseBorderColor(plate)
+                ns.NP_BasicBorderColor(plate, cr, cg, cb, ca)
             end
         end
         -- ...and border color edits and the target tint's restore (a tint only), on the
@@ -284,8 +288,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                 PP.SetBorderSize(plate.cast, sz)
                 PP.ShowBorder(plate.cast)
             else
-                local cr, cg, cb = ns.NP_CastBorderColor()
-                PP.CreateBorder(plate.cast, cr, cg, cb, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+                local cr, cg, cb, ca = ns.NP_CastBorderColor()
+                PP.CreateBorder(plate.cast, cr, cg, cb, ca, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
             end
         elseif PP.GetBorders(plate.cast) then
             PP.HideBorder(plate.cast)
@@ -294,8 +298,8 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
     end
     function plate:ApplyCastBorderColor()
         if not PP or not PP.GetBorders or not PP.GetBorders(plate.cast) then return end
-        local cr, cg, cb = ns.NP_CastBorderColor()
-        PP.SetBorderColor(plate.cast, cr, cg, cb, 1)
+        local cr, cg, cb, ca = ns.NP_CastBorderColor()
+        PP.SetBorderColor(plate.cast, cr, cg, cb, ca)
     end
     -- "Wrap Border Around Castbar" (opt-in). While cast bar shown + feature on, health + cast
     -- get ONE continuous border from two pieces: the REAL health border (top+sides, untouched
@@ -376,7 +380,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                     PP.SetBorderColor(region, r, g, b, a)
                 end
                 PP.ShowBorder(region)
-                PP.SetBorderSize(plate.health, sz)
+                ns.NP_BasicBorderSize(plate, sz)
                 -- The re-snap just re-applied _bdColor to the health strips.
                 if thr then
                     ns.NP_BasicBorderColor(plate, plate._threatBdR, plate._threatBdG, plate._threatBdB, 1)
@@ -412,7 +416,7 @@ local frameCache = CreateFramePool("Frame", UIParent, nil, nil, false, function(
                     local tbsz = ns.GetTargetBorderSizeValue()
                     if tbsz then sz = tbsz end
                 end
-                PP.SetBorderSize(plate.health, sz)
+                ns.NP_BasicBorderSize(plate, sz)
                 -- The re-snap re-applied the last clean color: put a threat tint back.
                 if plate._hbThreatTint and plate._threatBdOn then
                     ns.NP_BasicBorderColor(plate, plate._threatBdR, plate._threatBdG, plate._threatBdB, 1)
@@ -813,6 +817,14 @@ function ns.NP_HitboxEdges(db, cast)
     local castH = GetCastBarHeight()
     -- LayoutCastBar's Y offset: + up, - down; Classic WoW UI hangs the bar lower.
     local offsetY = db.castBarOffsetY or defaults.castBarOffsetY
+    -- Independent Element Positions moves the bar by its own Y offset as well (E.PlaceCastBar).
+    -- A bar anchored to another element keeps the native reach: its spot follows that element.
+    local EP = ns.NP_ElementPositions
+    if EP and db.independentAuraPositions == true and db.auraPositionSchema == 2
+        and not EP.Anchors.Get(db, "castBar") then
+        local _, dy = EP.Offset(db, "castBar")
+        offsetY = offsetY + dy
+    end
     if ns.NP_Classic() then
         local _, _, drop = ns.NP_ClassicCastLayout(0, hh, castH)
         offsetY = offsetY + drop
@@ -828,8 +840,27 @@ function ns.NP_ClickableCastBar(db)
     return (db or p or defaults).clickableCastBar == true
 end
 
--- The frame's height: clicks are clamped to the frame and it grows from its centre, so it is
--- twice the farther edge. The click bounds below trim it to the edges.
+-- The friendly health bar's click box: its edges around the frame's centre, and its width.
+-- It follows the bar's own size and offset; the Hitbox Size sliders scale it as they do an enemy's.
+function ns.NP_FriendlyHitBox(db)
+    local half = ns.GetFriendlyHealthBarHeight() * ((db.hitboxScaleY or 100) / 100) / 2
+    if ns.NP_Blizz() then half = half + 3 end
+    local y, edge = ns.NP_FriendlyBarY(), ns.NP_HitboxHeight(db) / 2
+    local top, bottom = y + half, y - half
+    -- Clicks end at the frame's bottom edge, which is fixed: the box of a bar set lower
+    -- reaches up to the plain frame's top instead, or only a strip of it would click.
+    if bottom < -edge then top = math.max(top, edge) end
+    return top, bottom, ns.GetFriendlyHealthBarWidth() * ((db.hitboxScaleX or 100) / 100)
+end
+
+-- Whether each nameplate carries its own click bounds: Clickable Cast Bar, or friendly bars
+-- (ns._npFriendlyBoxes, as last applied by ns.RefreshHitboxSize).
+function ns.NP_OwnHitBounds(db)
+    return ns._npFriendlyBoxes == true or ns.NP_ClickableCastBar(db)
+end
+
+-- The frame's height: clicks are clamped to the frame and the bar hangs from its centre, so it
+-- is twice the farther edge. The click bounds below trim it to the edges.
 function ns.NP_HitboxHeight(db)
     local top, bottom = ns.NP_HitboxEdges(db, ns.NP_ClickableCastBar(db))
     return 2 * math.max(top, -bottom)
@@ -837,29 +868,94 @@ end
 
 -- Click bounds frame per Blizzard nameplate (our table, weak on the frame), kept on its own
 -- nameplate like the stacking bounds. The nameplate's hit test fills it: an enemy's reaches
--- down to its cast bar, a friendly's is the centred box. The client takes new hit-test points
--- out of combat or on the tick a unit is assigned (OnNamePlateAdded, SetUnit). With Clickable
--- Cast Bar off this does nothing.
+-- down to its cast bar with Clickable Cast Bar on, a friendly health bar's covers that bar,
+-- any other is the centred box. The client takes new hit-test points out of combat or on the
+-- tick a unit is assigned (OnNamePlateAdded, SetUnit).
 ns._npHitBounds = setmetatable({}, { __mode = "k" })
-function ns.NP_ApplyHitBounds(np, enemy)
-    if not ns.NP_ClickableCastBar() then return end
+
+-- Blizzard sets its own hit-test points again when some nameplate CVars change: ours go back
+-- on in the same tick. Hooked once per pooled UnitFrame, the first time it needs our bounds.
+local hitAreaHooked = setmetatable({}, { __mode = "k" })
+local function KeepHitBounds(uf)
+    local np = uf:GetNamePlateFrame()
+    local hb = np and ns._npHitBounds[np]
+    if hb and hb._on and np:CanChangeHitTestPoints() then np:SetAllHitTestPoints(hb) end
+end
+
+function ns.NP_ApplyHitBounds(np, enemy, unit)
+    if not ns.NP_OwnHitBounds() then return end
     if not (np and np.SetAllHitTestPoints) then return end
-    if np.CanChangeHitTestPoints and not np:CanChangeHitTestPoints() then return end
+    if np.CanChangeHitTestPoints and not np:CanChangeHitTestPoints() then
+        -- A unit that changes sides mid-combat gets its click box as combat ends.
+        ns.CombatQueue.Defer("NPHitboxSize", ns.RefreshHitboxSize)
+        return
+    end
+    local bar = not enemy and ns._npFriendlyBoxes and unit and ns.friendlyPlates[unit]
     local hb = ns._npHitBounds[np]
     if not hb then
         hb = CreateFrame("Frame", nil, np)
         ns._npHitBounds[np] = hb
     end
     local db = p or defaults
-    local top, bottom = ns.NP_HitboxEdges(db, enemy)
+    local top, bottom, width
+    if bar then
+        top, bottom, width = ns.NP_FriendlyHitBox(db)
+    else
+        top, bottom = ns.NP_HitboxEdges(db, enemy and ns.NP_ClickableCastBar(db))
+        width = GetHealthBarWidth() * ((db.hitboxScaleX or 100) / 100)
+    end
     hb:ClearAllPoints()
-    hb:SetPoint("TOP", np, "CENTER", 0, top)
-    hb:SetSize(GetHealthBarWidth() * ((db.hitboxScaleX or 100) / 100), top - bottom)
+    hb:SetPoint("TOP", np, "CENTER", 0, top + GetHitboxYShift())
+    hb:SetSize(width, top - bottom)
     np:SetAllHitTestPoints(hb)
     hb._on = true
+    local uf = np.UnitFrame
+    if uf and uf.UpdateHitTestArea and not hitAreaHooked[uf] then
+        hitAreaHooked[uf] = true
+        hooksecurefunc(uf, "UpdateHitTestArea", KeepHitBounds)
+    end
 end
 
--- Clickable Cast Bar switched off: give each nameplate we set back Blizzard's own hit-test
+-- Blizzard's UnitFrame keeps its own size at the bottom of a frame that grew for friendly
+-- health bars, so what Blizzard draws stays in place. yOff: the name-only lift.
+local blizzSeats = setmetatable({}, { __mode = "k" })
+function ns.NP_SeatBlizzardFrame(np, yOff)
+    local uf = np.UnitFrame
+    if not uf then return end
+    local to, y = np, yOff
+    if ns._npFrameShift then
+        -- A plain-size frame on the nameplate: a parked UnitFrame has another scale, so its
+        -- own offsets would land elsewhere.
+        to, y = blizzSeats[np], 0
+        if not to then
+            to = CreateFrame("Frame", nil, np)
+            blizzSeats[np] = to
+        end
+        to:SetPoint("BOTTOM", np, "BOTTOM", 0, yOff)
+        to:SetSize(ns._npPlainW, ns._npPlainH)
+    end
+    uf:SetPoint("TOPLEFT", to, "TOPLEFT", 0, y)
+    uf:SetPoint("BOTTOMRIGHT", to, "BOTTOMRIGHT", 0, y)
+end
+
+-- The live nameplates after the frame grew or shrank: Blizzard's UnitFrames, then ours.
+-- C_NamePlate.GetNamePlates leaves out friendly players, which ns.pendingUnits holds.
+local function NP_ReseatPlates()
+    for _, np in ipairs(C_NamePlate.GetNamePlates()) do ns.NP_SeatBlizzardFrame(np, 0) end
+    for _, np in pairs(ns.pendingUnits) do ns.NP_SeatBlizzardFrame(np, 0) end
+    ns.RefreshFriendlyNameOnlyOffset()
+    local yShift = GetHitboxYShift()
+    for _, plate in pairs(ns.plates) do
+        plate:ClearAllPoints()
+        plate:SetPoint("CENTER", plate.nameplate, "CENTER", 0, yShift)
+        if plate._stackBounds then
+            plate._stackBounds:SetPoint("CENTER", plate.nameplate, "CENTER", 0, ns.GetNameplateYOffset() + yShift)
+        end
+    end
+    ns.NP_PlaceFriendlyPlates()
+end
+
+-- Own click bounds no longer needed: give each nameplate we set back Blizzard's own hit-test
 -- points, which it would otherwise get again only when its unit changes.
 local function NP_ReleaseHitBounds()
     for np, hb in pairs(ns._npHitBounds) do
@@ -878,46 +974,54 @@ function ns.RefreshHitboxSize()
     if InCombatLockdown() then ns.CombatQueue.Defer("NPHitboxSize", ns.RefreshHitboxSize); return end
     if not C_NamePlate or not C_NamePlate.SetNamePlateSize then return end
     local db = p or defaults
-    local sx = (db.hitboxScaleX or 100) / 100
-    C_NamePlate.SetNamePlateSize(GetHealthBarWidth() * sx, ns.NP_HitboxHeight(db))
-    local cast = ns.NP_ClickableCastBar(db)
-    -- Insets apply to the hit-test points. With Clickable Cast Bar on, 0 leaves our click
-    -- bounds as they are. Off, the frame grows from its CENTER, so a taller size enlarges the
-    -- hitbox evenly above and below the unit, and -10000 insets let the hit rect fill the
-    -- full (centered) frame: an inset is applied to the hit rect Blizzard's own unit frame
+    local w = GetHealthBarWidth() * ((db.hitboxScaleX or 100) / 100)
+    local h = ns.NP_HitboxHeight(db)
+    -- Friendly health bars sit above the frame's centre and have their own size: the frame
+    -- grows to hold their click box too. It keeps its bottom edge, so it grows upwards.
+    local growW, growH = 0, 0
+    ns._npFriendlyBoxes = ns.NP_FriendlyBarsShown()
+    if ns._npFriendlyBoxes then
+        local top, _, fw = ns.NP_FriendlyHitBox(db)
+        growW, growH = math.max(0, fw - w), math.max(0, top - h / 2)
+    end
+    C_NamePlate.SetNamePlateSize(w + growW, h + growH)
+    -- nil while the frame has its plain size, so a nameplate added then is left alone.
+    local shift = (growW > 0 or growH > 0) and -growH / 2 or nil
+    local moved = shift ~= ns._npFrameShift or (shift and (w ~= ns._npPlainW or h ~= ns._npPlainH))
+    ns._npFrameShift, ns._npPlainW, ns._npPlainH = shift, w, h
+    local own = ns.NP_OwnHitBounds(db)
+    -- Insets apply to the hit-test points. With our own click bounds, 0 leaves them as
+    -- they are. Without, -10000 insets let the hit rect fill the
+    -- full frame: an inset is applied to the hit rect Blizzard's own unit frame
     -- sets inside the frame, which moves with Blizzard's nameplate size and style, so only an
     -- inset that reaches the frame's edges gives a click area of a known size.
     if C_NamePlateManager and C_NamePlateManager.SetNamePlateHitTestInsets
        and Enum and Enum.NamePlateType then
-        local inset = cast and 0 or -10000
+        local inset = own and 0 or -10000
         C_NamePlateManager.SetNamePlateHitTestInsets(Enum.NamePlateType.Enemy, inset, inset, inset, inset)
         C_NamePlateManager.SetNamePlateHitTestInsets(Enum.NamePlateType.Friendly, inset, inset, inset, inset)
         -- Friendly Click Through owns the friendly insets while it is on.
         if ns.UpdateFriendlyClickThrough then ns.UpdateFriendlyClickThrough() end
     end
-    if cast then
+    if own then
         for _, np in ipairs(C_NamePlate.GetNamePlates()) do
-            local u = np.namePlateUnitToken
-            ns.NP_ApplyHitBounds(np, u and UnitCanAttack("player", u))
+            local u = np.unitToken
+            ns.NP_ApplyHitBounds(np, u and UnitCanAttack("player", u), u)
+        end
+        for u, np in pairs(ns.pendingUnits) do
+            ns.NP_ApplyHitBounds(np, UnitCanAttack("player", u), u)
         end
     else
         NP_ReleaseHitBounds()
     end
-    -- Content hangs from the frame's centre (GetHitboxYShift is 0): the frame grows centred,
-    -- so the bar stays put. A plate takes the shift as it is spawned, so the live ones are
-    -- re-anchored only when the shift changed.
-    local yShift = GetHitboxYShift()
-    if yShift ~= ns._hitboxYShift then
-        ns._hitboxYShift = yShift
-        for _, plate in pairs(ns.plates) do
-            plate:ClearAllPoints()
-            plate:SetPoint("CENTER", plate.nameplate, "CENTER", 0, yShift)
-        end
-    end
+    -- An open hitbox overlay follows the new click area.
+    if ns._hitboxOverlayShown then ns.SetHitboxOverlayShown(true) end
+    -- A nameplate takes its place as it is added; the live ones only when the frame changed.
+    if moved then NP_ReseatPlates() end
 end
 
 -- Hitbox visualizer: translucent overlay matching each enemy nameplate's clickable bounds (its
--- click bounds frame with Clickable Cast Bar on, else the frame), so the Hitbox Size sliders
+-- own click bounds frame if it has one, else the frame), so the Hitbox Size sliders
 -- can be dialled in visually.
 -- Runtime-only (resets on reload), created lazily so it costs nothing when off. On ns (cap).
 function ns._ApplyHitboxOverlay(plate)
@@ -969,6 +1073,7 @@ function ns.RefreshAllSettings()
     -- Re-read the profile reference: RepointAllDBs may have swapped the profile table
     -- (spec-linked profiles). All color lookups via _C() read this local.
     SetProfile(ENP.db.profile)
+    if ns.NP_ConfigureAuraProfile then ns.NP_ConfigureAuraProfile() end
     -- Before any plate repaints: the Text Coloring slot flags the health pass reads
     -- and the name text's combo formats.
     ns.NP_RefreshSlotClassFlags()
@@ -1014,6 +1119,9 @@ function ns.RefreshAllSettings()
             if fx or fp._targetBorderSized or fp._fxBorderTinted then fp:ApplyTarget() end
         end
     end
+    -- Friendly Name Size of the live full plates (names already at that size are left
+    -- alone), before their colors are painted.
+    if ns.RefreshFriendlyNameTextSize then ns.RefreshFriendlyNameTextSize() end
     -- Friendly bar and name colors: a profile or override flip of the class color
     -- toggles reaches the live full plates.
     if ns.RefreshFriendlyColors then ns.RefreshFriendlyColors() end
@@ -1022,6 +1130,10 @@ function ns.RefreshAllSettings()
     -- mode or its guild brackets reaches the live friendly names (one compare
     -- while they are unchanged).
     if ns.NP_SyncFriendlyNameFormat then ns.NP_SyncFriendlyNameFormat() end
+    -- The Friendly NPC Name Format reaches the name-only NPC and pet names.
+    ns.NP_SyncNPCNameFormat()
+    -- The sizes and colors of those names and of the line under them.
+    ns.RefreshNPCOverlayStyle()
     -- The away/busy tag and the target/hover events follow the profile's own
     -- switches (a no-op while they are unchanged).
     if ns.RefreshFriendlyTagWatch then ns.RefreshFriendlyTagWatch() end

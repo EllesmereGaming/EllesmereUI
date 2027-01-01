@@ -27,6 +27,7 @@ local HideBlizzardDecorations = I.HideBlizzardDecorations
 local WatchMaxStacksFrame, ApplyCustomIcon = I.WatchMaxStacksFrame, I.ApplyCustomIcon
 local ApplyOnlyNumbers, ArmCdStateEval = I.ApplyOnlyNumbers, I.ArmCdStateEval
 local TryHookSwiftmend, ApplyResourceTint = I.TryHookSwiftmend, I.ApplyResourceTint
+local NewCdExpiryWidget = I.NewCdExpiryWidget
 
 -------------------------------------------------------------------------------
 --  Viewer re-anchoring
@@ -82,6 +83,8 @@ local function RestoreViewerAnchors(viewer)
             if a then
                 frame:ClearAllPoints()
                 frame:SetPoint(a[1], a[2], a[3], a[4], a[5])
+                -- A Glow at Stacks twin follows (EUI_CDM_StackGlowTwin.lua).
+                if ns.StackGlowTwin_Follow then ns.StackGlowTwin_Follow(frame) end
             elseif fd and fd.decorated and not fd._isBuffViewerFrame then
                 -- Match LayoutCDMBar's anchor keyword so a later claim replaces it.
                 fd._parkGuard = true
@@ -97,6 +100,27 @@ local function RestoreViewerAnchors(viewer)
     if next(viewerPending) == nil then viewerRestore:Hide() end
 end
 viewerRestore:SetScript("OnUpdate", function() RestoreViewerAnchors() end)
+
+-- Blizzard repaints at a cooldown's end only for items with a CDM alert. Hide Active
+-- State arms a hidden expiry widget instead; its end re-runs the desaturation a frame later.
+local function ArmHideActiveExpiry(frame, fd, effID)
+    if not C_Spell.GetSpellCooldownDuration then return end
+    local w = fd._haExpiry
+    if not w then
+        -- The cooldown read can still say active on the end frame: wait one frame.
+        local wait = CreateFrame("Frame")
+        wait:Hide()
+        wait:SetScript("OnUpdate", function(self)
+            self:Hide()
+            if fd._hideActiveOverriding and fd.tex then fd.tex:SetDesaturated(false) end
+        end)
+        w = NewCdExpiryWidget(function() wait:Show() end)
+        fd._haExpiry = w
+    end
+    -- The spell's own cooldown, GCD left out; a zero duration clears the widget.
+    local dur = C_Spell.GetSpellCooldownDuration(effID, true)
+    if dur then w:SetCooldownFromDurationObject(dur, true) end
+end
 
 -------------------------------------------------------------------------------
 --  DecorateFrame
@@ -181,7 +205,7 @@ local function DecorateFrame(frame, barData)
         end
         local brdR, brdG, brdB = barData.borderR or 0, barData.borderG or 0, barData.borderB or 0
         if barData.borderClassColor then
-            local cc = _playerClass and RAID_CLASS_COLORS[_playerClass]
+            local cc = _playerClass and EllesmereUI.GetOwnClassColor(_playerClass)
             if cc then brdR, brdG, brdB = cc.r, cc.g, cc.b end
         end
         local textureKey = barData.borderTexture or "solid"
@@ -352,6 +376,10 @@ local function DecorateFrame(frame, barData)
             local bd = ffc and ffc.barKey and barDataByKey[ffc.barKey]
             if bd and not bd.showTooltip then
                 GameTooltip:Hide()
+            elseif ffc and (ffc._missingActiveHidden or ffc._cdStateShiftHidden) then
+                -- Dropped from the layout: what sits here now is another icon
+                -- (the combat case, where the mouse state cannot change yet).
+                GameTooltip:Hide()
             end
         end)
     end
@@ -402,7 +430,7 @@ local function DecorateFrame(frame, barData)
                     local mode = ssB and ssB.cdSwipeColor
                     if mode == "class" then
                         local _, ct = UnitClass("player")
-                        local cc = ct and RAID_CLASS_COLORS[ct]
+                        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
                         if cc then sr, sg, sb = cc.r, cc.g, cc.b end
                     elseif mode == "custom" then
                         sr, sg, sb = ssB.cdSwipeColorR, ssB.cdSwipeColorG, ssB.cdSwipeColorB
@@ -426,6 +454,15 @@ local function DecorateFrame(frame, barData)
                 local ss2
                 if sid2 and bk2 then
                     ss2 = ResolveSpellSettings(frame, sid2, false)
+                end
+                -- The override window ends with the setting, or with the spell a reused
+                -- frame showed before. The Hide Active State branch below ends it only
+                -- when the active state does.
+                if fd._hideActiveOverriding and not (ss2 and ss2.activeSwipeMode == "none") then
+                    fd._hideActiveOverriding = false
+                    if cd.SetUseAuraDisplayTime then
+                        cd:SetUseAuraDisplayTime(true)
+                    end
                 end
                 local _gcdSuppressed = false
                 -- Recharge duration of a charge spell whose recharge is running
@@ -582,7 +619,7 @@ local function DecorateFrame(frame, barData)
                     if ss2 and ss2.activeSwipeClassColor then
                         local _, ct = UnitClass("player")
                         if ct then
-                            local cc = RAID_CLASS_COLORS[ct]
+                            local cc = EllesmereUI.GetOwnClassColor(ct)
                             if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                         end
                     end
@@ -1244,6 +1281,11 @@ local function DecorateFrame(frame, barData)
                 -- already answers the castable-proc case. Such a guard can turn
                 -- greying off but never on, so an icon whose cooldown lives on
                 -- the override could never grey -- do not reintroduce one.
+                -- Only the Hide Active State window wants the end edge (its wait checks the
+                -- same flag); charge spells keep their own SPELL_UPDATE_CHARGES edges.
+                if onRealCD and fd._hideActiveOverriding and not isChargeSpell then
+                    ArmHideActiveExpiry(frame, fd, effID2)
+                end
                 fd.tex:SetDesaturated(onRealCD or false)
                 fd._isProcessingOverride = false
             end
@@ -1263,7 +1305,7 @@ local function DecorateFrame(frame, barData)
             or fd._isBuffViewerFrame or frame._isPlaceholderFrame) and true or false
         -- Per-spell Reverse Swipe flips the baseline (see EffectiveReverseSwipe):
         -- writing the bare kind here undid the setting on every reanchor.
-        local revEff = ns.EffectiveReverseSwipe(frame, barData.key, isBuff)
+        local revEff = ns.EffectiveReverseSwipe(frame, ns.CdmSettingsBar(frame, barData.key), isBuff)
         fd.cooldown:SetReverse(revEff)
         fd._revKind = revEff
 
@@ -1496,7 +1538,7 @@ local function DecorateFrame(frame, barData)
                                 else
                                     -- nil = API has no data for this spell -> treat as
                                     -- not usable; a later event re-evaluates.
-                                    isUsable = C_Spell.IsSpellUsable and C_Spell.IsSpellUsable(self.sid)
+                                    isUsable = ns.CdmIsSpellUsable(self.sid)
                                 end
                                 shouldGlow = (not pOnCD) and (isUsable == true)
                             end

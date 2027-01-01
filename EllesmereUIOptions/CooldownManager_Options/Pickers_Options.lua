@@ -298,7 +298,7 @@ local function EnsureAssignedSpells(barKeyE)
             migrated = aprofM and aprofM._barFilterModelV6 and true or false
         end
         local catalog = migrated and ns.EnumerateCDMSettingsCatalog() or nil
-        if catalog and #catalog > 0 and IsPlayerSpell then
+        if catalog and #catalog > 0 then
             local evc = Enum and Enum.CooldownViewerCategory
             -- Per-bar category wantSet, not a single wantCat value: a
             -- SpecAgnostic/EquipSlot cooldown entry (Midnight's category
@@ -359,8 +359,8 @@ local function EnsureAssignedSpells(barKeyE)
                         local nsid = NormalizeToBase(ce.sid)
                         local isKnownM = true
                         if type(nsid) == "number" and nsid > 0 then
-                            isKnownM = (IsPlayerSpell(nsid) or IsPlayerSpell(ce.sid)
-                                or IsPlayerSpell(ResolveToLive(nsid))) and true or false
+                            isKnownM = (C_SpellBook.IsSpellKnown(nsid) or C_SpellBook.IsSpellKnown(ce.sid)
+                                or C_SpellBook.IsSpellKnown(ResolveToLive(nsid))) and true or false
                             if isKnownM and tcHidden
                                and (ns.ResolveVariantValue(tcHidden, nsid)
                                     or ns.ResolveVariantValue(tcHidden, ce.sid)) then
@@ -463,6 +463,103 @@ local function EnsureAssignedSpells(barKeyE)
 end
 
 ---------------------------------------------------------------------------
+--  Default Buffs bar: the buffs this character has not learned
+--
+--  Blizzard makes no icon for a buff that is not learned, and the default Buffs
+--  bar lists Blizzard's icons (ns.CollectDefaultBuffTrackEntries), so its preview
+--  adds the unlearned Tracked Buffs of Blizzard's arrangement itself: dimmed, and
+--  sorted and set up like the others. Their key is the cooldownID the learned icon
+--  will have, so the place they are given is the one the bar draws them at later.
+---------------------------------------------------------------------------
+-- Adds them to keys (the bar's stable keys in display order) and byKey (key ->
+-- entry): one the stored order does not hold goes after its nearest neighbor in
+-- Blizzard's order. A buff another bar holds under any of its forms stays out, as
+-- does one the bar already shows. room = slots left. Returns the set of their
+-- spell IDs, nil for none.
+function ns.CDMO_AddUnlearnedBuffs(keys, byKey, entries, room)
+    local evc = Enum.CooldownViewerCategory
+    local catalog = room > 0 and evc and ns.EnumerateCDMSettingsCatalog({ [evc.TrackedBuff] = true })
+    if not catalog then return nil end
+    local gci = C_CooldownViewer.GetCooldownViewerCooldownInfo
+    local Key, Resolve = ns.BuffDisplayStableKey, ns.ResolveVariantValue
+    local shown, listed, set, Holder = {}, {}, nil, nil
+    for _, e in ipairs(entries) do ns.StoreVariantValue(shown, e.sid, true, false) end
+    for _, key in ipairs(keys) do listed[key] = true end
+    local function Held(sid, cdID)
+        local bar, _, onBuffBar = Holder(sid, cdID)
+        return bar ~= nil or onBuffBar == true
+    end
+    for ci, ce in ipairs(catalog) do
+        local key = Key(ce.sid, ce.cdID)
+        local info = not byKey[key] and gci(ce.cdID)
+        local known = true
+        if info then known = info.isKnown end
+        -- Unreadable reads as learned: only a clear false adds a slot. An item's
+        -- row is unknown while the item is not worn, which is no buff to learn.
+        if not issecretvalue(known) and known == false and not info.equipSlot
+           and not Resolve(shown, ce.sid) and C_Spell.GetSpellName(ce.sid) then
+            Holder = Holder or ns.DefaultBuffBlockerLookup()
+            local held = Held(ce.sid, ce.cdID) or Held(info.spellID) or Held(info.overrideSpellID)
+            if not held and type(info.linkedSpellIDs) == "table" then
+                for _, lid in ipairs(info.linkedSpellIDs) do
+                    if Held(lid) then held = true; break end
+                end
+            end
+            if not held then
+                byKey[key] = { key = key, sid = ce.sid, cdID = ce.cdID }
+                ns.StoreVariantValue(shown, ce.sid, true, false)
+                set = set or {}
+                set[ce.sid] = true
+                if not listed[key] then
+                    local at = 0
+                    for cj = ci - 1, 1, -1 do
+                        local prev = Key(catalog[cj].sid, catalog[cj].cdID)
+                        if listed[prev] then
+                            for i = 1, #keys do
+                                if keys[i] == prev then at = i; break end
+                            end
+                            break
+                        end
+                    end
+                    table.insert(keys, at + 1, key)
+                    listed[key] = true
+                end
+                room = room - 1
+                if room <= 0 then break end
+            end
+        end
+    end
+    return set
+end
+
+-- Before a drag on that bar is written: the stored order takes the shown order
+-- (shownOrder) once a shown slot (slotKeys) is not in it, as an unlearned buff is
+-- not until then. A key only the stored order holds goes to the end, never lost.
+function ns.CDMO_KeepShownBuffOrder(sd, shownOrder, slotKeys)
+    if not (sd and shownOrder and slotKeys) then return end
+    local stored = sd.buffDisplayOrder
+    local has = {}
+    if stored then
+        for _, key in ipairs(stored) do has[key] = true end
+    end
+    local missing = false
+    for _, key in ipairs(slotKeys) do
+        if not has[key] then missing = true; break end
+    end
+    if not missing then return end
+    local order, seen = {}, {}
+    for _, key in ipairs(shownOrder) do
+        if not seen[key] then seen[key] = true; order[#order + 1] = key end
+    end
+    if stored then
+        for _, key in ipairs(stored) do
+            if not seen[key] then seen[key] = true; order[#order + 1] = key end
+        end
+    end
+    sd.buffDisplayOrder = order
+end
+
+---------------------------------------------------------------------------
 --  Custom Spell ID popup (ShowBuffBarPicker, ShowBuffToCDPicker, ShowSpellPicker),
 --  on the shared input popup. onAdded(sid) runs after the customSpellIDs tag is
 --  stored. cooldownBar (CD/utility) rejects spells the spell list already
@@ -545,6 +642,7 @@ local function ShowCustomItemIDPopup(barKey, onAdded)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(POPUP_W, POPUP_H)
@@ -700,6 +798,7 @@ local function ShowEquipmentSlotPopup(barKey, onAdded)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(POPUP_W, POPUP_H)
@@ -851,7 +950,8 @@ end
 ---------------------------------------------------------------------------
 --  Buff Bar Spell Picker
 --  Shows ONLY spells from CDM buff categories (2, 3).
---  None grayed out. Selecting moves the spell to the target bar.
+--  Selecting moves the spell to the target bar. Buffs the target bar can never
+--  show are greyed (see ns.DefaultBuffBlockerLookup).
 ---------------------------------------------------------------------------
 local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
     local env = ns._CDMO_OptEnv
@@ -879,10 +979,11 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
     -- Use the same data source as CD/utility: GetCDMSpellsForBar
     local allSpells = ns.GetCDMSpellsForBar and ns.GetCDMSpellsForBar(targetBarKey, true) or {}
 
-    -- Every buff spell is shown and every row is clickable. Clicking a spell routes
-    -- AddTrackedSpell, whose family sweep removes the spell from every other
-    -- buff-family bar (including the ghost hidden bar) before claiming it for the
-    -- target. Same model as CD/utility bars: one click, one move.
+    -- Every buff spell is shown. Clicking a spell routes AddTrackedSpell, whose
+    -- family sweep removes the spell from every other buff-family bar (including
+    -- the ghost hidden bar) before claiming it for the target. Same model as
+    -- CD/utility bars: one click, one move. A buff the sweep cannot take back is
+    -- locked below.
     local knownSpells = {}
     for _, sp in ipairs(allSpells) do
         if sp.cdmCatGroup == "buff" then
@@ -919,6 +1020,7 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         item:SetFrameLevel(menu:GetFrameLevel() + 2)
 
         local iconTex = item:CreateTexture(nil, "ARTWORK")
+        EllesmereUI.SkipListClip(iconTex)
         iconTex:SetSize(ITEM_H - 4, ITEM_H - 4)
         iconTex:SetPoint("LEFT", 4, 0)
         iconTex:SetTexture(sp.icon)
@@ -935,9 +1037,10 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         local hl = item:CreateTexture(nil, "ARTWORK")
         hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0)
 
-        -- Tracked-but-untalented buffs stay fully clickable but render
-        -- desaturated with a hint, matching the CD/utility picker, so bars
-        -- can be arranged without swapping talents.
+        -- Tracked-but-untalented buffs render desaturated with a hint and stay
+        -- clickable, matching the CD/utility picker, so bars can be arranged
+        -- without swapping talents (the default Buffs bar locks those it
+        -- cannot take: below).
         local notLearned = (sp.isKnown == false)
         if notLearned then iconTex:SetDesaturated(true); iconTex:SetAlpha(0.5) end
 
@@ -963,6 +1066,12 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
             item:SetScript("OnEnter", nil)
             item:SetScript("OnLeave", nil)
             item:SetScript("OnClick", nil)
+        end
+        -- Grayed and inert, but hover still says why it cannot be picked.
+        item._lock = function(tip)
+            item._grayOut()
+            item:SetScript("OnEnter", function() EllesmereUI.ShowWidgetTooltip(item, tip) end)
+            item:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         end
 
         mH = mH + ITEM_H
@@ -1037,6 +1146,7 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
                 si:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
                 si:SetFrameLevel(menu:GetFrameLevel() + 2)
                 local sIco = si:CreateTexture(nil, "ARTWORK")
+                EllesmereUI.SkipListClip(sIco)
                 sIco:SetSize(ITEM_H - 4, ITEM_H - 4)
                 sIco:SetPoint("LEFT", 4, 0)
                 sIco:SetTexture(EllesmereUI.ClientIcon(preset.icon)); sIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1093,10 +1203,28 @@ local function ShowBuffBarPicker(anchorFrame, targetBarKey, onChanged)
         -- claim tells them apart.
         local sdRows = ns.GetBarSpellData(targetBarKey)
         local cdTracked = sdRows and ns.CollectCdClaimSet(sdRows)
+        -- A pick cannot take a buff back from a Cooldowns / Utility bar or a Replace
+        -- with Buff. The default buffs bar shows live viewer buffs only and also
+        -- locks a legacy custom_buff bar's. An untalented buff another regular buff
+        -- bar holds stays clickable: the pick moves it, and it shows once talented.
+        local isDefaultBuffs = (targetBarKey == "buffs")
+        local blockerOf = ns.DefaultBuffBlockerLookup and ns.DefaultBuffBlockerLookup(not isDefaultBuffs)
         for _, sp in ipairs(knownSpells) do
             local item = MakeSpellRow(sp)
+            local ownBd, rbFor, onBuffBar
+            if blockerOf then ownBd, rbFor, onBuffBar = blockerOf(sp.spellID, sp.cdID) end
             if cdTracked and sp.cdID and cdTracked[sp.cdID] then
                 if item._grayOut then item._grayOut() end
+            elseif isDefaultBuffs and sp.isKnown == false and not onBuffBar then
+                item._lock(EllesmereUI.L("Not currently talented"))
+            elseif ownBd then
+                local barName = EllesmereUI.L(ownBd.name or ownBd.key)
+                local rbName = rbFor and C_Spell.GetSpellName(rbFor)
+                if rbName then
+                    item._lock(EllesmereUI.Lf("Used by Replace with Buff on %s (%s)", rbName, barName))
+                else
+                    item._lock(EllesmereUI.Lf("Already on %s", barName))
+                end
             else
                 item:SetScript("OnClick", function()
                     -- cdID rides along so collided buffs can be claimed per
@@ -1447,6 +1575,7 @@ local function ShowDurationPopup(currentVal, onConfirm)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 150)
@@ -1552,6 +1681,7 @@ local function ShowAlphaPopup(currentPct, onConfirm, title, hint)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 150)
@@ -1660,6 +1790,7 @@ local function ShowThresholdSecondsPopup(currentVal, onConfirm, title, hint, max
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 150)
@@ -1769,6 +1900,7 @@ ns.ShowCDMCustomIconPopup = function(currentID, onConfirm)
         local dimTex = dimmer:CreateTexture(nil, "BACKGROUND")
         dimTex:SetAllPoints(); dimTex:SetColorTexture(0, 0, 0, 0.25)
         dimmer:SetScript("OnMouseDown", function(self) self:Hide() end)
+        EllesmereUI:RegisterOnHide(function() dimmer:Hide() end)
 
         popup = CreateFrame("Frame", popupName, dimmer)
         popup:SetSize(300, 196)

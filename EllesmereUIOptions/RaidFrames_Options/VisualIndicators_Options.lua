@@ -297,6 +297,24 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 r.tooltip = tip
                 r.tail = { { key="exceptions", label="Class Exceptions" } }
                 r.onTail = OpenExceptions
+                -- Compare Profiles: each class's own list and whether it uses
+                -- the role's list (the popup is built only on a click).
+                r.cmpRows = {}
+                local useRole = "Use the " .. label:gsub(" Blessing", "") .. " List"
+                for _, token in ipairs(ROLE_CLASSES[role]) do
+                    local pre = ROLE_TITLE[role] .. ": " .. (LOCALIZED_CLASS_NAMES_MALE[token] or token)
+                    r.cmpRows[#r.cmpRows + 1] = { type="reordercheck", label=pre, items=blessItems,
+                        cmpOrder=function() return Own(token) end,  -- nil: on the role's list
+                        get=function(key)
+                            for _, k in ipairs(Own(token) or {}) do
+                                if k == key then return true end
+                            end
+                            return false
+                        end }
+                    r.cmpRows[#r.cmpRows + 1] = { type="reordercheck", label=pre,
+                        items={ { key="reset", label=useRole } },
+                        get=function() return Own(token) == nil end }
+                end
                 return r
             end
             local rows = {
@@ -393,42 +411,47 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
           values={ __placeholder = "All Roles" }, order={ "__placeholder" },
           getValue=function() return "__placeholder" end,
           setValue=function() end });  y = y - h
+    local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
+    local function ShowRoleItems()
+        local items = {
+            { key = "tank",   label = "Tank" },
+            { key = "healer", label = "Healer" },
+            { key = "dps",    label = "DPS" },
+        }
+        if SVal("roleText", false) then
+            for _, item in ipairs(items) do
+                local colorKey = "roleText" .. item.label .. "Color"
+                item.swatch = {
+                    get = function()
+                        local c = SGet(colorKey) or ns._internals.defaults.profile[colorKey]
+                        return c.r, c.g, c.b
+                    end,
+                    set = function(r, g, b)
+                        SSet(colorKey, { r = r, g = g, b = b })
+                        if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
+                    end,
+                }
+            end
+        end
+        return items
+    end
+    local function RoleShown(k) return SVal(roleKeyMap[k], true) end
+    -- Compare Profiles reads the boxes, frameless pass included.
+    EllesmereUI.CompareCheckItems(row._rightRegion, "Show Role", ShowRoleItems, RoleShown)
     -- Right side placeholder dropdown is swapped for a checkbox dropdown.
     if not EllesmereUI._prebuilding then
         local rightRgn = row._rightRegion
         if rightRgn._control then rightRgn._control:Hide() end
-        local function ShowRoleItems()
-            local items = {
-                { key = "tank",   label = "Tank" },
-                { key = "healer", label = "Healer" },
-                { key = "dps",    label = "DPS" },
-            }
-            if SVal("roleText", false) then
-                for _, item in ipairs(items) do
-                    local colorKey = "roleText" .. item.label .. "Color"
-                    item.swatch = {
-                        get = function()
-                            local c = SGet(colorKey) or ns._internals.defaults.profile[colorKey]
-                            return c.r, c.g, c.b
-                        end,
-                        set = function(r, g, b)
-                            SSet(colorKey, { r = r, g = g, b = b })
-                            if ns._UpdateRoleIcons then ns._UpdateRoleIcons() end
-                        end,
-                    }
-                end
-            end
-            return items
-        end
-        local roleKeyMap = { tank = "showRoleForTank", healer = "showRoleForHealer", dps = "showRoleForDPS" }
-        local cbDD = EllesmereUI.BuildVisOptsCBDropdown(
+        local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             rightRgn, 170, rightRgn:GetFrameLevel() + 2,
             ShowRoleItems,
-            function(k) return SVal(roleKeyMap[k], true) end,
+            RoleShown,
             function(k, v)
                 SSet(roleKeyMap[k], v)
             end, nil, nil, nil, nil, nil, { undo = true })
         PP.Point(cbDD, "RIGHT", rightRgn, "RIGHT", -20, 0)
+        -- the summary follows a write from outside the menu (undo, a Compare import)
+        if type(cbDDRefresh) == "function" then EllesmereUI.RegisterWidgetRefresh(cbDDRefresh) end
         rightRgn._control = cbDD
         rightRgn._lastInline = nil
     end
@@ -557,7 +580,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     end
     if lessCommonOpen then
 
-    -- The three indicators share a single texture, so one position + size control set drives all of them.
+    -- The status icons share a single texture, so one position + size control set drives all of them.
     local readyCheckPositionValues = {
         topleft     = "Top Left",
         top         = "Top",
@@ -572,7 +595,8 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local readyCheckPositionOrder = EllesmereUI.POSITION_GRID_ORDER
     local rcRow
     rcRow, h = W:DualRow(parent, y,
-        ns.RF_PartyKitGate({ type="dropdown", text="Ready Check / Summon / Rez", values=readyCheckPositionValues, order=readyCheckPositionOrder,
+        ns.RF_PartyKitGate({ type="dropdown", text="Status Icon", values=readyCheckPositionValues, order=readyCheckPositionOrder,
+          tooltip="Where the ready check, summon, resurrection, other phase and other party icons show. The cog picks which ones show.",
           getValue=function() return SVal("readyCheckPosition", "center") end,
           setValue=function(v) SSet("readyCheckPosition", v) end }),
         { type="slider", text="Icon Size", min=8, max=40, step=1,
@@ -580,18 +604,25 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
           setValue=function(v) SSet("readyCheckSize", v) end });  y = y - h
     do
         local rgn = rcRow._leftRegion
+        -- Show: a view over the five old toggle keys (each entry reads and
+        -- writes its own key, nothing migrated); unset reads the module default.
+        local STATUS_ICON_DEFAULTS = {
+            showReadyCheck = true, showSummonPending = true, showIncomingRez = true,
+            showInOtherPhase = true, showInOtherParty = false,
+        }
         EllesmereUI.BuildInlineCog(rgn, {
-            title = "Ready Check / Summon / Rez",
+            title = "Status Icon",
             rows = {
-                { type="toggle", label="Show Ready Check",
-                  get=function() return SVal("showReadyCheck", true) end,
-                  set=function(v) SSet("showReadyCheck", v) end },
-                { type="toggle", label="Show Incoming Summon",
-                  get=function() return SVal("showSummonPending", true) end,
-                  set=function(v) SSet("showSummonPending", v) end },
-                { type="toggle", label="Show Incoming Resurrection",
-                  get=function() return SVal("showIncomingRez", true) end,
-                  set=function(v) SSet("showIncomingRez", v) end },
+                { type="checkdropdown", label="Show", ddWidth=180, undo=true, countLabel=true,
+                  items={
+                      { key = "showReadyCheck",    label = "Ready Check" },
+                      { key = "showSummonPending", label = "Incoming Summon" },
+                      { key = "showIncomingRez",   label = "Incoming Resurrection" },
+                      { key = "showInOtherPhase",  label = "In Other Phase" },
+                      { key = "showInOtherParty",  label = "In Other Party" },
+                  },
+                  get=function(key) return SVal(key, STATUS_ICON_DEFAULTS[key]) and true or false end,
+                  set=function(key, v) SSet(key, v and true or false) end },
                 { type="slider", label="Offset X", min=-50, max=50, step=1,
                   get=function() return SVal("readyCheckOffsetX", 0) end,
                   set=function(v) SSet("readyCheckOffsetX", v) end },
@@ -618,6 +649,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
     local stRow
     stRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Status Text", values=statusTextPositionValues, order=statusTextPositionOrder,
+          tooltip="Where the Dead, Offline and AFK text shows; None hides it. Show AFK is in the cog.",
           getValue=function() return SVal("statusTextPosition", "center") end,
           setValue=function(v) SSet("statusTextPosition", v) end },
         { type="slider", text="Text Size", min=6, max=30, step=1,
@@ -640,19 +672,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             },
         })
     end
+    local statusTextColorGet = function()
+        local c = SGet("statusTextColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 1, 1, 1
+    end
+    local statusTextColorSet = function(r, g, b)
+        SWrite("statusTextColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(stRow._rightRegion, statusTextColorGet, statusTextColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = stRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, stRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("statusTextColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 1, 1, 1
-            end,
-            function(r, g, b)
-                SWrite("statusTextColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            statusTextColorGet,
+            statusTextColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -789,19 +824,27 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             },
         })
     end
+    local combatIndicatorCustomColorGet = function()
+        local c = SGet("combatIndicatorCustomColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 1, 0.2, 0.2, 1
+    end
+    local combatIndicatorCustomColorSet = function(r, g, b)
+        SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
+        if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
+    end
+    local function combatIndicatorColorUsed()
+        return SVal("combatIndicatorColor", "custom") ~= "classcolor"
+            and not SVal("combatIndicatorStyle", "standard"):find("^combat%d")
+    end
+    EllesmereUI.PrebuildSwatchCapture(ciRow._rightRegion, combatIndicatorCustomColorGet, combatIndicatorCustomColorSet, nil, nil, combatIndicatorColorUsed)
     if not EllesmereUI._prebuilding then
         local rgn = ciRow._rightRegion
         local swatch = EllesmereUI.BuildColorSwatch(
             rgn, ciRow:GetFrameLevel() + 3,
-            function()
-                local c = SGet("combatIndicatorCustomColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 1, 0.2, 0.2, 1
-            end,
-            function(r, g, b)
-                SWrite("combatIndicatorCustomColor", { r=r, g=g, b=b })
-                if ns._UpdateCombatIcons then ns._UpdateCombatIcons() end
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            combatIndicatorCustomColorGet,
+            combatIndicatorCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
+        EllesmereUI.CompareColorUsed(rgn, combatIndicatorCustomColorGet, combatIndicatorColorUsed)
         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = swatch
     end
@@ -816,19 +859,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
             { type="slider", text="Number Size", min=6, max=30, step=1,
               getValue=function() return SVal("groupNumberSize", 10) end,
               setValue=function(v) SSet("groupNumberSize", v) end });  y = y - h
+        local groupNumberColorGet = function()
+            local c = SGet("groupNumberColor")
+            if c then return c.r, c.g, c.b, c.a or 0.75 end
+            return 1, 1, 1, 0.75
+        end
+        local groupNumberColorSet = function(r, g, b, a)
+            SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
+            ReloadAndUpdate()
+        end
+        EllesmereUI.PrebuildSwatchCapture(gnRow._rightRegion, groupNumberColorGet, groupNumberColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = gnRow._rightRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, gnRow:GetFrameLevel() + 3,
-                function()
-                    local c = SGet("groupNumberColor")
-                    if c then return c.r, c.g, c.b, c.a or 0.75 end
-                    return 1, 1, 1, 0.75
-                end,
-                function(r, g, b, a)
-                    SWrite("groupNumberColor", { r=r, g=g, b=b, a=a })
-                    ReloadAndUpdate()
-                end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                groupNumberColorGet,
+                groupNumberColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
         end
@@ -1161,19 +1207,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         { type="slider", text="Text Size", min=6, max=30, step=1,
           getValue=function() return SVal("topNameBarTextSize", 11) end,
           setValue=function(v) SSet("topNameBarTextSize", v) end });  y = y - h
+    local topNameBarBgColorGet = function()
+        local c = SGet("topNameBarBgColor")
+        if c then return c.r, c.g, c.b, 1 end
+        return 17/255, 17/255, 17/255, 1
+    end
+    local topNameBarBgColorSet = function(r, g, b)
+        SWrite("topNameBarBgColor", { r=r, g=g, b=b })
+        ReloadAndUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(tnbRow2._leftRegion, topNameBarBgColorGet, topNameBarBgColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = tnbRow2._leftRegion
         local bgSwatch = EllesmereUI.BuildColorSwatch(
             rgn, tnbRow2:GetFrameLevel() + 3,
-            function()
-                local c = SGet("topNameBarBgColor")
-                if c then return c.r, c.g, c.b, 1 end
-                return 17/255, 17/255, 17/255, 1
-            end,
-            function(r, g, b)
-                SWrite("topNameBarBgColor", { r=r, g=g, b=b })
-                ReloadAndUpdate()
-            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+            topNameBarBgColorGet,
+            topNameBarBgColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
         bgSwatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = bgSwatch
     end
@@ -1210,14 +1259,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         end
         EllesmereUI.BuildInlineSwatches(tnbRow3._leftRegion, {
             { tooltip = "Class Color", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  if ct and RAID_CLASS_COLORS[ct] then
-                      local cc = RAID_CLASS_COLORS[ct]
-                      return cc.r, cc.g, cc.b, 1
-                  end
-                  return 1, 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   if SVal("topNameBarTextColorMode", "class") ~= "class" then
@@ -1388,19 +1430,22 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 },
             })
         end
+        local healthColorGet = function()
+            local c = FBSet().healthColor
+            if c then return c.r, c.g, c.b, 1 end
+            return 23/255, 172/255, 49/255, 1
+        end
+        local healthColorSet = function(r, g, b)
+            FBSet().healthColor = { r=r, g=g, b=b }
+            ns.FB_Apply()
+        end
+        EllesmereUI.PrebuildSwatchCapture(row._rightRegion, healthColorGet, healthColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = row._rightRegion
             local swatch = EllesmereUI.BuildColorSwatch(
                 rgn, row:GetFrameLevel() + 3,
-                function()
-                    local c = FBSet().healthColor
-                    if c then return c.r, c.g, c.b, 1 end
-                    return 23/255, 172/255, 49/255, 1
-                end,
-                function(r, g, b)
-                    FBSet().healthColor = { r=r, g=g, b=b }
-                    ns.FB_Apply()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                healthColorGet,
+                healthColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn, "RIGHT", -20, 0)
             rgn._lastInline = swatch
             -- Dimming alone leaves the swatch clickable; this blocks it.
@@ -2092,6 +2137,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 eyeTex:SetTexture(ns._hmPreview and EYE_INVISIBLE or EYE_VISIBLE)
             end
             EYE.refreshHMEye = RefreshHMEye
+            EllesmereUI.RegisterWidgetRefresh(RefreshHMEye)
             eyeBtn:SetScript("OnClick", function()
                 if ns.HM_SetPreview then ns.HM_SetPreview(not ns._hmPreview) end
                 RefreshHMEye()
@@ -2141,6 +2187,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                       return c.r, c.g, c.b, c.a or 1
                   end,
                   setValue = function(r, g, b, a)
+                      EllesmereUI._PickerKeys(PGS(), nil, colorKey)
                       PGS()[colorKey] = { r = r, g = g, b = b, a = a }
                       PGRefresh()
                   end,
@@ -2262,6 +2309,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                       return c.r, c.g, c.b, c.a or 1
                   end,
                   setValue = function(r, g, b, a)
+                      EllesmereUI._PickerKeys(PGS(), nil, "bgColor")
                       PGS().bgColor = { r = r, g = g, b = b, a = a }
                       PGRefresh()
                   end },
@@ -2428,6 +2476,35 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
 
     if onSection then onSection("rangeTooltip", _secY, y) end
     return y
+end
+
+-- The settings of the raid tab's less common indicator rows: they are not on
+-- the page while collapsed. A row added there lists its labels here.
+local LESS_COMMON_LABELS = {
+    ["Status Icon"] = true, ["Icon Size"] = true,
+    ["Status Text"] = true, ["Text Size"] = true,
+    ["Leader Icon"] = true, ["Leader Icon Size"] = true,
+    ["Combat Icon"] = true, ["Combat Icon Size"] = true,
+    ["Show Group Numbers"] = true, ["Number Size"] = true,
+    ["Ping Marker"] = true, ["Ping Marker Size"] = true,
+}
+
+-- Deep-link pre-hook (Click to Edit, the undo jump): a jump to one of those
+-- rows expands them first, so it lands on the row. No preSelectFn for it: one
+-- clears the undo history.
+do
+    local origNav = EllesmereUI.NavigateToElementSettings
+    function EllesmereUI:NavigateToElementSettings(moduleName, pageName, sectionName, preSelectFn, highlightText)
+        -- The original refuses in combat: no page state changes then.
+        -- No expander yet on the session's first open: the original loads it and
+        -- runs the link again a frame later, through here.
+        if not InCombatLockdown() and moduleName == "EllesmereUIRaidFrames" and pageName == "Frames"
+           and sectionName == "INDICATORS" and LESS_COMMON_LABELS[highlightText]
+           and EllesmereUI.ExpandLessCommonSection then
+            EllesmereUI.ExpandLessCommonSection("rfIndicators")
+        end
+        return origNav(self, moduleName, pageName, sectionName, preSelectFn, highlightText)
+    end
 end
 
 -- Used by EUI_RaidFrames_Options.lua

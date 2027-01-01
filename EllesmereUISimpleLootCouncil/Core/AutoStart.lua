@@ -37,16 +37,15 @@ local function Enabled()
 end
 
 
+
 local function SyncEvents()
     local want = #kills > 0
     if want == listening then return end
     listening = want
     if want then
-        frame:RegisterEvent("LOOT_HISTORY_UPDATE_ENCOUNTER")
         frame:RegisterEvent("LOOT_HISTORY_UPDATE_DROP")
         frame:RegisterEvent("LOOT_HISTORY_CLEAR_HISTORY")
     else
-        frame:UnregisterEvent("LOOT_HISTORY_UPDATE_ENCOUNTER")
         frame:UnregisterEvent("LOOT_HISTORY_UPDATE_DROP")
         frame:UnregisterEvent("LOOT_HISTORY_CLEAR_HISTORY")
     end
@@ -267,6 +266,13 @@ local function TellNoWindow(code, reason)
 end
 
 
+local function WarnNotHost(entry)
+    if not IsInRaid() or not addon.PlayerIsMasterLooter() then return end
+    addon.Log:WLogOnly("AutoStart", "kill not followed - not the host", tostring(entry.name), tostring(entry.id),
+        "handling", tostring(addon.Loot.handling))
+end
+
+
 local function OpenWindow()
     local MLFrame = addon.UI and addon.UI.MLFrame
     if not MLFrame then return end
@@ -280,15 +286,17 @@ local function OpenWindow()
 end
 
 
-local function OnEncounterEnded(entry)
+
+local function OnEncounterEnded(entry, heard)
     if type(entry) ~= "table" or not entry.success or not entry.id then return end
     if not IsHost() then
         pendingKill = { entry = entry, at = GetTime() }
+        WarnNotHost(entry)
         WarnMissingHost()
         return
     end
     pendingKill = nil
-    OpenWindow()
+    if not heard then OpenWindow() end
     if not Enabled() then return end
     local kill = FindKill(entry.id)
     if not kill then
@@ -298,9 +306,65 @@ local function OnEncounterEnded(entry)
         SyncEvents()
         addon.Log:I("AutoStart", "following the loot of", tostring(entry.name))
     end
-    boeKill = { id = entry.id, name = entry.name, due = GetTime() + BOE_WAIT - 0.5 }
-    C_Timer.After(BOE_WAIT, function() FlushSoon() end)
+    if not heard then
+        boeKill = { id = entry.id, name = entry.name, due = GetTime() + BOE_WAIT - 0.5 }
+        C_Timer.After(BOE_WAIT, function() FlushSoon() end)
+    end
     Scan(kill)
+end
+
+
+
+local PULL_WINDOW = 15 * 60
+local function RecentPull(encounterID, name)
+    local log = addon.Encounter and addon.Encounter:GetLog() or {}
+    local since = GetServerTime() - PULL_WINDOW
+    for i = #log, 1, -1 do
+        local pull = log[i]
+        if (pull.endedAt or pull.startedAt or 0) < since then return nil end
+        if pull.id == encounterID or (name ~= nil and pull.name == name) then return pull end
+    end
+    return nil
+end
+
+
+
+local triedHistory = {}
+local function OnHistoryEncounter(encounterID)
+    if not IsInRaid() or GetTime() - (triedHistory[encounterID] or -PULL_WINDOW) < PULL_WINDOW then return end
+    triedHistory[encounterID] = GetTime()
+    local info = C_LootHistory.GetInfoForEncounter(encounterID)
+    local name = type(info) == "table" and type(info.encounterName) == "string"
+        and not addon.IsSecret(info.encounterName) and info.encounterName or nil
+    local pull = RecentPull(encounterID, name)
+
+    if pull and pull.success == true and pull.id == encounterID then
+        addon.Log:D("AutoStart", "loot history of a kill not followed", encounterID, tostring(name),
+            "host", tostring(IsHost()), "enabled", tostring(Enabled()))
+        return
+    end
+
+    addon.Log:WLogOnly("AutoStart", "loot history encounter not followed", encounterID, tostring(name),
+        "pull", pull and tostring(pull.id) or "none", pull and (pull.success and "kill" or
+        (pull.endedAt and "wipe" or "open")) or "-", "host", tostring(IsHost()))
+    if not pull then return end
+    OnEncounterEnded({ id = encounterID, name = pull.name or name, success = true }, pull.success == true)
+end
+
+
+
+local KILL_GRACE = 3
+local function OnBossKill(encounterID, name)
+    if not IsInRaid() or type(encounterID) ~= "number" then return end
+    if type(name) ~= "string" or addon.IsSecret(name) then name = nil end
+    C_Timer.After(KILL_GRACE, function()
+        local pull = RecentPull(encounterID, nil)
+        if FindKill(encounterID) or (pull and pull.success == true) then return end
+        triedHistory[encounterID] = GetTime()
+        addon.Log:WLogOnly("AutoStart", "boss kill without an encounter kill", encounterID, tostring(name),
+            "pull", pull and (pull.endedAt and "wipe" or "open") or "none", "host", tostring(IsHost()))
+        OnEncounterEnded({ id = encounterID, name = name or (pull and pull.name), success = true })
+    end)
 end
 
 
@@ -317,12 +381,23 @@ local function ReplayPending()
 end
 
 local function OnEvent(_, event, encounterID, lootListID)
+    if event == "BOSS_KILL" then
+        OnBossKill(encounterID, lootListID)
+        return
+    end
     if event == "LOOT_HISTORY_CLEAR_HISTORY" then
         Forget("loot history cleared")
         return
     end
     local kill = FindKill(encounterID)
-    if not kill then return end
+
+    if not (kill and event == "LOOT_HISTORY_UPDATE_DROP") then
+        addon.Log:D("AutoStart", event, tostring(encounterID), tostring(lootListID), kill and "followed" or "unfollowed")
+    end
+    if not kill then
+        if event == "LOOT_HISTORY_UPDATE_ENCOUNTER" and encounterID then OnHistoryEncounter(encounterID) end
+        return
+    end
     if event == "LOOT_HISTORY_UPDATE_DROP" and lootListID then
         local drop = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListID)
         if drop then Consider(kill, drop) end
@@ -339,6 +414,8 @@ end
 function AutoStart:Init()
     frame = CreateFrame("Frame")
     frame:SetScript("OnEvent", OnEvent)
+    frame:RegisterEvent("LOOT_HISTORY_UPDATE_ENCOUNTER")
+    frame:RegisterEvent("BOSS_KILL")
     addon.Callbacks:Register("EncounterEnded", OnEncounterEnded)
     local function HostCheck()
         if IsHost() then ReplayPending() else Forget("no longer running the loot") end

@@ -45,7 +45,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 local EQD = EllesmereUI.Lite.NewAddon(ADDON_NAME)
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.ShowIconPicker) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.ShowIconPicker and EllesmereUI.SpellKnownHere and EllesmereUI.GetOwnClassColor and EllesmereUI.MacroUsableHere) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (Hide Unavailable Actions tests spells and macros through the parent's SpellKnownHere and MacroUsableHere, taken at load; the class colored selection reads GetOwnClassColor)
 EllesmereUI._ModuleNS[ADDON_NAME] = select(2, ...)  -- LOD options files read this module ns via the registry
 
 -- The live palette's frame. CreateLiveView fills it in, and this is the one
@@ -293,11 +293,10 @@ local DB_DEFAULTS = {
         -- the arc draws the logo at 40, full alpha (see Layout). hubIcon*
         -- keys left in stored profiles are never read.
 
-        -- The caption ("Show Action Text Label"): the selected action's NAME
-        -- beside the selection, one switch for every layout -- it took over
-        -- the fan's own Show Action Text. Off by default: the icons read as
-        -- a palette on their own, and the tooltip already names whatever is
-        -- selected.
+        -- Action Info, what a selection says about itself, is a view over two
+        -- keys: actionTooltip (Tooltip, the action's game tooltip; nil = off)
+        -- and showActionText (Action Text, the caption: the selected action's
+        -- NAME beside the selection). Neither on is None.
         showActionText = false,
         -- Per-slot labels are FIXED off, the arc's connector needle FIXED
         -- on, and the palette-name-and-keybind rest caption is simply gone
@@ -420,9 +419,10 @@ local function MigrateNames(p)
         -- A nested entry used to be handed a COPY of the palette's name when it
         -- was created, which then went stale the moment that palette was
         -- renamed. SlotDisplay reads the palette's own name whenever the entry
-        -- carries none, so the copy is simply dropped.
+        -- carries none, so the copy is simply dropped. A label typed in the
+        -- entry's own editor is marked ownName and stays.
         for _, slot in pairs(palette.slots or {}) do
-            if slot.kind == "palette" then slot.name = nil end
+            if slot.kind == "palette" and not slot.ownName then slot.name = nil end
             -- Toys dragged in from the Collections/Toy Box frame before
             -- SlotFromCursor reclassified them landed here as kind="item",
             -- which runs SlotUsability through C_Item.IsUsableItem -- always
@@ -449,7 +449,7 @@ local db
 -- Weak keys: the memo must not keep a profile table alive after the profile
 -- itself is deleted.
 local migrated = setmetatable({}, { __mode = "k" })
-local function P()
+local function CurrentProfile()
     local p = db and db.profile
     if p and not migrated[p] then
         migrated[p] = true
@@ -460,14 +460,26 @@ end
 -- Exported so the options page reads the profile through the same accessor
 -- rather than reaching into db.profile itself, which would skip the migration
 -- above on whichever side happened to touch a switched-in profile first.
-ns.Profile = P
+ns.Profile = CurrentProfile
+
+-- The profile the secure buttons were last pushed from, nil while the module is
+-- off (PushAllPalettes and ns.UpdateBindings set it). Combat refuses a push, so a
+-- profile switched to during a fight cannot reach the buttons or the keys: until
+-- the fight ends everything here goes on reading this one, and a menu draws what
+-- its key fires. OnRegenEnabled then brings the new profile in.
+local pushedProfile
+local function P()
+    if pushedProfile and InCombatLockdown() then return pushedProfile end
+    return CurrentProfile()
+end
 
 -- Does a blob hold anything a user actually arranged? Only the profile that is
 -- ALREADY LIVE needs asking: the login pass runs before the defaults are merged
 -- and can simply test the destination for emptiness, while a live destination
 -- always holds the whole defaults table and would never read as empty.
 local function HasPalettes(blob)
-    local palettes = type(blob) == "table" and blob.palettes
+    -- rings: the menus' first name (MigrateNames), asked for in a standalone alone.
+    local palettes = type(blob) == "table" and (blob.palettes or EllesmereUI._IS_STANDALONE and blob.rings)
     if type(palettes) ~= "table" then return false end
     for _, palette in pairs(palettes) do
         if type(palette) == "table" and type(palette.slots) == "table"
@@ -489,7 +501,9 @@ end
 -- profile that is active right now: the blob is poured INTO it rather than the
 -- key repointed, because a swap would strand db.profile and every other holder
 -- of that reference on the table they were handed.
-local LEGACY_ADDON_KEYS = { "EllesmereUIActionPalette", "EllesmereUIRadialWheel" }
+-- Written in two parts: a standalone build renames the whole product name in
+-- every string, and a suite profile string holds the keys as they stand here.
+local LEGACY_ADDON_KEYS = { "Ellesmere" .. "UIActionPalette", "Ellesmere" .. "UIRadialWheel" }
 
 local function MigrateLegacyProfile(prof, live)
     local addons = type(prof) == "table" and prof.addons
@@ -508,7 +522,10 @@ local function MigrateLegacyProfile(prof, live)
                 end
             else
                 local dest = addons.EllesmereUIQuickdraw
-                if type(dest) ~= "table" or next(dest) == nil then
+                if type(dest) ~= "table" or next(dest) == nil
+                    -- A standalone's profile always holds something (it starts
+                    -- switched on): only menus of its own keep the old ones out.
+                    or (EllesmereUI._IS_STANDALONE and HasPalettes(legacy) and not HasPalettes(dest)) then
                     addons.EllesmereUIQuickdraw = legacy
                 end
             end
@@ -611,7 +628,7 @@ local APPEARANCE_KEYS = {
     radius = true, iconSize = true,
     nestBand = true, nestScale = true, gridNestStyle = true,
     arcChildOverflow = true, arcChildMaxSpan = true,
-    showCooldowns = true, showUsability = true, showActionText = true,
+    showCooldowns = true, showUsability = true, showActionText = true, actionTooltip = true,
     hideUnusable = true,
     selectColorCustom = true, selectColor = true, useClassColor = true,
     -- Per palette on purpose: a marker ring wants the flick it has always had,
@@ -741,6 +758,27 @@ local function ChildIndex(slot)
     return idx
 end
 ns.ChildIndex = ChildIndex
+
+-- Default Action: one of a palette's own entries carries isDefault, so the
+-- mark follows the entry through a reorder. A nest entry fires nothing and
+-- cannot be the default.
+local function DefaultCell(slots)
+    if not slots then return nil end
+    for i = 1, #slots do
+        local slot = slots[i]
+        if slot.isDefault and slot.kind ~= "palette" then return i end
+    end
+    return nil
+end
+ns.DefaultCell = DefaultCell
+
+-- Marks slots[index] as the palette's default, or clears it (nil).
+function ns.SetDefaultSlot(palette, index)
+    if not palette then return end
+    for i = 1, #palette.slots do
+        palette.slots[i].isDefault = (i == index) or nil
+    end
+end
 
 -- Assigned with the usability filter in EUI_Quickdraw_Actions.lua (it needs
 -- SpecIndexFor; see SetUsableSlots); ChildSlots reads through it so a nested
@@ -885,7 +923,7 @@ end
 local function SelectColor(p)
     p = p or P()
     if p and p.useClassColor then
-        local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[select(2, UnitClass("player"))]
+        local c = EllesmereUI.GetOwnClassColor(select(2, UnitClass("player")))
         if c then return c.r, c.g, c.b end
     end
     -- Accent unless a custom color has been chosen: the suite accent is the
@@ -905,10 +943,10 @@ ns.MAX_PALETTES = MAX_PALETTES
 ns.MAX_CHILDREN = MAX_CHILDREN
 
 -- Main-chunk locals the EUI_Quickdraw_*.lua files re-import by name.
--- dbSetters and the three lists beside it: every file that reads one of
--- these keeps its own copy and adds a setter here; the one place that
--- assigns it writes through SetDB, SetLiveView, SetScrollCatcher or
--- SetCancelButton, which runs them all.
+-- dbSetters and the four lists beside it: every file that reads one of
+-- these keeps its own copy and adds a setter here; whatever assigns it
+-- writes through SetDB, SetLiveView, SetScrollCatcher, SetCancelButton or
+-- SetPushedProfile, which runs them all.
 -- SetUsableSlots: EUI_Quickdraw_Actions.lua assigns the forward declaration.
 -- broken: true while an EUI_Quickdraw_*.lua file loads; a file that fails
 -- leaves it set, and the files behind it return at their first lines.
@@ -926,8 +964,10 @@ EllesmereUI.NewInternals(ns, "_qdInternals", {
     liveViewSetters = {},
     scrollCatcherSetters = {},
     cancelButtonSetters = {},
+    pushedProfileSetters = { function(v) pushedProfile = v end },
     SetUsableSlots = function(f) UsableSlots = f end,
 }, {
     SetDB = "dbSetters", SetLiveView = "liveViewSetters",
     SetScrollCatcher = "scrollCatcherSetters", SetCancelButton = "cancelButtonSetters",
+    SetPushedProfile = "pushedProfileSetters",
 })

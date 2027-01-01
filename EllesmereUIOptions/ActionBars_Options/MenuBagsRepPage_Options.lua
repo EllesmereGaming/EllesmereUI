@@ -29,6 +29,15 @@ local BORDER_SYNCS = {}
 for _, k in ipairs(BORDER_SYNC_KEYS) do BORDER_SYNCS[k] = #BORDER_SYNC_KEYS > 1 end
 local ORIENT_VALUES = { HORIZONTAL = "Horizontal", VERTICAL = "Vertical" }
 local ORIENT_ORDER  = { "HORIZONTAL", "VERTICAL" }
+-- Reputation Bar (WoW Forever): Fade After steps (seconds) and Bar Text items.
+local FADE_DELAY_ORDER = { 10, 15, 30, 45, 60, 120, 180, 300, 600 }
+local FADE_DELAYS = { [10] = "10 s", [15] = "15 s", [30] = "30 s", [45] = "45 s", [60] = "1 min",
+    [120] = "2 min", [180] = "3 min", [300] = "5 min", [600] = "10 min" }
+local REP_TEXT_ITEMS = {
+    { key = "name",      label = "Name" },
+    { key = "standing",  label = "Standing" },
+}
+for _, it in ipairs(ns.DATA_VALUE_ITEMS) do REP_TEXT_ITEMS[#REP_TEXT_ITEMS + 1] = it end
 -- Representative colors for the "Reactive (Default)" swatch.
 local REACTIVE_PREVIEW = {
     XPBar    = { 0.60, 0.40, 0.85 },
@@ -225,6 +234,22 @@ local function DataBarKit(parent)
     end
 
     K.BarIsNever = BarIsNever
+    -- Compare Profiles: the rows under a bar's Visibility take no effect while
+    -- it is Never, so they are compared only where neither profile has Never;
+    -- the Visibility row alone counts, and Hold to Peek shows B's page as is.
+    -- The pure read of BarIsNever (its Normalize writes): the mode wins over
+    -- the legacy flag, as in EAB.VisibilityCompat.Normalize.
+    local function NeverNow(barKey)
+        local s = EAB.db.profile.bars[barKey]
+        if not s then return false end
+        if s.barVisibility then return s.barVisibility == "never" end
+        return s.alwaysHidden == true
+    end
+    function K.GateNever(from, barKey)
+        if EllesmereUI.CompareGateRows then
+            EllesmereUI.CompareGateRows(parent, from, function() return not NeverNow(barKey) end, nil, true)
+        end
+    end
     -- A data bar's Visibility row with rightCfg in its right slot (nil =
     -- blank), locked under Blizzard's bars; a Never flip rebuilds the page.
     function K.VisRow(y, barKey, visLabel, rightCfg)
@@ -377,6 +402,8 @@ local function DataBarKit(parent)
             end,
         }
     end
+    -- For a list that adds entries of its own (the XP bar's Overlay Texture).
+    K.TexValues, K.TexOrder = dbTexValues, dbTexOrder
     local function RefreshDataBar(bk)
         local f = ns.dataBarFrames and ns.dataBarFrames[bk]
         if f and f._updateFunc then f._updateFunc() end
@@ -491,7 +518,6 @@ local function DataBarKit(parent)
             if implicit and s.customBorder ~= true then return NO_BORDER end
             return s
         end
-        local turnedOn = false
         local function Wr()
             local s = S()
             if implicit and s.customBorder ~= true then
@@ -500,20 +526,14 @@ local function DataBarKit(parent)
                 s.borderTextureOffset, s.borderTextureOffsetY = nil, nil
                 s.borderTextureShiftX, s.borderTextureShiftY = nil, nil
                 s.customBorder = true
-                turnedOn = true
             end
             return s
         end
-        -- After a write: lay the bar out and refresh the page, or rebuild it
-        -- when that write turned the border on (its sync links appear).
+        -- After a write: lay the bar out and refresh the page. Never a rebuild
+        -- here: it would take the swatch from under an open color picker.
         local function Done()
             ns.ApplyDataBarLayout(barKey)
-            if turnedOn then
-                turnedOn = false
-                EllesmereUI:RefreshPage(true)
-            else
-                EllesmereUI:RefreshPage()
-            end
+            EllesmereUI:RefreshPage()
         end
         local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
         local function Textured() return DataBarTextured(V()) end
@@ -532,7 +552,9 @@ local function DataBarKit(parent)
                   Done()
               end) },
             -- The step, label and exact size: ns.ABO_DataBarBorderSizeSpec.
+            -- undoDeep: a first write turns the border on (Wr), a color pick a gradient off.
             EllesmereUI.BorderPxSliderCfg(ns.ABO_DataBarBorderSizeSpec(V, Wr, { text="Border Size", trackWidth=120,
+              undoDeep=S, undoAfter=function() ns.ApplyDataBarLayout(barKey) end,
               disabled=_blizzDis, disabledTooltip=BLIZZ_DIS_TIP, rawTooltip=true,
               apply=Done })));  y = y - h
 
@@ -641,6 +663,13 @@ local function DataBarKit(parent)
                 if c then return c.r or 0, c.g or 0, c.b or 0, c.a or 1 end
                 return 0, 0, 0, 1
             end
+            -- Both pickers' Cancel: every key a first write through Wr() can touch.
+            local function BorderSnapshot()
+                return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
+                    "borderGradientColor", "borderColor", "customBorder", "borderTexture",
+                    "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
+                    "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
+            end
             EllesmereUI.BuildInlineSwatches(brdRow._rightRegion, {
                 { tooltip = "Gradient", hasAlpha = false,
                   disabled = function() return GradientBlocked() ~= nil end,
@@ -661,19 +690,15 @@ local function DataBarKit(parent)
                           Wr().borderColor = { r = r, g = g, b = b, a = a or 1 }
                           Done()
                       end,
-                      snapshot = function()
-                          return EllesmereUI.KeySnapshot(S(), Done, "borderGradientEnabled", "borderGradientDir",
-                              "borderGradientColor", "borderColor", "customBorder", "borderTexture",
-                              "borderThickness", "borderThicknessPx", "borderBehind", "borderTextureOffset",
-                              "borderTextureOffsetY", "borderTextureShiftX", "borderTextureShiftY")
-                      end,
+                      snapshot = BorderSnapshot,
                   }, Wr) },
                 { tooltip = "Border Color", hasAlpha = true,
                   getValue = BorderRGB,
                   setValue = function(r, g, b, a)
                       ns.ABO_PickDataBarBorderColor(Wr(), { mode = "custom", r = r, g = g, b = b, a = a })
                       Done()
-                  end },
+                  end,
+                  bindPicker = function() return nil, BorderSnapshot() end },
             }, {
                 disabled = function() return _blizzDis() or BorderOff() end,
                 disabledTooltip = function()
@@ -761,6 +786,7 @@ local function DataBarKit(parent)
                     return rp[1], rp[2], rp[3], 1
                 end,
                 setStart = function(r, g, b)
+                    EllesmereUI._PickerKeys(S(), nil, "customColor")
                     S().customColor = { r = r, g = g, b = b }
                     S().colorMode = "custom"
                     Repaint()
@@ -813,6 +839,7 @@ local function DataBarKit(parent)
                         return 1, 1, 1
                     end,
                     setValue = function(r, g, b)
+                        EllesmereUI._PickerKeys(S(), nil, "customColor")
                         S().customColor = { r = r, g = g, b = b }
                         S().colorMode = "custom"
                         RefreshDataBar(barKey)
@@ -877,6 +904,9 @@ local function DataBarKit(parent)
             end
             if barKey == "XPBar" and ns.XPArtFit(s) then
                 return "This option requires the EllesmereUI XP Bar Style."
+            end
+            if barKey == "RepBar" and ns.XPArtFit(s, ns.RepBarArt(s) or false) then
+                return "This option requires the EllesmereUI Rep Bar Style."
             end
         end
         EllesmereUI.BuildInlineCog(region, {
@@ -995,6 +1025,7 @@ local function DataBarKit(parent)
         local visRow
         visRow, y = K.VisRow(y, barKey, visLabel, customCfg)
         if BarIsNever(barKey) then return y, visRow end
+        local from = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
         if S().customBorder then y = K.BorderRows(y, barKey) end
         y = K.SizeRow(y, barKey)
@@ -1006,6 +1037,7 @@ local function DataBarKit(parent)
         local textRow
         textRow, h = W:DualRow(parent, y, K.ClickThroughCfg(barKey), K.TextSizeCfg(barKey));  y = y - h
         K.TextCog(textRow._rightRegion, barKey)
+        K.GateNever(from, barKey)
         return y, visRow
     end
     return K
@@ -1013,6 +1045,71 @@ end
 
 -- Used by XPBarPage_Options.lua (at page build)
 ns.ABO_DataBarKit = DataBarKit
+
+---------------------------------------------------------------------------
+--  WoW Forever: a header dropdown picks the one section the page shows;
+--  Reputation Bar adds a preview of the bar at sample values.
+---------------------------------------------------------------------------
+local MBR_ORDER = { "menu", "rep", "vehicle" }
+local MBR_LABELS = { menu = "Micro Menu & Bags", rep = "Reputation Bar", vehicle = "Vehicle Bar" }
+local MBR_SECTIONS = { menu = "MICRO MENU & BAGS", rep = "REPUTATION BAR", vehicle = "VEHICLE BAR" }
+local MBR_TOP = 20    -- header margin above the dropdown
+local MBR_DD_H = 34   -- the dropdown's height
+local MBR_GAP = 10    -- below the dropdown when no preview follows
+local mbr = { sel = "menu" }
+
+local function MBRSelect(key)
+    if MBR_LABELS[key] then mbr.sel = key end
+end
+
+-- The Reputation Bar's preview (XP Bar page's kit), under the dropdown.
+local rpv = EllesmereUI.IS_FOREVER and ns.ABO_DataBarPreview({ key = "RepBar", top = MBR_TOP + MBR_DD_H,
+    create = function(hdr) return ns.CreateDataBarFrame("RepBar", nil, hdr) end,
+    paint = function(f, s) ns.PaintRepPreview(f, s) end,
+}) or nil
+
+local function MBRHeaderBuilder(hdr, hdrW)
+    local ddBtn = EllesmereUI.BuildDropdownControl(hdr, 350, hdr:GetFrameLevel() + 5,
+        MBR_LABELS, MBR_ORDER,
+        function() return mbr.sel end,
+        function(v)
+            mbr.sel = v
+            EllesmereUI:RefreshPage(true)
+        end)
+    ddBtn._undoView = true
+    ns._ABO_OptEnv.PP.Point(ddBtn, "TOP", hdr, "TOP", 0, -MBR_TOP)
+    ddBtn:SetHeight(MBR_DD_H)
+    if mbr.sel == "rep" and ns.ABO_DataBarPreviewWanted("RepBar") then
+        return rpv.Build(hdr, hdrW)
+    end
+    rpv.Hide()
+    return MBR_TOP + MBR_DD_H + MBR_GAP
+end
+
+function ns.ABO_MBRHeaderBuilder()
+    return EllesmereUI.IS_FOREVER and MBRHeaderBuilder or nil
+end
+
+function ns.ABO_MBRPreviewRefresh()
+    if rpv then rpv.Repaint(true) end
+end
+
+-- A deep link opens the section it names.
+function ns.ABO_MBRSelectSection(sectionName)
+    if not EllesmereUI.IS_FOREVER then return nil end
+    for key, name in pairs(MBR_SECTIONS) do
+        if name == sectionName or EllesmereUI.L(name) == sectionName then
+            if key == mbr.sel then return nil end
+            return function() mbr.sel = key end
+        end
+    end
+    return nil
+end
+
+function ns.ABO_MBRPrebuildVariants()
+    if not EllesmereUI.IS_FOREVER then return nil end
+    return { keys = MBR_ORDER, setter = MBRSelect, currentKey = mbr.sel }
+end
 
 ---------------------------------------------------------------------------
 --  Menu, Bags & Rep Bars page  (dedicated tab)
@@ -1027,13 +1124,23 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
     local y = yOffset
     local _, h
 
-    -- Global settings page, no bar selector header
-    EllesmereUI:ClearContentHeader()
+    -- WoW Forever: only the picked section; elsewhere every section, no header.
+    local only = EllesmereUI.IS_FOREVER and mbr.sel or nil
+    if only then
+        EllesmereUI._buildingSelector = { setter = MBRSelect, key = only }
+        if not EllesmereUI._prebuilding then
+            EllesmereUI._UndoView("mbr:" .. only, function() mbr.sel = only end)
+        end
+        EllesmereUI:SetContentHeader(MBRHeaderBuilder)
+    else
+        EllesmereUI:ClearContentHeader()
+    end
     parent._showRowDivider = true
 
     -------------------------------------------------------------------
     --  MICRO MENU & BAGS
     -------------------------------------------------------------------
+    if not only or only == "menu" then
     _, h = W:SectionHeader(parent, "MICRO MENU & BAGS", y);  y = y - h
     -- Both bars' Visibility in ONE row: same kind of control, and pairing them
     -- leaves no half-empty slot behind now that Visibility Options is folded in.
@@ -1120,33 +1227,220 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
         end
     end
 
-    _, h = W:Spacer(parent, y, 12);  y = y - h
+    if not only then _, h = W:Spacer(parent, y, 12);  y = y - h end
+    end -- MICRO MENU & BAGS shown
 
     -------------------------------------------------------------------
     --  REPUTATION BAR / HOUSE FAVOR BAR
     -------------------------------------------------------------------
+    if not only or only == "rep" then
     -- The Reputation Bar section opens with Use Blizzard's Rep Bars, the one
     -- saved switch for Blizzard's XP, reputation and House Favor bars (shared
     -- with the XP Bar page's Style, its Blizz Default) | Orientation, which
     -- flips the reputation and House Favor bars together.
+    local RepLead
+    local RepPH  -- Bar Text's placeholder values and helpers, for the rows at the end
+    -- WoW Forever: the Reputation Bar's own rows (none while Never).
+    local repRows = EllesmereUI.IS_FOREVER and not K.BarIsNever("RepBar")
+    if repRows then
+        local function S() return EAB.db.profile.bars.RepBar end
+        local function Apply()
+            ns.ApplyDataBarLayout("RepBar")
+            ns.RepBarWake()
+        end
+        local ITEM_LABEL = {}
+        for _, it in ipairs(REP_TEXT_ITEMS) do ITEM_LABEL[it.key] = it.label end
+        local function Items(v, out)
+            wipe(out)
+            local list = ns.RepBarTextItems({ textItems = v })
+            if not list then return nil end
+            for n = 1, #list do out[n] = list[n] end
+            return out
+        end
+        local own = {}
+        local function ValueLabel(v)
+            local list = Items(v, own)
+            if not list then return EllesmereUI.L("Default") end
+            if #list == 0 then return EllesmereUI.L("None") end
+            local names = {}
+            for n = 1, #list do names[n] = EllesmereUI.L(ITEM_LABEL[list[n]]) end
+            return table.concat(names, " - ")
+        end
+        local PH_VALUES = setmetatable({ classic = "Default" }, { __index = function(_, k)
+            if type(k) == "string" and k:sub(1, 1) ~= "_" then return ValueLabel(k) end
+        end })
+        local PH_ORDER = { "classic" }
+        -- Combat Gains Only: one setting, in the Follow and the Fade cogs.
+        local function CombatOnlyRow()
+            return { type="toggle", label="Combat Gains Only",
+                tooltip="Follow Last Gained Rep and Fade When Unchanged count only reputation gained in combat, not from quests.",
+                get=function() return S().combatGainsOnly or false end,
+                set=function(v)
+                    S().combatGainsOnly = v or nil
+                    Apply()
+                end }
+        end
+        RepPH = { values = PH_VALUES, order = PH_ORDER, Items = Items, ValueLabel = ValueLabel, own = own,
+            CombatOnlyRow = CombatOnlyRow }
+        -- Unset is the EllesmereUI bar; Forever only where its art exists.
+        local styleValues = { eui = "EllesmereUI", xp = "Same as XP Bar", prof = "Professions" }
+        local styleOrder = { "eui", "xp", "prof" }
+        if EllesmereUI._XPBarArtAvailable("forever") then
+            styleValues.forever = "Forever"
+            styleOrder[#styleOrder + 1] = "forever"
+        end
+        RepLead = function(ry)
+            local row, rh = W:DualRow(parent, ry,
+                { type="dropdown", text="Rep Bar Style", values=styleValues, order=styleOrder,
+                  disabled=K.BlizzDis, disabledTooltip=K.BLIZZ_DIS_TIP, rawTooltip=true,
+                  getValue=function()
+                      local v = S().repArt
+                      return (v and styleValues[v]) and v or "eui"
+                  end,
+                  setValue=function(v)
+                      S().repArt = (v ~= "eui") and v or nil
+                      Apply()
+                  end },
+                { type="toggle", text="Follow Last Gained Rep",
+                  tooltip="Switches your watched reputation to the one you last gained.",
+                  getValue=function() return S().watchLastGained or false end,
+                  setValue=function(v)
+                      S().watchLastGained = v and true or false
+                      Apply()
+                      EllesmereUI:RefreshPage()  -- the cog's disabled state
+                  end })
+            EllesmereUI.BuildInlineCog(row._rightRegion, {
+                title = "Follow Last Gained Rep",
+                captureRegion = row._rightRegion,
+                disabled = function() return not S().watchLastGained end,
+                disabledTooltip = "This option requires Follow Last Gained Rep.",
+                rawTooltip = true,
+                rows = { CombatOnlyRow() },
+            })
+            return ry - rh
+        end
+    end
     y = K.Section(y, "RepBar", "REPUTATION BAR", "Rep Bar Visibility", function(ry)
-        return K.StyleRow(ry,
+        ry = K.StyleRow(ry,
             { type="toggle", text="Use Blizzard's Rep Bars", undoReload=true,
               tooltip="Also sets the XP Bar style to Blizz Default.",
               getValue=function() return EAB.db.profile.useBlizzardDataBars end,
               setValue=function(v) K.AfterSwitch(ns.SetUseBlizzardDataBars(v)) end },
             { "RepBar", "FavorBar" })
+        if RepLead then ry = RepLead(ry) end
+        return ry
     end)
+    if repRows then
+        local function S() return EAB.db.profile.bars.RepBar end
+        local function Apply()
+            ns.ApplyDataBarLayout("RepBar")
+            ns.RepBarWake()
+        end
+        local Items, ValueLabel, own = RepPH.Items, RepPH.ValueLabel, RepPH.own
+        local function Checked(k)
+            local list = Items(S().textItems, own)
+            if not list then return false end
+            for n = 1, #list do
+                if list[n] == k then return true end
+            end
+            return false
+        end
+        local function WriteChecked(order, k, on)
+            local set = {}
+            local list = Items(S().textItems, own)
+            if list then
+                for n = 1, #list do set[list[n]] = true end
+            end
+            if k then set[k] = on or nil end
+            local out = {}
+            for n = 1, #order do
+                if set[order[n]] then out[#out + 1] = order[n] end
+            end
+            S().textItems = (#out == 0) and "none" or table.concat(out, ",")
+            Apply()
+            EllesmereUI:RefreshPage()
+        end
+        local textCfg = { type="dropdown", text="Bar Text", values=RepPH.values, order=RepPH.order,
+            getValue=function() return S().textItems or "classic" end,
+            setValue=function(v)
+                S().textItems = (v ~= "classic") and v or nil
+                Apply()
+            end }
+        local textRow
+        textRow, h = W:DualRow(parent, y,
+            { type="reorderCheck", text="Bar Text", items=REP_TEXT_ITEMS, undoDeep=true, undoAfter=Apply,
+              disabled=K.BlizzDis, disabledTooltip=K.BLIZZ_DIS_TIP, rawTooltip=true,
+              hint="Drag to Reorder",
+              head={ { key = "classic", label = "Default" } },
+              onHead=function()
+                  S().textItems = nil
+                  Apply()
+                  EllesmereUI:RefreshPage()
+              end,
+              getValue=Checked,
+              setValue=function(k, v, order) WriteChecked(order, k, v) end,
+              openOrder=function()
+                  local list = Items(S().textItems, own)
+                  if not list then return nil end
+                  local keys = {}
+                  for n = 1, #list do keys[n] = list[n] end
+                  return keys
+              end,
+              setOrder=function(order)
+                  if Items(S().textItems, own) then WriteChecked(order) end
+              end,
+              summaryLabel=function() return ValueLabel(S().textItems) end },
+            { type="toggle", text="Fade When Unchanged",
+              tooltip="Shows the bar when your watched reputation goes up and fades it out after the set time without a gain.",
+              disabled=K.BlizzDis, disabledTooltip=K.BLIZZ_DIS_TIP, rawTooltip=true,
+              getValue=function() return S().fadeIdle or false end,
+              setValue=function(v)
+                  S().fadeIdle = v and true or false
+                  Apply()
+                  EllesmereUI:RefreshPage()
+              end });  y = y - h
+        -- Spec Overrides capture the whole value.
+        textRow._leftRegion._captureCfg = textCfg
+        local function FadeOff() return K.BlizzDis() or not S().fadeIdle end
+        EllesmereUI.BuildInlineCog(textRow._rightRegion, {
+            title = "Fade When Unchanged",
+            captureRegion = textRow._rightRegion,
+            disabled = FadeOff,
+            disabledTooltip = function()
+                if K.BlizzDis() then return K.BLIZZ_DIS_TIP end
+                return "This option requires Fade When Unchanged."
+            end,
+            rawTooltip = true,
+            rows = {
+                -- A saved delay off the list shows as the nearest step.
+                { type="dropdown", label="Fade After", values=FADE_DELAYS, order=FADE_DELAY_ORDER,
+                  get=function()
+                      local v, best = S().fadeIdleDelay or 120, 10
+                      for _, d in ipairs(FADE_DELAY_ORDER) do
+                          if math.abs(d - v) < math.abs(best - v) then best = d end
+                      end
+                      return best
+                  end,
+                  set=function(v)
+                      S().fadeIdleDelay = v
+                      Apply()
+                  end },
+                RepPH.CombatOnlyRow(),
+            },
+        })
+    end
     if not EllesmereUI.IS_FOREVER then
     _, h = W:Spacer(parent, y, 12);  y = y - h
     y = K.Section(y, "FavorBar", "HOUSE FAVOR BAR", "Favor Bar Visibility")
     end -- not IS_FOREVER
 
-    _, h = W:Spacer(parent, y, 12);  y = y - h
+    if not only then _, h = W:Spacer(parent, y, 12);  y = y - h end
+    end -- REPUTATION BAR shown
 
     -------------------------------------------------------------------
     --  VEHICLE BAR
     -------------------------------------------------------------------
+    if not only or only == "vehicle" then
     _, h = W:SectionHeader(parent, "VEHICLE BAR", y);  y = y - h
 
     _, h = W:DualRow(parent, y,
@@ -1159,6 +1453,7 @@ local function BuildMenuBagsRepPage(pageName, parent, yOffset)
           end,
         },
         { type="label", text="" });  y = y - h
+    end -- VEHICLE BAR shown
 
     return math.abs(y)
 end

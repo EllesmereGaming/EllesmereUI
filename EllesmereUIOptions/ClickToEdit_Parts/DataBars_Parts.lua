@@ -42,13 +42,13 @@ local PAGE = "DataBars"
 local TYPES = {
     { "clock", "Clock" }, { "fps", "FPS" }, { "ms", "Latency" }, { "location", "Location" },
     { "coords", "Coordinates" }, { "gold", "Gold" }, { "bags", "Bags" }, { "durability", "Durability" },
-    { "combat", "Combat Status" }, { "xprep", "XP / Reputation Bar" }, { "dualspec", "Dual Spec" },
+    { "combat", "Combat Status" }, { "xprep", "XP / Reputation Bar" }, { "dualspec", "Dual Spec" }, { "role", "Group Role" },
     { "spec", "Spec & Loot Spec" }, { "profession", "Professions" },
     { "profession2", "Secondary Professions" }, { "travel", "Travel Cooldowns" },
     { "micromenu", "Micro Menu" }, { "currency", "Currency" }, { "crests", "Crests" },
     { "ilvl", "Item Level" }, { "greatvault", "Great Vault" }, { "mplussummary", "M+ Summary" },
     { "timeplayed", "Time Played" }, { "audio", "Audio" }, { "ldb", "Broker Plugin" },
-    { "supplies", "Class Resources" }, { "spacer", "Spacer" },
+    { "supplies", "Class Resources" }, { "lootmethod", "Loot Method" }, { "spacer", "Spacer" },
 }
 -- Blocks that paint no text (their Text Position moves nothing).
 local NO_TEXT = { audio = true, spacer = true }
@@ -58,10 +58,11 @@ local ICON_TOGGLE = {
     profession2 = { "showIcon", true, "Show Icon" }, spec = { "showIcon", true, "Show Icon" },
     supplies = { "showIcon", true, "Show Icon" }, location = { "showIcon", true, "Show Icon" },
     coords = { "showIcon", true, "Show Icon" }, bags = { "showIcon", true, "Show Icon" },
+    lootmethod = { "showIcon", true, "Show Icon" },
     durability = { "showIcon", false, "Show Icon" }, ms = { "showIcon", false, "Show Icon" },
     gold = { "showIcons", false, "Show Icon" }, currency = { "showIcon", false, "Show Icon" },
     crests = { "showIcons", true, "Show Icons" }, dualspec = { "showIcon", true, "Show Icon" },
-    ldb = { "showIcon", true, "Show Icon" },
+    ldb = { "showIcon", true, "Show Icon" }, role = { "showIcon", true, "Show Icon" },
 }
 
 -------------------------------------------------------------------------------

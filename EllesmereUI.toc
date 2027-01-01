@@ -1,8 +1,8 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r
 ## Notes: Shared framework for the EllesmereUI addon suite
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.2.9
 ## SavedVariables: EllesmereUIDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 ## X-Curse-Project-ID: 1477613
@@ -54,6 +54,7 @@ EllesmereUI_AbsorbGlow.lua
 EllesmereUI_Panel.lua
 EllesmereUI_VisibilityRules.lua
 EllesmereUI_SharedHelpers.lua
+EllesmereUI_KnownItems.lua
 EllesmereUI_Popups.lua
 EllesmereUI_IconPicker.lua
 EllesmereUI_DebugMode.lua
@@ -99,11 +100,16 @@ EllesmereUI_WarriorCharges.lua
 EllesmereUI_ManaRegenSpark.lua
 EllesmereUI_SpellCostPrediction.lua
 # Friends list kit: realm regions, the 12.1 Social UI tiles and invite auto-accept,
-# shared by the Friends List module (retail) and Blizzard Skins+ (WoW Forever)
+# for the Blizzard Skins+ Friends List card
 EllesmereUI_FriendsKit.lua
 # Custom friends list: rows of our own over the Social UI friends list, for a
 # tile height and friend groups (its hosts start it after the kit's tiles)
 EllesmereUI_FriendsList.lua
+# One time: Blizzard Skins+ turned on for players who had only the old Friends List module
+EllesmereUI_FriendsMove.lua [AllowLoadGameType standard]
+# Who the player can mail (own characters, guild, Battle.net friends) and how
+# far mail reaches them, for the Blizzard Skins+ Alt List
+EllesmereUI_MailContacts.lua
 # Online community members for the minimap friends tooltip and the chat
 # Communities button (both opt-in)
 EllesmereUI_Communities.lua
@@ -120,6 +126,7 @@ EllesmereUI_StyleCards.lua
 EllesmereUI_StyleChoicePopup.lua
 EllesmereUI_KickTrackerPopup.lua
 EllesmereUI_Release10Popup.lua
+EllesmereUI_SLCPopup.lua
 EllesmereUI_VideoGuides.lua
 
 # Spec Overrides (per-spec setting overrides within a profile)

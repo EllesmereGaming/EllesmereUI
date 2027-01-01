@@ -11,6 +11,16 @@ if not ns then return end  -- module disabled: no options page
 -- elsewhere this is CreateFrame.
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
+-- Forever druid without Cat Form: no combo points yet, so the Class Resource
+-- options read off -- unless the Buff Stack Bar holds the slot (it shows
+-- there, GetSecondaryResource). Also read by BarDisplayPage_Options.lua.
+function ns.ERB_ForeverClassLocked()
+    if not EllesmereUI.ForeverDruidLacksCat() then return false end
+    local p = ns.ERB and ns.ERB.db and ns.ERB.db.profile
+    local sp = p and p.secondary
+    return not (sp and sp.buffStacksBar and (sp.buffStacksSpellID or 0) > 0)
+end
+
 -- Blizzard Class Resource Art stands in for the class resource bar: the CLASS
 -- RESOURCE BAR controls that only style our own bar (texture, colors, pips,
 -- text, borders) grey out and are blocked with a disabled tooltip while it
@@ -90,14 +100,17 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
 
     local _, h
     local function cfg() return ctx.cfg() end
-    -- Forever druid without Cat Form: no combo points yet, so the section reads off.
-    local CatLocked = EllesmereUI.ForeverDruidLacksCat
+    local CatLocked = ns.ERB_ForeverClassLocked
     local function classOff() local c = cfg(); return CatLocked() or not (c and c.enabled) end
 
     local hdr
     hdr, h = W:SectionHeader(parent, "CLASS RESOURCE BAR", y);  y = y - h
     -- Move in Unlock Mode on the title; handed back so the page's preview eye sits after it.
-    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_ClassResource", disabled = classOff, disabledTooltip = "Class Resource" })
+    -- A bar on the cursor has no mover.
+    local unlockJump = EllesmereUI.BuildSectionUnlockJump(hdr, { key = "ERB_ClassResource",
+        disabled = function() return classOff() or cfg().anchorTo == "mouse" end,
+        disabledTooltip = function() return classOff() and "Class Resource" or "Anchor to Cursor" end,
+        requireState = function() return classOff() and "enabled" or "disabled" end })
 
     local _advTop = y  -- content top; also used by the Simple override overlay
     -- Guardian Ironfur + Prot Ignore Pain special bars stay global at runtime (stored on
@@ -181,7 +194,9 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             return sid == 71
         end
         if _IsArmsWarrior() then
-            local ssBarTip = "Unit Frames and the personal Nameplate show charges regardless."
+            -- The modules it names are not part of a standalone.
+            local ssBarTip = not EllesmereUI._IS_STANDALONE
+                and "Unit Frames and the personal Nameplate show charges regardless." or nil
             local ssRow
             ssRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Arms Warrior Sweeping Strikes Bar",
@@ -231,6 +246,311 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                 },
             })
         end
+        local function _IsBrewmasterMonk()
+            local _, cf = UnitClass("player")
+            if cf ~= "MONK" then return false end
+            local s = C_SpecializationInfo.GetSpecialization()
+            local sid = s and C_SpecializationInfo.GetSpecializationInfo(s)
+            return sid == 268
+        end
+        if _IsBrewmasterMonk() then
+            local ES_LABEL = "Brewmaster Monk Extended Stagger Bar"
+            local ES_MAX = ns.EXT_STAGGER_MAX_SCALE
+            local function esOff() local p = DB(); return not (p and p.secondary.brewExtendedStaggerBar) end
+            local function esScale()
+                local p = DB(); if not p then return 4 end
+                return ns.ExtStaggerScale(p.secondary)
+            end
+            local esRow
+            esRow, h = W:DualRow(parent, y,
+                { type = "toggle", text = ES_LABEL,
+                  tooltip = "Lets the stagger bar run past 100% of your max health. The bar spans Scale steps of 100%, each with its own fill color and an optional divider line. While on, the step colors replace threshold and multi-band coloring, and Scale replaces \"Stagger Full %\".",
+                  getValue = function() local p = DB(); return p and p.secondary.brewExtendedStaggerBar end,
+                  setValue = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.brewExtendedStaggerBar = v; RefreshClass()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type = "slider", text = "Scale", min = ns.EXT_STAGGER_MIN_SCALE, max = ES_MAX, step = 1,
+                  tooltip = "How many 100% stagger steps the bar spans. Scale 4 fills the bar at 400% and puts divider lines at 100%, 200% and 300%.",
+                  disabled = esOff,
+                  disabledTooltip = ES_LABEL,
+                  getValue = esScale,
+                  setValue = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.brewExtendedStaggerScale = v; RefreshClass()
+                      EllesmereUI:RefreshPage()
+                  end }
+            );  y = y - h
+            -- Divider lines sit on Scale: Scale positions them
+            local function divOff()
+                local p = DB()
+                return esOff() or not (p and p.secondary.brewExtendedStaggerDividers ~= false)
+            end
+            EllesmereUI.BuildInlineCog(esRow._rightRegion, {
+                disabled = esOff,
+                disabledTooltip = ES_LABEL,
+                title = "Scale Dividers",
+                rows = {
+                    { type = "toggle", label = "Show Divider Lines",
+                      get = function() local p = DB(); return p and p.secondary.brewExtendedStaggerDividers ~= false end,
+                      set = function(v)
+                          local p = DB(); if not p then return end
+                          p.secondary.brewExtendedStaggerDividers = v; RefreshClass()
+                      end },
+                    { type = "slider", label = "Line Thickness", min = 1, max = 4, step = 1,
+                      disabled = divOff,
+                      disabledTooltip = "Show Divider Lines",
+                      get = function() local p = DB(); return p and p.secondary.brewExtendedStaggerDividerWidth or 1 end,
+                      set = function(v)
+                          local p = DB(); if not p then return end
+                          p.secondary.brewExtendedStaggerDividerWidth = v; RefreshClass()
+                      end },
+                    { type = "colorpicker", label = "Line Color", hasAlpha = true,
+                      disabled = divOff,
+                      disabledTooltip = "Show Divider Lines",
+                      get = function()
+                          local p = DB(); if not p then return 0, 0, 0, 1 end
+                          local c = p.secondary
+                          return c.brewExtendedStaggerDividerR or 0, c.brewExtendedStaggerDividerG or 0,
+                                 c.brewExtendedStaggerDividerB or 0, c.brewExtendedStaggerDividerA or 1
+                      end,
+                      set = function(r, g, b, a)
+                          local p = DB(); if not p then return end
+                          local c = p.secondary
+                          c.brewExtendedStaggerDividerR, c.brewExtendedStaggerDividerG = r, g
+                          c.brewExtendedStaggerDividerB, c.brewExtendedStaggerDividerA = b, a
+                          RefreshClass()
+                      end },
+                },
+            })
+            -- One swatch per fixed 100% step; steps above the current Scale lock
+            local esStepTips = {
+                "Step 1: 0% - 100%", "Step 2: 100% - 200%", "Step 3: 200% - 300%",
+                "Step 4: 300% - 400%", "Step 5: 400% - 500%", "Step 6: 500%+",
+            }
+            local esSwatches = {}
+            for i = 1, ES_MAX do
+                local step = i
+                esSwatches[step] = {
+                    tooltip = esStepTips[step], hasAlpha = false,
+                    disabled = function() return step > esScale() end,
+                    disabledTooltip = function()
+                        if esOff() then return ES_LABEL end
+                        return "This step is above the current Scale."
+                    end,
+                    rawTooltip = function() return not esOff() end,
+                    getValue = function()
+                        local p = DB()
+                        local t = p and p.secondary.brewExtendedStaggerColors
+                        local c = t and t[step]
+                        if c then return c.r or 1, c.g or 1, c.b or 1 end
+                        local d = ns.EXT_STAGGER_COLORS[step]
+                        return d[1], d[2], d[3]
+                    end,
+                    setValue = function(r, g, b)
+                        local p = DB(); if not p then return end
+                        local t = p.secondary.brewExtendedStaggerColors
+                        if not t then t = {}; p.secondary.brewExtendedStaggerColors = t end
+                        EllesmereUI._PickerKeys(t, nil, step)
+                        t[step] = { r = r, g = g, b = b }
+                        RefreshClass()
+                    end,
+                }
+            end
+            _, h = W:DualRow(parent, y,
+                { type = "multiSwatch", text = "Scale Colors",
+                  tooltip = "Fill color per 100% stagger step, lowest step first. Steps above the current Scale are unused.",
+                  disabled = esOff,
+                  disabledTooltip = ES_LABEL,
+                  swatches = esSwatches },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+        end
+    end
+
+    -- WoW Forever Buff Stack Bar: stacks of one buff in the slot of a class
+    -- with no class resource (never over combo points), global storage.
+    if EllesmereUI.IS_FOREVER and select(2, UnitClass("player")) ~= "ROGUE" then
+        -- The bar draws only while Show Class Resource is on (BuildBars), so its
+        -- rows grey while that is off; a druid without Cat Form gets Show Class
+        -- Resource only once this bar is set up, so the rows stay live while
+        -- that toggle is locked.
+        local function scrOff()
+            if CatLocked() then return false end
+            local c = cfg(); return not (c and c.enabled)
+        end
+        local bsOff = function() local p = DB(); return scrOff() or not (p and p.secondary.buffStacksBar) end
+        local function bsTip() return scrOff() and "Show Class Resource" or "Buff Stack Bar" end
+        local bsRow
+        bsRow, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Buff Stack Bar",
+              tooltip = (select(2, UnitClass("player")) == "DRUID")
+                  and "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar. Not shown in Cat Form, where combo points use the bar."
+                  or "Shows the stacks of one buff on you, such as Maelstrom Weapon, as a class resource bar.",
+              disabled = scrOff,
+              disabledTooltip = "Show Class Resource",
+              getValue = function() local p = DB(); return p and p.secondary.buffStacksBar end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.secondary.buffStacksBar = v; RebuildClass()
+                  EllesmereUI:RefreshPage(EllesmereUI.ForeverDruidLacksCat())
+              end },
+            { type = "input", text = "Buff Spell ID", inputWidth = 64,
+              tooltip = "The buff's spell ID. Unknown IDs are ignored.",
+              disabled = bsOff,
+              disabledTooltip = bsTip,
+              getValue = function()
+                  local p = DB(); local id = p and p.secondary.buffStacksSpellID or 0
+                  return id > 0 and tostring(id) or ""
+              end,
+              -- As the Aura Buff Reminders spell ID inputs: digits only, a
+              -- spell the client knows (else ignored), blank clears.
+              setValue = function(text)
+                  local p = DB(); if not p then return end
+                  local trimmed = (text or ""):match("^%s*(.-)%s*$")
+                  local id = 0
+                  if trimmed ~= "" then
+                      id = tonumber(trimmed:match("^(%d+)$"))
+                      if not (id and C_Spell.GetSpellInfo(id)) then
+                          EllesmereUI:RefreshPage()
+                          return
+                      end
+                  end
+                  p.secondary.buffStacksSpellID = id
+                  RebuildClass()
+                  EllesmereUI:RefreshPage(EllesmereUI.ForeverDruidLacksCat())
+                  -- The built bar keeps its spell until a reload: say so.
+                  local ewc = _G._EWC
+                  if id > 0 and ewc and ewc.BuffStacksPending and ewc.BuffStacksPending(id) then
+                      EllesmereUI:ShowConfirmPopup({
+                          title = "Reload Required",
+                          message = "The Buff Stack Bar tracks the new buff after a UI reload.",
+                          confirmText = "Reload Now",
+                          cancelText = "Later",
+                          reload = true,
+                      })
+                  end
+              end }
+        );  y = y - h
+        -- The buff's icon before the row label; repainted on RefreshPage.
+        local setIcon = not EllesmereUI._prebuilding and EllesmereUI.RowLabelIcon(bsRow._rightRegion)
+        if setIcon then
+            local function UpdateIcon()
+                local p = DB(); local id = p and p.secondary.buffStacksSpellID or 0
+                setIcon(id > 0 and C_Spell.GetSpellTexture(id) or nil, bsOff() and 0.3 or 1)
+            end
+            UpdateIcon()
+            EllesmereUI.RegisterWidgetRefresh(UpdateIcon)
+        end
+        EllesmereUI.BuildInlineCog(bsRow._leftRegion, {
+            disabled = bsOff,
+            disabledTooltip = bsTip,
+            title = "Buff Stack Bar",
+            rows = {
+                { type = "slider", label = "Max Stacks", min = 2, max = 20, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksMax or 5 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksMax = v; RebuildClass()
+                  end },
+                { type = "toggle", label = "Color at Max Stacks",
+                  tooltip = "The whole bar turns one color while the buff is at max stacks.",
+                  get = function() local p = DB(); return p and p.secondary.buffStacksFullColor or false end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksFullColor = v and true or false; RebuildClass()
+                  end },
+                { type = "colorpicker", label = "Max Stacks Color", hasAlpha = true,
+                  disabled = function() local p = DB(); return not (p and p.secondary.buffStacksFullColor) end,
+                  disabledTooltip = "Color at Max Stacks",
+                  get = function()
+                      local p = DB(); if not p then return 1, 0.82, 0, 1 end
+                      local c = p.secondary
+                      return c.buffStacksFullR or 1, c.buffStacksFullG or 0.82,
+                             c.buffStacksFullB or 0, c.buffStacksFullA or 1
+                  end,
+                  set = function(r, g, b, a)
+                      local p = DB(); if not p then return end
+                      local c = p.secondary
+                      c.buffStacksFullR, c.buffStacksFullG = r, g
+                      c.buffStacksFullB, c.buffStacksFullA = b, a
+                      RebuildClass()
+                  end },
+            },
+        })
+        local durOff = function()
+            local p = DB(); return bsOff() or not (p and p.secondary.buffStacksDurText)
+        end
+        local durRow
+        durRow, h = W:DualRow(parent, y,
+            { type = "toggle", text = "Show Ticks",
+              tooltip = "Off: one continuous bar, and the stack text reads as current/max.",
+              disabled = bsOff,
+              disabledTooltip = bsTip,
+              getValue = function() local p = DB(); return p and p.secondary.buffStacksTicks ~= false end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.secondary.buffStacksTicks = v and true or false; RebuildClass()
+              end },
+            { type = "toggle", text = "Duration Text",
+              tooltip = "The buff's remaining time on the bar.",
+              disabled = bsOff,
+              disabledTooltip = bsTip,
+              getValue = function() local p = DB(); return p and p.secondary.buffStacksDurText end,
+              setValue = function(v)
+                  local p = DB(); if not p then return end
+                  p.secondary.buffStacksDurText = v; RebuildClass()
+                  EllesmereUI:RefreshPage()
+              end }
+        );  y = y - h
+        EllesmereUI.BuildInlineCog(durRow._rightRegion, {
+            disabled = durOff,
+            disabledTooltip = "Duration Text",
+            title = "Duration Text",
+            rows = {
+                { type = "slider", label = "Size", min = 8, max = 64, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurSize or 11 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurSize = v; RebuildClass()
+                  end },
+                { type = "dropdown", label = "Anchor",
+                  values = { LEFT = "Left", CENTER = "Center", RIGHT = "Right" },
+                  order = { "LEFT", "CENTER", "RIGHT" },
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurAnchor or "RIGHT" end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurAnchor = v; RebuildClass()
+                  end },
+                { type = "slider", label = "X Offset", min = -100, max = 100, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurX or -4 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurX = v; RebuildClass()
+                  end },
+                { type = "slider", label = "Y Offset", min = -100, max = 100, step = 1,
+                  get = function() local p = DB(); return p and p.secondary.buffStacksDurY or 0 end,
+                  set = function(v)
+                      local p = DB(); if not p then return end
+                      p.secondary.buffStacksDurY = v; RebuildClass()
+                  end },
+                { type = "colorpicker", label = "Color", hasAlpha = true,
+                  get = function()
+                      local p = DB(); if not p then return 1, 1, 1, 1 end
+                      local c = p.secondary
+                      return c.buffStacksDurR or 1, c.buffStacksDurG or 1,
+                             c.buffStacksDurB or 1, c.buffStacksDurA or 1
+                  end,
+                  set = function(r, g, b, a)
+                      local p = DB(); if not p then return end
+                      local c = p.secondary
+                      c.buffStacksDurR, c.buffStacksDurG = r, g
+                      c.buffStacksDurB, c.buffStacksDurA = b, a
+                      RebuildClass()
+                  end },
+            },
+        })
     end
 
     -- Row 1: Show Class Resource | Orientation
@@ -238,7 +558,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     classEnableRow, h = W:DualRow(parent, y,
         { type = "toggle", text = "Show Class Resource",
           disabled = CatLocked,
-          disabledTooltip = "Learn Cat Form to use combo points.", rawTooltip = true,
+          disabledTooltip = "Learn Cat Form to use combo points, or set up the Buff Stack Bar.", rawTooltip = true,
           getValue = function() local c = cfg(); return not CatLocked() and c and c.enabled end,
           -- Rows below Row 1 are hidden while off, so the flip must force the full rebuild
           setValue = EllesmereUI.DependentSetValue(
@@ -289,7 +609,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         -- Per-spec class-resource enables live in Spec Overrides: "Show Class Resource" is captured while editing as a group.
     end
     -- Chains left of the Class Resource cog in Simple mode (rgn._lastInline), or of the toggle itself in Advanced
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(classEnableRow._leftRegion, cfg, RebuildClass)
     end
 
@@ -468,8 +788,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftX
                           if v then return v end
-                          local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsx
+                          return ns.ERB_BorderShiftDefault(c, 3)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -480,8 +799,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                           local c = cfg(); if not c then return 0 end
                           local v = c.borderTextureShiftY
                           if v then return v end
-                          local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", c.borderTexture or "solid", c.borderSize or 1)
-                          return dsy
+                          return ns.ERB_BorderShiftDefault(c, 4)
                       end,
                       set = function(v)
                           local c = cfg(); if not c then return end
@@ -612,6 +930,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                     local bh = p.secondary.borderBehind or false
                     return (p.primary.borderTexture or "solid") == bt and (p.health.borderTexture or "solid") == bt
                         and (p.primary.borderBehind or false) == bh and (p.health.borderBehind or false) == bh
+                        and ns.ERB_SameBorderOffsets(p.secondary, p.primary) and ns.ERB_SameBorderOffsets(p.secondary, p.health)
                 end,
                 flashTargets = function() return { classBsRow._leftRegion } end,
             })
@@ -629,10 +948,12 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                     p.primary.borderR, p.primary.borderG, p.primary.borderB, p.primary.borderA = r, g, b, a
                     p.primary.borderSize = sz; p.primary.borderTexture = bt; p.primary.cornerRadius = cr; p.primary.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.primary, p.secondary)
+                    ns.ERB_CopyBorderPlacement(p.primary, p.secondary)
                     ns.ERB_CopyBorderColor(p.primary, p.secondary)
                     p.health.borderR, p.health.borderG, p.health.borderB, p.health.borderA = r, g, b, a
                     p.health.borderSize = sz; p.health.borderTexture = bt; p.health.cornerRadius = cr; p.health.cornerMask = cm
                     ns.ERB_CopyBorderPx(p.health, p.secondary)
+                    ns.ERB_CopyBorderPlacement(p.health, p.secondary)
                     ns.ERB_CopyBorderColor(p.health, p.secondary)
                     SmoothRefresh(); EllesmereUI:RefreshPage(ns.ERB_TexturedBars(p) ~= was)
                 end,
@@ -727,21 +1048,32 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   EllesmereUI:RefreshPage()
               end });  y = y - h
         -- Bar Spacing inline enable toggle + gap-color swatch
+        local gapColorGet = function()
+            local c = cfg()
+            return (c and c.gapR or 0), (c and c.gapG or 0),
+                   (c and c.gapB or 0), (c and c.gapA or 1)
+        end
+        local gapColorSet = function(r, g, b, a)
+            local c = cfg(); if not c then return end
+            c.gapR, c.gapG, c.gapB, c.gapA = r, g, b, a
+            SmoothRefresh(); EllesmereUI:RefreshPage()
+        end
+        local function gapOnGet() local c = cfg(); return c and c.gapColorEnabled or false end
+        local function gapOnSet(v)
+            local c = cfg(); if not c then return end
+            c.gapColorEnabled = v and true or nil
+            SmoothRefresh(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.AddCaptureAccessor(classGapRow._leftRegion, { type = "toggle", text = "Custom Gap Color",
+            getValue = gapOnGet, setValue = gapOnSet })
+        EllesmereUI.PrebuildSwatchCapture(classGapRow._leftRegion, gapColorGet, gapColorSet, true)
         if not EllesmereUI._prebuilding then
             local rgn = classGapRow._leftRegion
             local ctrl = rgn._control
             local gapSwatch, updateGapSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, classGapRow:GetFrameLevel() + 3,
-                function()
-                    local c = cfg()
-                    return (c and c.gapR or 0), (c and c.gapG or 0),
-                           (c and c.gapB or 0), (c and c.gapA or 1)
-                end,
-                function(r, g, b, a)
-                    local c = cfg(); if not c then return end
-                    c.gapR, c.gapG, c.gapB, c.gapA = r, g, b, a
-                    SmoothRefresh(); EllesmereUI:RefreshPage()
-                end,
+                gapColorGet,
+                gapColorSet,
                 true, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(gapSwatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
             rgn._lastInline = gapSwatch
@@ -766,30 +1098,29 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             UpdateGapSwatchState()
             EllesmereUI.BuildInlineToggle({
                 region = rgn,
-                getValue = function() local c = cfg(); return c and c.gapColorEnabled end,
-                setValue = function(v)
-                    local c = cfg(); if not c then return end
-                    c.gapColorEnabled = v and true or nil
-                    SmoothRefresh(); EllesmereUI:RefreshPage()
-                end,
+                getValue = gapOnGet,
+                setValue = gapOnSet,
             })
         end
         -- Empty Bar Overlay inline color swatch (RGB only)
+        local bgColorGet = function()
+            local c = cfg()
+            return (c and c.bgR or 1), (c and c.bgG or 1),
+                   (c and c.bgB or 1), 1
+        end
+        local bgColorSet = function(r, g, b)
+            local c = cfg(); if not c then return end
+            c.bgR, c.bgG, c.bgB = r, g, b
+            RefreshClass(); EllesmereUI:RefreshPage()
+        end
+        EllesmereUI.PrebuildSwatchCapture(classGapRow._rightRegion, bgColorGet, bgColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = classGapRow._rightRegion
             local ctrl = rgn._control
             local ovSwatch, updateOvSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, classGapRow:GetFrameLevel() + 3,
-                function()
-                    local c = cfg()
-                    return (c and c.bgR or 1), (c and c.bgG or 1),
-                           (c and c.bgB or 1), 1
-                end,
-                function(r, g, b)
-                    local c = cfg(); if not c then return end
-                    c.bgR, c.bgG, c.bgB = r, g, b
-                    RefreshClass(); EllesmereUI:RefreshPage()
-                end,
+                bgColorGet,
+                bgColorSet,
                 false, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(ovSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
             EllesmereUI.RegisterWidgetRefresh(function() updateOvSwatch() end)
@@ -859,26 +1190,8 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     -- Gradient (gradientEnabled / gradientDir / gradientColor, off by default) runs
     -- from the fill color across the pips, each pip flat, or along a bar-type
     -- resource's fill; threshold, band, buff and charged colors keep their own.
-    local function ClassRGB()
-        local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-        if cc then return cc.r, cc.g, cc.b, 1 end
-        return 1, 0.82, 0, 1
-    end
-    local function ResourceRGB()
-        local gsr = _G._ERB_GetSecondaryResource
-        local rslv = _G._ERB_ResolveSecondaryResourceColor
-        if gsr and rslv then
-            local info = gsr()
-            if info and info.power ~= nil then
-                local rr, rg, rb = rslv(info.power)
-                if rr then return rr, rg, rb, 1 end
-            end
-        end
-        return ClassRGB()
-    end
-    -- The colors the bar draws, for the Gradient's Start and its chips: Class
-    -- Colored is the power color of a power-type resource and the class color
+    -- The colors the bar draws, for the two swatches, the Gradient's Start and its
+    -- chips: Class Colored is the power color of a power-type resource and the class color
     -- otherwise (the suite's colors, darken included); Class Resource Color falls
     -- back to that class color.
     local function DrawnClass()
@@ -1043,7 +1356,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   return inCustom and 1 or 0.3
               end },
             { tooltip = "Class Colored",
-              getValue = ClassRGB,
+              getValue = DrawnClassMode,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end
@@ -1057,7 +1370,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   return isClassMode and 1 or 0.3
               end },
             { tooltip = "Class Resource Color",
-              getValue = ResourceRGB,
+              getValue = DrawnResource,
               setValue = function() end,
               onClick = function()
                   local c = cfg(); if not c then return end
@@ -1230,21 +1543,28 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
     end
     -- Resource Text inline color swatch, left of the cog; the druid per-form
     -- button left of it
+    local textColorGet = function()
+        local p = DB()
+        if not p then return 1, 1, 1, 1 end
+        return p.secondary.textR or 1, p.secondary.textG or 1, p.secondary.textB or 1, 1
+    end
+    local textColorSet = function(r, g, b)
+        local p = DB(); if not p then return end
+        p.secondary.textR, p.secondary.textG, p.secondary.textB = r, g, b
+        RefreshClass()
+    end
+    EllesmereUI.PrebuildSwatchCapture(classColorRow._leftRegion, textColorGet, textColorSet)
+    local function AddTextForms(leftOf)
+        AddFormTextBtn(classColorRow._leftRegion, leftOf, function() return DB() and DB().secondary end, RefreshClass)
+    end
+    if EllesmereUI._comparePrebuild then AddTextForms() end
     if not EllesmereUI._prebuilding then
         local rgn = classColorRow._leftRegion
         local ctrl = rgn._control
         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
             rgn, classColorRow:GetFrameLevel() + 3,
-            function()
-                local p = DB()
-                if not p then return 1, 1, 1, 1 end
-                return p.secondary.textR or 1, p.secondary.textG or 1, p.secondary.textB or 1, 1
-            end,
-            function(r, g, b)
-                local p = DB(); if not p then return end
-                p.secondary.textR, p.secondary.textG, p.secondary.textB = r, g, b
-                RefreshClass()
-            end,
+            textColorGet,
+            textColorSet,
             false, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -8, 0)
         rgn._lastInline = swatch
@@ -1262,18 +1582,20 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         end
         EllesmereUI.RegisterWidgetRefresh(UpdateSwatchDis)
         UpdateSwatchDis()
-        AddFormTextBtn(rgn, swatch, function() return DB() and DB().secondary end, RefreshClass)
+        AddTextForms(swatch)
     end
 
 		-- class settings [start]
     -- Threshold & Hash Lines (row 5 slot 2): the shared editor, given the class resource's own rules
+    ns.ERB_ThresholdCompare(classColorRow._rightRegion, cfg, "thresholdCount")
     if not EllesmereUI._prebuilding then
         local settingsRgn = classColorRow._rightRegion
         -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
         EllesmereUI.SpecOverrides_AttachEditLock(settingsRgn,
-            "Thresholds have their own per-spec system and can't be edited while editing a spec group")
+            EllesmereUI.IS_FOREVER and "Thresholds have their own per-class system and can't be edited while editing a class group" or "Thresholds have their own per-spec system and can't be edited while editing a spec group")
 
         -- Vengeance soul fragments and the Prot Ignore Pain bar are SECRET values, so recoloring text cannot work there
+        local ES_CEILING_TIP = "Brewmaster Monk Extended Stagger Bar is on: its Scale decides how far the bar fills."
         local TI_BLOCK_TIP = "Not available for this spec: Vengeance soul fragments and the Protection Ignore Pain bar use secret values that can't be read into a text color, so recoloring the text would have no effect."
         local function HasSpec(ent, id)
             local ids = ent and ent.specIDs
@@ -1453,6 +1775,8 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                 -- "Recolor text instead" no-ops for secret resources (Vengeance soul fragments, Prot Ignore Pain bar)
                 if isVengeance or (isIgnorePain and c.protIgnorePainBar) then r.textBlock = EllesmereUI.L(TI_BLOCK_TIP) end
                 r.barInput = isStagger
+                -- Extended Stagger's Scale owns the ceiling; the stored value returns when it is off
+                if isStagger and c.brewExtendedStaggerBar then r.barBlock = EllesmereUI.L(ES_CEILING_TIP) end
             end,
         })
     end
@@ -1486,22 +1810,25 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                       RebuildClass()
                   end }); y = y - h
             -- Custom recharge color inline swatch
+            local runesRechargeColorGet = function()
+                local c = cfg(); if not c then return 0.5, 0.5, 0.5, 1 end
+                return c.runesRechargeR or 0.5, c.runesRechargeG or 0.5, c.runesRechargeB or 0.5, c.runesRechargeA or 1
+            end
+            local runesRechargeColorSet = function(r, g, b, a)
+                local c = cfg(); if not c then return end
+                c.runesRechargeR = r
+                c.runesRechargeG = g
+                c.runesRechargeB = b
+                c.runesRechargeA = a
+                SmoothRefresh()
+            end
+            EllesmereUI.PrebuildSwatchCapture(simpleRuneRow._leftRegion, runesRechargeColorGet, runesRechargeColorSet, true)
             if not EllesmereUI._prebuilding then
                 local rgn = simpleRuneRow._leftRegion
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, simpleRuneRow:GetFrameLevel() + 3,
-                    function()
-                        local c = cfg(); if not c then return 0.5, 0.5, 0.5, 1 end
-                        return c.runesRechargeR or 0.5, c.runesRechargeG or 0.5, c.runesRechargeB or 0.5, c.runesRechargeA or 1
-                    end,
-                    function(r, g, b, a)
-                        local c = cfg(); if not c then return end
-                        c.runesRechargeR = r
-                        c.runesRechargeG = g
-                        c.runesRechargeB = b
-                        c.runesRechargeA = a
-                        SmoothRefresh()
-                    end, true, EllesmereUI.INLINE_SWATCH_SIZE)
+                    runesRechargeColorGet,
+                    runesRechargeColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 local swatchBlock = CreateFrame("Frame", nil, swatch)
@@ -1560,21 +1887,24 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   end },
                 { type = "label", text = "" }); y = y - h
             -- Overflow color inline swatch
+            local enhanceOverflowColorGet = function()
+                local c = cfg(); if not c then return 1, 0.6, 0.2, 1 end
+                return c.enhanceOverflowR or 1, c.enhanceOverflowG or 0.6, c.enhanceOverflowB or 0.2, 1
+            end
+            local enhanceOverflowColorSet = function(r, g, b)
+                local c = cfg(); if not c then return end
+                c.enhanceOverflowR = r
+                c.enhanceOverflowG = g
+                c.enhanceOverflowB = b
+                SmoothRefresh()
+            end
+            EllesmereUI.PrebuildSwatchCapture(enhRow._leftRegion, enhanceOverflowColorGet, enhanceOverflowColorSet)
             if not EllesmereUI._prebuilding then
                 local rgn = enhRow._leftRegion
                 local swatch = EllesmereUI.BuildColorSwatch(
                     rgn, enhRow:GetFrameLevel() + 3,
-                    function()
-                        local c = cfg(); if not c then return 1, 0.6, 0.2, 1 end
-                        return c.enhanceOverflowR or 1, c.enhanceOverflowG or 0.6, c.enhanceOverflowB or 0.2, 1
-                    end,
-                    function(r, g, b)
-                        local c = cfg(); if not c then return end
-                        c.enhanceOverflowR = r
-                        c.enhanceOverflowG = g
-                        c.enhanceOverflowB = b
-                        SmoothRefresh()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    enhanceOverflowColorGet,
+                    enhanceOverflowColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 local function UpdateEnhSwatchVis()

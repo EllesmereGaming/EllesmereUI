@@ -55,14 +55,9 @@ end
 
 -- Which spellbook knows a spell: "pet" (a summoned demon), "player", or nil.
 local function KickBank(spellId)
-    if C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook then
-        if Enum and Enum.SpellBookSpellBank
-            and C_SpellBook.IsSpellKnownOrInSpellBook(spellId, Enum.SpellBookSpellBank.Pet) then
-            return "pet"
-        elseif C_SpellBook.IsSpellKnownOrInSpellBook(spellId) then
-            return "player"
-        end
-    elseif IsSpellKnown and IsSpellKnown(spellId) then
+    if C_SpellBook.IsSpellKnownOrInSpellBook(spellId, Enum.SpellBookSpellBank.Pet) then
+        return "pet"
+    elseif C_SpellBook.IsSpellKnownOrInSpellBook(spellId) then
         return "player"
     end
 end
@@ -321,6 +316,14 @@ function EllesmereUI.AttachSecureUnitMenu(frame)
     frame:SetAttribute("*macrotext2", menuMacros[proxy])
     frame:SetAttribute("*clickbutton2", nil)
     return proxy
+end
+
+-- The interrupt lookup below serves the modules that draw enemy cast bars; a
+-- standalone build of another one has only the click and menu helpers above.
+do
+    local host = ...
+    if type(host) == "string" and host:find("Standalone") and host ~= "EllesmereUINameplates"
+       and host ~= "EllesmereUIUnitFrames" and host ~= "EllesmereUIMythicTimer" then return end
 end
 
 local kickFrame = CreateFrame("Frame")

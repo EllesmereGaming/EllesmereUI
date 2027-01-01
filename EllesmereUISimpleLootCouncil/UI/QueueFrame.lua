@@ -656,7 +656,8 @@ local function Build(host)
     P.Point(bagPanel, "BOTTOMLEFT", host.window, "BOTTOMLEFT", S.size.PAD, host.railBottom)
     P.Size(bagPanel, host.railWidth, nil)
     bagPanel.slcWidth = host.railWidth
-    S.Panel(bagPanel, S.color.rail, nil, S.radius.MD, S.color.rule)
+    local bagFill, _, bagBorder = S.Panel(bagPanel, S.color.rail, nil, S.radius.MD, S.color.rule)
+    S.SkinSidebar(host.window, bagPanel, bagFill, bagBorder, host.railGap)
 
     local bagCursor = L.Cursor(bagPanel, { x = inset, top = inset })
     bagTitle = bagCursor:Add(L.Section, T["Your bags"], { font = S.fontHeading })

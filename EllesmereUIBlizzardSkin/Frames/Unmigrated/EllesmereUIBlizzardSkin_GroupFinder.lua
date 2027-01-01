@@ -288,7 +288,10 @@ local function SkinCheckbox(cb)
             -- boolean-testing it throws. Bind the tick straight off the secret
             -- via the boolean-accepting alpha setter; the wash tracks hover
             -- only while the state is unreadable.
-            if tick.SetAlphaFromBoolean then
+            -- 12.2 UNTAGGED [CheckButton:GetChecked]: a state no setter takes
+            -- leaves the tick's last look. Once tagged, drop the IS_122 half.
+            if tick.SetAlphaFromBoolean and (EllesmereUI.IS_122 ~= true
+               or EllesmereUI.SecretTakes("GetChecked", "Toggle", checked)) then
                 tick:Show()
                 tick:SetAlphaFromBoolean(checked, 1, 0)
             end
@@ -1125,6 +1128,13 @@ local function Skin_Challenges()
     SquareDungeonIcons()
 end
 
+-- QoL Keystone Window Buttons
+function EllesmereUI._SkinKeystoneButton(btn)
+    if not SkinEnabled() then return end
+    if not Theme.bgR then ResolveTheme() end
+    SkinButton(btn)
+end
+
 -- PvP tab (PVPUIFrame, Blizzard_PVPUI -- separate LoD addon): the D&R
 -- treatment mirrored. Category rail buttons share SkinCategoryButton; panels
 -- stripped so the shell backdrop shows through.
@@ -1141,6 +1151,112 @@ local function UpdatePVPCategorySelection()
             d.selWash:SetShown((sel == i or sel == btn) and true or false)
         end
     end
+end
+
+-- The queue lists themselves: flat buttons, role checkboxes, the Conquest bar
+-- and the honor panel. Art is cleared, not faded: Blizzard sets its alpha again
+-- on every update, but not its files.
+-- A Conquest bar keeps the game's fill, whose color says what it counts.
+local function ClearArt(t) if t then t:SetTexture(nil) end end
+
+local function SkinPVPQueueButton(btn)
+    if not btn then return end
+    local d = GetFFD(btn)
+    if d.bg then return end
+    ClearArt(btn:GetNormalTexture())
+    ClearArt(btn:GetPushedTexture())
+    ClearArt(btn:GetHighlightTexture())
+    btn.SelectedTexture:SetBlendMode("BLEND")
+    btn.SelectedTexture:SetColorTexture(1, 1, 1, 0.1)
+    local bg = SolidTex(btn, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
+    bg:SetAllPoints(btn)
+    d.bg = bg
+    AddBorder(btn)
+    local hover = SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0.06)
+    hover:SetAllPoints(btn)
+end
+
+-- A row of the "Specific" lists. The rows touch each other, so the look sits
+-- a little inside them.
+local function SkinPVPListRow(row)
+    local d = GetFFD(row)
+    if d.bg then return end
+    ClearArt(row.Bg)
+    ClearArt(row.Border)
+    ClearArt(row:GetHighlightTexture())
+    local body = CreateFrame("Frame", nil, row)
+    body:SetPoint("TOPLEFT", row, "TOPLEFT", 2, -1)
+    body:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -2, 1)
+    AddBorder(body)
+    local bg = SolidTex(row, "BACKGROUND", Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
+    bg:SetAllPoints(body)
+    d.bg = bg
+    row.SelectedTexture:SetBlendMode("BLEND")
+    row.SelectedTexture:SetColorTexture(1, 1, 1, 0.1)
+    row.SelectedTexture:SetAllPoints(body)
+    local hover = SolidTex(row, "HIGHLIGHT", 1, 1, 1, 0.06)
+    hover:SetAllPoints(body)
+    row.Icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+end
+
+local function SkinPVPListRows(box)
+    if not box then return end
+    local d = GetFFD(box)
+    if d.rowsHooked then return end
+    d.rowsHooked = true
+    ScrollUtil.AddInitializedFrameCallback(box, function(_, row) SkinPVPListRow(row) end, nil, false)
+    box:ForEachFrame(SkinPVPListRow)
+end
+
+local function SkinPVPConquestBar(bar)
+    if not bar then return end
+    local d = GetFFD(bar)
+    if d.bg then return end
+    ClearArt(bar.Border)
+    ClearArt(bar.Background)
+    local bg = SolidTex(bar, "BACKGROUND", 0.10, 0.10, 0.10, 0.9, -8)
+    bg:SetAllPoints(bar)
+    d.bg = bg
+    WSkin.AddBorder(bar)  -- under the reward ring and the lock, which cross its edge
+end
+
+local PVP_BUTTONS = {
+    bonus = { "RandomBGButton", "RandomEpicBGButton", "Arena1Button", "BrawlButton", "BrawlButton2" },
+    rated = { "RatedSoloShuffle", "RatedBGBlitz", "Arena2v2", "Arena3v3", "RatedBG" },
+}
+local function SkinPVPPanel(panel)
+    if not panel then return end
+    local icons = panel.RoleList and panel.RoleList.RoleIcons
+    for i = 1, icons and #icons or 0 do SkinCheckbox(icons[i].checkButton) end
+    SkinPVPConquestBar(panel.ConquestBar)
+end
+
+local function SkinPVPLists()
+    local honor, rated, training = _G.HonorFrame, _G.ConquestFrame, _G.TrainingGroundsFrame
+    SkinPVPPanel(honor)
+    SkinPVPPanel(rated)
+    SkinPVPPanel(training)
+    if honor then
+        local bonus = honor.BonusFrame
+        if bonus then
+            for _, key in ipairs(PVP_BUTTONS.bonus) do SkinPVPQueueButton(bonus[key]) end
+            if bonus.ShadowOverlay then bonus.ShadowOverlay:SetAlpha(0) end
+        end
+        SkinPVPListRows(honor.SpecificScrollBox)
+    end
+    if rated then
+        for _, key in ipairs(PVP_BUTTONS.rated) do SkinPVPQueueButton(rated[key]) end
+        if rated.ShadowOverlay then rated.ShadowOverlay:SetAlpha(0) end
+    end
+    if training then
+        local list = training.BonusTrainingGroundList
+        local buttons = list and list.BonusTrainingGroundButtons
+        for i = 1, buttons and #buttons or 0 do SkinPVPQueueButton(buttons[i]) end
+        local specific = training.SpecificTrainingGroundList
+        SkinPVPListRows(specific and specific.ScrollBox)
+    end
+    local inset = _G.PVPQueueFrame and _G.PVPQueueFrame.HonorInset
+    if inset then FadeInset(inset) end
 end
 
 local function Skin_PVP()
@@ -1210,9 +1326,9 @@ local function Skin_PVP()
             -- Leftover scenic art the panel sweep does not reach by region.
             if bonus.ShadowOverlay and bonus.ShadowOverlay.SetAlpha then bonus.ShadowOverlay:SetAlpha(0) end
             if bonus.WorldBattlesTexture and bonus.WorldBattlesTexture.SetAlpha then bonus.WorldBattlesTexture:SetAlpha(0) end
-            if bonus.RandomTrainingGroundButton then SkinButton(bonus.RandomTrainingGroundButton) end
         end
     end
+    SkinPVPLists()
 end
 
 -- Selection/repaint hooks for the PvP tab; installable only once its addon

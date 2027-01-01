@@ -58,7 +58,8 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
     --  Bar 10 / Moonkin Form caution
     -----------------------------------------------------------------------
     -- Action page 10 (Bar 10's slots) is also the Druid Moonkin Form bonus bar, so editing either edits both. Shown for all classes; text self-qualifies.
-    if SelectedKey() == "Bar10" then
+    -- Not on WoW Forever, where Moonkin Form has no bonus bar.
+    if SelectedKey() == "Bar10" and not EllesmereUI.IS_FOREVER and not EllesmereUI._prebuilding then
         local PP = EllesmereUI.PanelPP
         local PAD = EllesmereUI.CONTENT_PAD
         local warnW = parent:GetWidth() - PAD * 2
@@ -129,6 +130,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                   if EAB.ClearVisToggleOverride then EAB:ClearVisToggleOverride(SelectedKey()) end
                   if EAB.RebuildVisToggleBindings then EAB:RebuildVisToggleBindings() end
                   EAB:RefreshRuntimeVisibility()
+                  EAB._UpdateSpellbookNeverBars()  -- an open spellbook shows the bar past its new mode
                   EAB:RefreshMouseover()
                   EAB:ApplyCombatVisibility()
                   RefreshPageCycle()
@@ -141,6 +143,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                   EAB:_RefreshSoftTargetGate()
                   EAB:UpdateHousingVisibility()
                   EAB:ApplyCombatVisibility()
+                  EAB._UpdateSpellbookNeverBars()  -- and past a rule just ticked
               end },
             -- The placeholder the Visibility Extras checklist replaces. Its getter
             -- reads the three keys the checklist writes, so the Spec Overrides
@@ -156,10 +159,14 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
               end,
               setValue=function() end });  y = y - h
 
+        if ns.ABO_BarSpellsCompare then ns.ABO_BarSpellsCompare(visRow1._leftRegion) end
         do
             local rgn = visRow1._leftRegion
+            -- A bar takes the copied Visibility at once, whatever its toggle key had
+            -- set, as after a pick in its own list.
             local function CopyTo(key, src)
                 CopyVisibilitySettings(EAB.db.profile.bars[key], src, key)
+                EAB:ClearVisToggleOverride(key)
             end
             EllesmereUI.BuildSyncIcon({
                 region  = rgn,
@@ -167,7 +174,9 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 onClick = function()
                     local src = SB()
                     for _, key in ipairs(GROUP_BAR_ORDER) do CopyTo(key, src) end
+                    EAB:RebuildVisToggleBindings()
                     EAB:RefreshRuntimeVisibility()
+                    EAB._UpdateSpellbookNeverBars()
                     EAB:RefreshMouseover()
                     EAB:ApplyCombatVisibility()
                     RefreshPageCycle()
@@ -190,7 +199,9 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                     onApply       = function(checkedKeys)
                         local src = SB()
                         for _, key in ipairs(checkedKeys) do CopyTo(key, src) end
+                        EAB:RebuildVisToggleBindings()
                         EAB:RefreshRuntimeVisibility()
+                        EAB._UpdateSpellbookNeverBars()
                         EAB:RefreshMouseover()
                         EAB:ApplyCombatVisibility()
                         RefreshPageCycle()
@@ -199,7 +210,7 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 },
             })
         end
-        if not EllesmereUI._prebuilding then
+        do
             local rgn = visRow1._rightRegion
             -- Show During Drag applies only while THIS bar's visibility is Never
             -- (other modes already surface during a drag); the item is always
@@ -225,41 +236,45 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 { key = "dragShow", label = "Show During Drag",
                   lockedFn = NeverOnly,
                   lockedTooltip = function() return EllesmereUI.DisabledTooltip("Visibility set to Never") end },
-                { key = "mouseoverShowAll", label = "Show All Bars on Mouseover",
+                { key = "mouseoverShowAll", label = "Show All Bars on Mouseover", cmpShared = true,
                   lockedFn = function() return not AnyMouseoverBar() end,
                   lockedTooltip = "This option requires a bar set to Mouseover" },
             }
-            if rgn._control then rgn._control:Hide() end
-            -- Wider than the standard 170: its longest rows ("Show When Spellbook
-            -- Is Open") must fit on the closed button and in the list.
-            local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                rgn, 240, rgn:GetFrameLevel() + 2, items,
-                function(k)
-                    if k == "mouseoverShowAll" then
-                        return EAB.db.profile.mouseoverShowAll and true or false
-                    end
-                    return SB()[k] == true
-                end,
-                function(k, v)
-                    if k == "spellbookShow" then
-                        SB().spellbookShow = v or nil
-                        -- Resync drops/replants the override live (covers
-                        -- toggling while the spellbook is already open).
-                        EAB._UpdateSpellbookNeverBars(true)
-                    elseif k == "dragShow" then
-                        SB().dragShow = v
-                        -- The Apply Visibility link compares this setting.
-                        EllesmereUI:RefreshPage()
-                    else
-                        EAB.db.profile.mouseoverShowAll = v
-                    end
-                end, nil, nil, nil, nil, nil,
-                -- Spec Overrides see each click as it happens (the slot's capture).
-                { undo = true, notifyWrites = true, dimLocked = true })
-            PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-            rgn._control = cbDD
-            rgn._lastInline = nil
-            EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+            local function ExtrasGet(k)
+                if k == "mouseoverShowAll" then
+                    return EAB.db.profile.mouseoverShowAll and true or false
+                end
+                return SB()[k] == true
+            end
+            -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+            EllesmereUI.CompareCheckItems(rgn, VIS_EXTRAS, items, ExtrasGet)
+            if not EllesmereUI._prebuilding then
+                if rgn._control then rgn._control:Hide() end
+                -- Wider than the standard 170: its longest rows ("Show When Spellbook
+                -- Is Open") must fit on the closed button and in the list.
+                local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                    rgn, 240, rgn:GetFrameLevel() + 2, items, ExtrasGet,
+                    function(k, v)
+                        if k == "spellbookShow" then
+                            SB().spellbookShow = v or nil
+                            -- Resync drops/replants the override live (covers
+                            -- toggling while the spellbook is already open).
+                            EAB._UpdateSpellbookNeverBars(true)
+                        elseif k == "dragShow" then
+                            SB().dragShow = v
+                            -- The Apply Visibility link compares this setting.
+                            EllesmereUI:RefreshPage()
+                        else
+                            EAB.db.profile.mouseoverShowAll = v
+                        end
+                    end, nil, nil, nil, nil, nil,
+                    -- Spec Overrides see each click as it happens (the slot's capture).
+                    { undo = true, notifyWrites = true, dimLocked = true })
+                PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+                rgn._control = cbDD
+                rgn._lastInline = nil
+                EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+            end
         end
     end
 
@@ -361,15 +376,17 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
             "Fades the bar while a condition you check holds, such as combat or a target.",
             words)
     end
+    -- The opacity the slider shows for a bar, in percent. A Mouseover bar rests
+    -- at mouseoverAlpha 0 and keeps its own opacity in _savedBarAlpha.
+    local function ShownOpacity(bs)
+        if bs.mouseoverEnabled then
+            return floor((bs._savedBarAlpha or 1) * 100 + 0.5)
+        end
+        return floor((bs.mouseoverAlpha or 1) * 100 + 0.5)
+    end
     row, h = W:DualRow(parent, y,
         { type="slider", text="Bar Opacity", min=0, max=100, step=5,
-          getValue=function()
-              local bs = SB()
-              if bs.mouseoverEnabled then
-                  return floor((bs._savedBarAlpha or 1) * 100 + 0.5)
-              end
-              return floor((bs.mouseoverAlpha or 1) * 100 + 0.5)
-          end,
+          getValue=function() return ShownOpacity(SB()) end,
           setValue=function(v)
               local bs = SB()
               if bs.mouseoverEnabled then
@@ -377,7 +394,13 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                   -- The Advanced Fade layer rests on this value.
                   if EAB.AdvancedFadeOn(bs) then
                       EAB:RefreshCustomFadeForBar(SelectedKey(), false)
+                  else
+                      -- The bar can be on screen without a hover (an Always
+                      -- override, another matched Visibility mode).
+                      EAB:RefreshMouseover()
                   end
+                  -- The Apply Bar Opacity link compares this value.
+                  EllesmereUI:RefreshPage()
               else
                   SSet("mouseoverAlpha", v / 100, function(k) EAB:ApplyBarOpacity(k) end)
               end
@@ -396,24 +419,26 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
     local fadeRow = row
     do
         local rgn = row._leftRegion
+        local function ApplyOpacityTo(keys)
+            local v = ShownOpacity(SB()) / 100
+            for _, key in ipairs(keys) do
+                local bs = EAB.db.profile.bars[key]
+                bs[bs.mouseoverEnabled and "_savedBarAlpha" or "mouseoverAlpha"] = v
+                EAB:ApplyBarOpacity(key)
+            end
+            -- ApplyBarOpacity leaves Mouseover bars alone: this repaints the ones
+            -- another matched Visibility mode shows right now.
+            EAB:RefreshMouseover(true)
+            EllesmereUI:RefreshPage()
+        end
         EllesmereUI.BuildSyncIcon({
             region  = rgn,
             tooltip = "Apply Bar Opacity to all Bars",
-            onClick = function()
-                local v = SB().mouseoverAlpha or 1
-                for _, key in ipairs(GROUP_BAR_ORDER) do
-                    EAB.db.profile.bars[key].mouseoverAlpha = v
-                    EAB:ApplyBarOpacity(key)
-                end
-                EllesmereUI:RefreshPage()
-            end,
+            onClick = function() ApplyOpacityTo(GROUP_BAR_ORDER) end,
             isSynced = function()
-                local cur = SB()
-                local v = cur.mouseoverEnabled and 1 or (cur.mouseoverAlpha or 1)
+                local v = ShownOpacity(SB())
                 for _, key in ipairs(GROUP_BAR_ORDER) do
-                    local bs = EAB.db.profile.bars[key]
-                    local bv = bs.mouseoverEnabled and 1 or (bs.mouseoverAlpha or 1)
-                    if bv ~= v then return false end
+                    if ShownOpacity(EAB.db.profile.bars[key]) ~= v then return false end
                 end
                 return true
             end,
@@ -422,28 +447,23 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 elementKeys   = GROUP_BAR_ORDER,
                 elementLabels = SHORT_LABELS,
                 getCurrentKey = function() return SelectedKey() end,
-                onApply       = function(checkedKeys)
-                    local v = SB().mouseoverAlpha or 1
-                    for _, key in ipairs(checkedKeys) do
-                        EAB.db.profile.bars[key].mouseoverAlpha = v
-                        EAB:ApplyBarOpacity(key)
-                    end
-                    EllesmereUI:RefreshPage()
-                end,
+                onApply       = ApplyOpacityTo,
             },
         })
     end
 
     do
         local rgn = fadeRow._rightRegion
+        local function FadeGet(k)
+            local c = SB().advancedFadeConditions
+            return type(c) == "table" and c[k] == true
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(rgn, "Advanced Fade", fadeItems, FadeGet)
         if not EllesmereUI._prebuilding then
         if rgn._control then rgn._control:Hide() end
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 170, rgn:GetFrameLevel() + 2, fadeItems,
-            function(k)
-                local c = SB().advancedFadeConditions
-                return type(c) == "table" and c[k] == true
-            end,
+            rgn, 170, rgn:GetFrameLevel() + 2, fadeItems, FadeGet,
             function(k, v)
                 local bs = SB()
                 if type(bs.advancedFadeConditions) ~= "table" then bs.advancedFadeConditions = {} end
@@ -816,22 +836,35 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                 growDirValues = { left = "Left", right = "Right", center = "Centered" }
                 growDirOrder  = { "left", "right", "center" }
             end
+            local cogRows = {
+                { type="dropdown", label="Grow Direction",
+                  values=growDirValues, order=growDirOrder,
+                  get=function()
+                      local val = SVal("growDirection", "up")
+                      if not growDirValues[val] then return "center" end
+                      return val
+                  end,
+                  set=function(v)
+                      SSet("growDirection", v, function(k) EAB:ApplyIconRowOverrides(k) end)
+                      SUpdatePreviewAndResize()
+                  end },
+            }
+            -- Stance and pet buttons never hold a flyout.
+            local barInfo = BAR_LOOKUP[SelectedKey()]
+            if barInfo and not barInfo.isStance and not barInfo.isPetBar then
+                cogRows[#cogRows + 1] = { type="dropdown", label="Flyout Direction",
+                  tooltip="Which side spell flyouts on this bar open to. Auto follows the bar's orientation and position.",
+                  values={ auto="Auto", up="Up", down="Down", left="Left", right="Right" },
+                  order={ "auto", "up", "down", "left", "right" },
+                  get=function() return SVal("flyoutDirection", "auto") end,
+                  set=function(v)
+                      SSet("flyoutDirection", v, function(k) EAB:ApplyIconRowOverrides(k) end)
+                  end }
+            end
             EllesmereUI.BuildInlineCog(rightRgn, {
                 title = "Row Settings",
                 anchorTo = rightRgn._control,
-                rows = {
-                    { type="dropdown", label="Grow Direction",
-                      values=growDirValues, order=growDirOrder,
-                      get=function()
-                          local val = SVal("growDirection", "up")
-                          if not growDirValues[val] then return "center" end
-                          return val
-                      end,
-                      set=function(v)
-                          SSet("growDirection", v, function(k) EAB:ApplyIconRowOverrides(k) end)
-                          SUpdatePreviewAndResize()
-                      end },
-                },
+                rows = cogRows,
             })
         end
 
@@ -852,7 +885,8 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                   setValue=function(v)
                       EAB:SetOrientationForBar(SelectedKey(), not v)
                       SUpdatePreviewAndResize()
-                      EllesmereUI:RefreshPage()
+                      -- Full rebuild: the Row Settings cog's Grow Direction list follows the orientation.
+                      EllesmereUI:RefreshPage(true)
                   end },
                 { type="dropdown", text="Icon Order",
                   values={ default="Default", reversed="Reversed", TOPLEFT="Top Left", TOPRIGHT="Top Right", BOTTOMLEFT="Bottom Left", BOTTOMRIGHT="Bottom Right" },

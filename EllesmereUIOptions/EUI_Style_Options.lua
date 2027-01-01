@@ -99,10 +99,6 @@ local function ChatProfile()
     local d = _G._ECHAT_DB
     return d and d.profile and d.profile.chat
 end
-local function FriendsProfile()
-    local d = _G._EFR_DB
-    return d and d.profile and d.profile.friends
-end
 -- The Skyriding HUD keeps its own per-profile DB inside Blizz UI Enhanced
 -- (created at PLAYER_LOGIN, even while the HUD itself is off).
 local function DragonRidingProfile()
@@ -186,12 +182,32 @@ local FOREVER_LATCH = {
 
 local MODULES = {}
 local BY_KEY  = {}
+
+-- The setup wizard's Finish (BlizzStyle.ApplyAll's `off`), set for that run
+-- alone: the folders of the modules the player ticked that are off this session
+-- and load at the wizard's reload. Such a module is read and written in its
+-- table in the active profile, made when missing.
+local offFolders
+-- Where that table keeps the flags, when not at its top.
+local STORED_SUB = { playerauras = "playerAuraBars", castbar = "castBar", minimap = "minimap",
+    damagemeters = "dm", questtracker = "questTracker", chat = "chat" }
+local function StoredProfile(key, folder)
+    if not (offFolders and offFolders[folder]) then return nil end
+    local p = EllesmereUI._SetupWizard._Layout.Prof(
+        key == "dragonriding" and "EllesmereUIDragonRiding" or folder, true)
+    local sub = STORED_SUB[key]
+    if not sub then return p end
+    if type(p[sub]) ~= "table" then p[sub] = {} end
+    return p[sub]
+end
+
 -- onEnable (optional): the style's defaults, run on the profile the first
 -- time the module switches to that stock style (before the reload) as
 -- onEnable(p, styleKey, isForever): styleKey is "blizzard" or "classic" (the
 -- WoW Forever variant passes "blizzard" with isForever true). A later visit
 -- loads the style's saved slot instead (see the per-style slots below).
-local function Register(key, folder, display, profileFn, flag, classicFlag, activeFnName, onEnable)
+local function Register(key, folder, display, loadedProfileFn, flag, classicFlag, activeFnName, onEnable)
+    local function profileFn() return loadedProfileFn() or StoredProfile(key, folder) end
     -- The Forever sibling flag, on the Forever client only.
     local foreverFlag = IS_FOREVER and (flag:gsub("Blizzard", "Forever", 1)) or nil
     local get, set = FlagAccessors(profileFn, flag, classicFlag, foreverFlag)
@@ -311,7 +327,10 @@ Register("damagemeters", "EllesmereUIDamageMeters",    "Damage Meters",
 -- Forever Essentials is disabled.
 if EllesmereUI.IS_FOREVER then
 local function TMStore(create)
-    if not NS("EllesmereUIForeverEssentials") or not EllesmereUIDB then return nil end
+    if not EllesmereUIDB then return nil end
+    if not (NS("EllesmereUIForeverEssentials") or (offFolders and offFolders.EllesmereUIForeverEssentials)) then
+        return nil
+    end
     local t = EllesmereUIDB.threatMeter
     if type(t) ~= "table" then
         if not create then return nil end
@@ -328,7 +347,16 @@ Register("threatmeter",  "EllesmereUIForeverEssentials", "Threat Meter",
     -- Classic's at login for a table that arrives already switched).
     function(p, styleKey, isForever)
         local fe = NS("EllesmereUIForeverEssentials")
-        if fe and fe.TM_SeedStock then fe.TM_SeedStock(p, styleKey, isForever) end
+        if fe and fe.TM_SeedStock then
+            fe.TM_SeedStock(p, styleKey, isForever)
+        elseif not fe and styleKey == "blizzard" and not p.blizzBgAlphaSeeded then
+            -- Off this session (offFolders): the lighter window here, as its
+            -- login runs Classic's seed alone.
+            p.blizzBgAlphaSeeded = true
+            if type(p.appearance) ~= "table" then p.appearance = {} end
+            if type(p.appearance.colors) ~= "table" then p.appearance.colors = {} end
+            p.appearance.colors.bgAlpha = isForever and 0.65 or 0.4
+        end
     end)
 BY_KEY.threatmeter.get = FlagAccessors(function() return TMStore(false) end, "useBlizzardStyle", "useClassicStyle",
     BY_KEY.threatmeter.foreverFlag)
@@ -336,17 +364,20 @@ BY_KEY.threatmeter.enableName = "Forever Essentials"
 end
 Register("questtracker", "EllesmereUIQuestTracker",    "Quest Tracker",
     QTProfile, "useBlizzardStyle", "useClassicStyle", "QT_Style")
--- WoW Forever: a switch to the EllesmereUI look or the WoW Forever look turns
--- our own quest tracker on (owner 2026-11-29: "EUI enable quest tracker should
--- be on by default if a user activates the wow forever or ellesmereui theme"),
--- through its toggle's own write, which the toggle can turn off again later.
--- Blizzard Style and Classic WoW UI leave the pick as it is.
-if IS_FOREVER then
-    BY_KEY.questtracker.onSwitch = function(p, to)
-        local n = NS("EllesmereUIQuestTracker")
-        if (to == "eui" or to == "forever") and n and n.SetCustomTrackerWanted then
-            n.SetCustomTrackerWanted(p, true)
-        end
+-- A switch to the EllesmereUI look or the WoW Forever look turns our own
+-- quest tracker on (owner 2026-11-29: "EUI enable quest tracker should be on
+-- by default if a user activates the wow forever or ellesmereui theme"; on
+-- retail too, owner 2026-12-08), through its toggle's own write, which the
+-- toggle can turn off again later. Blizzard Style and Classic WoW UI leave
+-- the pick as it is.
+BY_KEY.questtracker.onSwitch = function(p, to)
+    local n = NS("EllesmereUIQuestTracker")
+    if to ~= "eui" and to ~= "forever" then return end
+    if n and n.SetCustomTrackerWanted then
+        n.SetCustomTrackerWanted(p, true)
+    elseif not n then
+        -- Off this session (StoredProfile): what that function saves.
+        p.customTracker, p.customTrackerPick = nil, to == "forever" or nil
     end
 end
 Register("chat",         "EllesmereUIChat",            "Chat",
@@ -401,9 +432,6 @@ if not EllesmereUI.IS_FOREVER then
 Register("dragonriding", "EllesmereUIBlizzardSkin",    "Skyriding HUD",
     DragonRidingProfile, "useBlizzardStyle", "useClassicStyle", "EDR_Style")
 BY_KEY.dragonriding.enableName = "Blizzard Skins+"
--- The Friends List module never loads on WoW Forever (no row there).
-Register("friends",      "EllesmereUIFriends",         "Friends List",
-    FriendsProfile, "useBlizzardStyle", "useClassicStyle", "FR_Style")
 end
 
 -------------------------------------------------------------------------------
@@ -489,7 +517,8 @@ local SLOT_KEYS = {
                               "healAbsorbStyle", "party_healAbsorbStyle",
                               "partyFrameStyle", "partyKitScale", "partyKitSpacing",
                               "partyKitDebuffSize", "partyKitDebuffX", "partyKitDebuffY",
-                              "partyKitBuffSize", "partyKitBuffX", "partyKitBuffY", "partyKitBuffAnchor" },
+                              "partyKitBuffSize", "partyKitBuffX", "partyKitBuffY", "partyKitBuffAnchor",
+                              "partyKitBuffAnchorRoom" },
                      seededBy = function(key)
                          if key == "partyFrameStyle" or key:find("^partyKit") then return true end
                          return "stockRaidSeeded"
@@ -902,10 +931,15 @@ local function WholeUIWindowsPending(styleKey)
     local swap = EllesmereUI.SwapWindowSkinStyle
     return swap ~= nil and swap(styleKey, true, InferredStockStyle())
 end
-local function ApplyWholeUIWindows(styleKey, legacy)
+-- offNow: Blizzard Skins+ is off this session and loads at the reload, where it
+-- swaps its windows to the look recorded here.
+local function ApplyWholeUIWindows(styleKey, legacy, offNow)
     local swap = EllesmereUI.SwapWindowSkinStyle
-    if not swap then return end
-    swap(styleKey, false, legacy or InferredStockStyle())
+    if swap then
+        swap(styleKey, false, legacy or InferredStockStyle())
+    elseif not offNow then
+        return
+    end
     local prof = EllesmereUI.GetActiveProfileData()
     if prof then prof.windowSkinLook = styleKey end
 end
@@ -918,17 +952,22 @@ end
 -- profile (disabled at the picker) is left alone. The first-install stamp
 -- is its callers' to settle. Takes a style key (true stands for blizzard,
 -- false for eui; "forever" only on the Forever client, eui elsewhere).
-function BlizzStyle.ApplyAll(styleKey)
+-- off (the setup wizard's, optional): see offFolders. Those modules take the
+-- look too; Classic WoW UI's seeds, which their own code holds, run as they
+-- load on it.
+function BlizzStyle.ApplyAll(styleKey, off)
     if styleKey == true then styleKey = "blizzard" elseif not STYLE_VALUES[styleKey] then styleKey = "eui" end
     local legacy = InferredStockStyle()
+    offFolders = off
     for i = 1, #MODULES do
         local m = MODULES[i]
         if m.firstInstall ~= false and SupportsStyle(m, styleKey) and m.profile() then
             SwitchModuleStyle(m, styleKey)
         end
     end
+    offFolders = nil
     ApplyWholeUIFont(styleKey, legacy)
-    ApplyWholeUIWindows(styleKey, legacy)
+    ApplyWholeUIWindows(styleKey, legacy, off and off.EllesmereUIBlizzardSkin)
 end
 -- The rendered style never changes during a session, so gating a row is a
 -- build-time decision: when a stock style is active the row is disabled
@@ -1143,7 +1182,9 @@ function _G._EUI_BuildStylePage(pageName, parent, yOffset)
         desc:SetJustifyH("CENTER")
         desc:SetWordWrap(true)
         PP.Point(desc, "TOP", title, "BOTTOM", 0, -10)
-        desc:SetText(EllesmereUI.L("Your setup and every EllesmereUI feature carry over; only the look changes. Apply a style to every module in one click, or set each module below. Changing a style reloads the UI."))
+        desc:SetText(EllesmereUI._IS_STANDALONE
+            and EllesmereUI.L("Your setup and every feature carry over; only the look changes. Changing a style reloads the UI.")
+            or EllesmereUI.L("Your setup and every EllesmereUI feature carry over; only the look changes. Apply a style to every module in one click, or set each module below. Changing a style reloads the UI."))
 
         local cards = EllesmereUI.BuildStyleCards(host, -CARDS_TOP, {
             buttonText = "Apply to All",
@@ -1204,11 +1245,20 @@ function _G._EUI_BuildStylePage(pageName, parent, yOffset)
                     applyBtn:EnableMouse(on)
                 end
             end
+            -- A standalone build lists its own module's rows alone; with none
+            -- (Blizzard Skins+ on WoW Forever: windows and font) the cards stand alone.
+            local own = 0
+            if EllesmereUI._IS_STANDALONE then
+                for i = 1, #MODULES do
+                    if Loaded(MODULES[i]) then own = own + 1 end
+                end
+                if own == 0 then return math.abs(y - 20 - (DD_TOP + 20)) end
+            end
             for styleKey, handle in pairs(cards) do
                 local items = {}
                 for i = 1, #MODULES do
                     local m = MODULES[i]
-                    if SupportsStyle(m, styleKey) then
+                    if SupportsStyle(m, styleKey) and (own == 0 or Loaded(m)) then
                         local function Off() return not Loaded(m) end
                         items[#items + 1] = { key = m.key, label = m.display, excludeFromSummaryFn = Off,
                             lockedFn = function() return Off() or PickOf(m) == styleKey end,
@@ -1220,15 +1270,18 @@ function _G._EUI_BuildStylePage(pageName, parent, yOffset)
                             end }
                     end
                 end
-                local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                    host, handle.card:GetWidth(), host:GetFrameLevel() + 3, items,
-                    function(key) return PickOf(BY_KEY[key]) == styleKey end,
-                    function(key, checked)
-                        if checked then Pick(BY_KEY[key], styleKey) end
-                    end,
-                    RefreshPicks, 10, nil, nil, nil, { undo = false, dimLocked = true })
-                PP.Point(dd, "TOP", handle.card, "BOTTOM", 0, -DD_GAP)
-                refreshers[#refreshers + 1] = ddRefresh
+                -- (No list under a look a standalone build's module does not have.)
+                if #items > 0 then
+                    local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                        host, handle.card:GetWidth(), host:GetFrameLevel() + 3, items,
+                        function(key) return PickOf(BY_KEY[key]) == styleKey end,
+                        function(key, checked)
+                            if checked then Pick(BY_KEY[key], styleKey) end
+                        end,
+                        RefreshPicks, 10, nil, nil, nil, { undo = false, dimLocked = true })
+                    PP.Point(dd, "TOP", handle.card, "BOTTOM", 0, -DD_GAP)
+                    refreshers[#refreshers + 1] = ddRefresh
+                end
             end
 
             applyBtn = CreateFrame("Button", nil, host)

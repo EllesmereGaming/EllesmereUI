@@ -141,7 +141,12 @@ function NameplateFrame:UpdateHealthValues(ease)
         UnitGetDetailedHealPrediction(unit, nil, self.hpCalculator)
         curHealth = self.hpCalculator:GetCurrentHealth()
         maxHealth = self.hpCalculator:GetMaximumHealth()
-        absorbAmt = self.hpCalculator:GetDamageAbsorbs()
+        -- 12.2 CHANGE [GetDamageAbsorbs documents no capability]: the total does.
+        if EllesmereUI.IS_122 == true then
+            absorbAmt = self.hpCalculator:GetTotalDamageAbsorbs()
+        else
+            absorbAmt = self.hpCalculator:GetDamageAbsorbs()
+        end
     else
         curHealth = UnitHealth(unit)
         maxHealth = UnitHealthMax(unit)
@@ -351,7 +356,14 @@ function NameplateFrame:UpdateHealthValues(ease)
             if UnitIsDeadOrGhost(unit) then
                 for i = 1, #lg do lg[i]:SetVertexColor(0, 0, 0, 1) end
             else
-                local ok, col = pcall(UnitHealthPercent, unit, true, curve)
+                local ok, col = true, nil
+                -- 12.2 CHANGE [UnitHealthPercent grants no Color]: the curve is read
+                -- with the plain percent, the same input the call gives it on live.
+                if EllesmereUI.IS_122 == true then
+                    col = curve:Evaluate(UnitHealthPercent(unit, true))
+                else
+                    ok, col = pcall(UnitHealthPercent, unit, true, curve)
+                end
                 if ok and col and col.GetRGBA then
                     local r, g, b, a = col:GetRGBA()
                     for i = 1, #lg do lg[i]:SetVertexColor(r, g, b, a) end
@@ -380,6 +392,7 @@ function NameplateFrame:UpdateHealthColor()
     -- path verified non-secret). Threat events fire constantly with an unchanged result, so
     -- compare against the last applied values and skip the setter. Cache nil'd in ClearUnit.
     local hr, hg, hb = GetReactionColor(unit, self._castSeen)
+    self._colorCombat = ns._reactionCombat
     -- Enemy player whose class token was redacted (instanced PvP): the token still keys
     -- C_ClassColor, Blizzard's palette as step 6 paints a readable token. The color may be
     -- secret, so it skips the skip-if-unchanged compare, goes straight to the setter and is
@@ -464,6 +477,7 @@ function NameplateFrame:UpdateHealthColor()
     local nameThreat = tcName and tcOn
     local wasNameThreat = self._threatNameOn
     self._threatNameOn = nameThreat or nil
+    if self._threatNameOn ~= wasNameThreat then ns.NP_HoldNameColor(self.name, self._threatNameOn) end
     local slotClassName = false
     if ns._npSlotClassOn then
         slotClassName = ns.NP_PaintSlotClassColors(self, unit, nameThreat)
@@ -515,6 +529,7 @@ function NameplateFrame:UpdateHealthColor()
         self._naGlowOn = naGlow
         if naGlow then
             ns.EnsureNearAggroGlow(self)
+            ns.NP_FitGlow(self.naGlowFrame, ns.GetHealthBarHeight())
             self.naGlowFrame:Show()
         elseif self.naGlowFrame then
             self.naGlowFrame:Hide()

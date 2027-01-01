@@ -27,9 +27,11 @@ local SpecInAnyGroup, SpecName = I.SpecInAnyGroup, I.SpecName
 local SpecStrandedOnEntry, OwnerGid, Cond = I.SpecStrandedOnEntry, I.OwnerGid, I.Cond
 local IsExcludedContext, RequestGoldWalk = I.IsExcludedContext, I.RequestGoldWalk
 local EnsurePanelHideHook, EnterGroupEdit = I.EnsurePanelHideHook, I.EnterGroupEdit
-local ExitGroupEdit, SetUpdateIndicator = I.ExitGroupEdit, I.SetUpdateIndicator
+local ExitGroupEdit, BankDefaultView = I.ExitGroupEdit, I.BankDefaultView
+local SetUpdateIndicator = I.SetUpdateIndicator
 local SetRefreshCardsPopup = I.SetRefreshCardsPopup
 local BmOwnerGid, DmOwnerGid = I.BmOwnerGid, I.DmOwnerGid
+local BmSessionEngage, DmSessionEngage = I.BmSessionEngage, I.DmSessionEngage
 
 -- This file's copies of shared names; Set<Name> keeps every copy current
 -- (the lists are built at the end of EllesmereUI_SpecOverrides.lua).
@@ -119,9 +121,13 @@ EllesmereUI._specOvBtnPageState = function()
     if not bmLock and not off and EllesmereUI.SpecOverrides_DmPageLocked then
         bmLock = EllesmereUI.SpecOverrides_DmPageLocked()
     end
+    -- Compare Profiles running: the page shows a profile comparison, an
+    -- override session would write into it.
+    local cmpLock = not off and EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() or false
     specBtn._ovPageDisabled = off or nil
     specBtn._ovBmLocked = bmLock or nil
-    specBtn:SetAlpha((off or bmLock) and 0.35 or 0.9)
+    specBtn._ovCmpLocked = cmpLock or nil
+    specBtn:SetAlpha((off or bmLock or cmpLock) and 0.35 or 0.9)
 end
 
 --- Draws attention to the toolbar glyph: a gold pulsing wash + ring over the
@@ -223,7 +229,7 @@ local function LockTip(dm, lockKind, lockGid)
         or EllesmereUI.L("Overrides are locked: this page's custom Buff Manager is active.")
     local second
     if lockKind == "spec" then
-        second = EllesmereUI.L("Change your spec to edit base settings or other overrides.")
+        second = EllesmereUI.IS_FOREVER and EllesmereUI.L("Play another class to edit base settings or other overrides.") or EllesmereUI.L("Change your spec to edit base settings or other overrides.")
     elseif lockKind == "cond" then
         local ag, why = EllesmereUI.Conditions_ActiveGroup()
         local leave = ag and ag.id == lockGid and LOCK_LEAVE[why]
@@ -260,16 +266,20 @@ function EllesmereUI.SpecOverrides_SetupButton(btn)
             EllesmereUI.ShowWidgetTooltip(self, PageLockTip())
             return
         end
+        if self._ovCmpLocked then
+            EllesmereUI.ShowWidgetTooltip(self, L("Not available while comparing profiles."))
+            return
+        end
         self:SetAlpha(1)
         EllesmereUI.ShowWidgetTooltip(self, L("Settings Overrides"))
     end)
     btn:SetScript("OnLeave", function(self)
-        self:SetAlpha((self._ovPageDisabled or self._ovBmLocked) and 0.35 or 0.9)
+        self:SetAlpha((self._ovPageDisabled or self._ovBmLocked or self._ovCmpLocked) and 0.35 or 0.9)
         EllesmereUI.HideWidgetTooltip()
     end)
     btn:SetScript("OnClick", function(self)
         StopButtonPulse()   -- attention served the moment it is clicked
-        if self._ovPageDisabled then return end
+        if self._ovPageDisabled or self._ovCmpLocked then return end
         if self._ovBmLocked then
             -- Blocked: explain at the icon instead of opening the dropdown.
             EllesmereUI.ShowWidgetTooltip(self, PageLockTip())
@@ -396,6 +406,7 @@ local function BuildNameIconPopup(defs, onCreate)
     -- panel is a blocker, not a stop.
     if EllesmereUI.PadCP() then p.CloseButton = cancel end
     EllesmereUI.TrackOverlay(p)
+    EllesmereUI._ModalPopup(p)
     EllesmereUI.PadHint(p, "nodepass")
     return p
 end
@@ -464,7 +475,7 @@ local function ShowNameIconPopup(specIDs, editing)
     nameIconPopup._editing = editing
     nameIconPopup._title:SetText(editing
         and string.format(L("Edit Group: %s"), editing.name or "?")
-        or L("New Spec Group"))
+        or EllesmereUI.IS_FOREVER and EllesmereUI.L("New Class Group") or L("New Spec Group"))
     nameIconPopup._createLbl:SetText(editing and L("Save") or L("Create Group"))
     nameIconPopup._nameBox:SetText(editing and (editing.name or "") or "")
     nameIconPopup._selectedIcon = nil
@@ -495,8 +506,8 @@ local function StartGroupCreation()
         db        = dummyDB,
         dbKey     = "_specOv",
         presetKey = "_specs",
-        title     = L("New Spec Group"),
-        subtitle  = L("Select the specs this group edits:"),
+        title     = EllesmereUI.IS_FOREVER and EllesmereUI.L("New Class Group") or L("New Spec Group"),
+        subtitle  = EllesmereUI.IS_FOREVER and EllesmereUI.L("Select the classes this group edits:") or L("Select the specs this group edits:"),
         buttonText = L("Next"),
         preCheckedSpecs = {},
         onConfirm = function(assignments)
@@ -520,6 +531,11 @@ end
 --  Cards popup
 -------------------------------------------------------------------------------
 local cardsPopup
+
+-- Card tooltips sit beside the popup, top-aligned with the card: a long spec
+-- list must not cover the cards. 14 = the row's 10-unit inset plus a 4-unit gap
+-- (4 px at a pixel-perfect UI scale; other UI scales and Window Scale change it).
+local CARD_TIP_ANCHOR = { anchorPoint = "TOPLEFT", anchorTo = "TOPRIGHT", anchorX = 14 }
 
 -- Card rows are pooled by position on the popup (parent._cards; parent._cardN is the
 -- next one RefreshCardsPopup lays out), and every per-card piece is re-applied here.
@@ -564,9 +580,23 @@ local function BuildCardRow(parent, y, opts)
     local name = row._nameFS
     name:SetTextColor(1, 1, 1, opts.dim and 0.55 or 0.9)
     name:SetText(opts.name)
+    -- A note under the name, which moves up for it.
+    local note = row._noteFS
+    if opts.note and not note then
+        note = EllesmereUI.MakeFont(row, 10, nil, 1, 1, 1, 0.5)
+        note:SetPoint("LEFT", icon, "RIGHT", 10, -8)
+        note:SetPoint("RIGHT", row, "RIGHT", -68, -8)
+        note:SetJustifyH("LEFT")
+        note:SetWordWrap(false)
+        row._noteFS = note
+    end
+    if note then
+        name:SetPoint("LEFT", icon, "RIGHT", 10, opts.note and 7 or 0)
+        note:SetText(opts.note or "")
+    end
     if opts.tooltip then
         row:SetScript("OnEnter", function(self)
-            EllesmereUI.ShowWidgetTooltip(self, opts.tooltip)
+            EllesmereUI.ShowWidgetTooltip(self, opts.tooltip, CARD_TIP_ANCHOR)
         end)
         row:SetScript("OnLeave", function()
             EllesmereUI.HideWidgetTooltip()
@@ -684,7 +714,7 @@ local function BuildCardRow(parent, y, opts)
                     -- Owner-locked (another group provides this spec's unlock mode) has
                     -- its own text; non-membership gets the switch-spec hint.
                     tip = opts.unlockLockedTooltip
-                        or L("Switch to a spec in this group to customize its Unlock Mode")
+                        or EllesmereUI.IS_FOREVER and EllesmereUI.L("Play a class in this group to customize its Unlock Mode") or L("Switch to a spec in this group to customize its Unlock Mode")
                 end
                 EllesmereUI.ShowWidgetTooltip(self, tip)
             end
@@ -723,9 +753,17 @@ end
 -- stored values (reverting to the baseline on their next apply). The live profile
 -- re-syncs immediately so a current-spec join/leave takes effect without a spec swap.
 local function SetGroupSpecs(g, newSpecs)
-    if _editGroup == g then ExitGroupEdit(true) end
-    -- Bank live Buff/Debuff Manager edits into the layer that holds them before
-    -- the membership change can move fork ownership (the apply below never harvests).
+    -- The stores written here are the live profile's: never for another profile's group.
+    if GroupById(g.id) ~= g then return end
+    -- Edits not banked yet go where they were made first, against the old membership:
+    -- the apply below writes stored values over live. A session of any group ends.
+    if _editGroup then ExitGroupEdit(true) end
+    if Cond._edit then Cond.ExitEdit(nil, true) end
+    BankDefaultView()
+    -- Bank the live unlock layout and Buff/Debuff Manager edits into the layer that
+    -- holds them before the membership change can move layer ownership (the apply
+    -- below never harvests).
+    EllesmereUI.SpecOverrides_HarvestUnlockLayout()
     EllesmereUI.SpecOverrides_HarvestBmLayout()
     EllesmereUI.SpecOverrides_HarvestDmLayout()
     local oldSet, newSet = {}, {}
@@ -825,8 +863,8 @@ local function SetGroupSpecs(g, newSpecs)
     end
     -- WoW Forever: when the new membership moves the spec the class acts as,
     -- the converge banks the live layers and values into the outgoing state,
-    -- then applies the new spec (one apply). While an editing session or a
-    -- spec transition is open it stands down, and that exit applies it.
+    -- then applies the new spec (one apply). In a spec transition it stands
+    -- down, and that transition's apply resolves it.
     local r = EllesmereUI.IS_FOREVER and CurrentSpecID()
     if r and r ~= _activeSpec then
         EllesmereUI._SO_ForeverConverge()
@@ -851,9 +889,10 @@ local function EditGroupSpecs(g)
         dbKey     = "_specOv",
         presetKey = "_specs",
         title     = string.format(L("Edit Group: %s"), g.name or "?"),
-        subtitle  = L("Select the specs this group edits:"),
+        subtitle  = EllesmereUI.IS_FOREVER and EllesmereUI.L("Select the classes this group edits:") or L("Select the specs this group edits:"),
         buttonText = L("Next"),
         preCheckedSpecs = preChecked,
+        profileBound = true,
         onConfirm = function(assignments)
             local specs = {}
             for specID, on in pairs(assignments or {}) do
@@ -867,6 +906,25 @@ local function EditGroupSpecs(g)
             ShowNameIconPopup(nil, g)
         end,
     })
+end
+
+-- Deleting a group puts shared values and places back live, and under an open session
+-- they would count as its own edits. So the session banks and ends first; the returned
+-- function opens it again on what the delete left live, with the Buff / Debuff Manager
+-- a conditional session was showing.
+local function SuspendEditSession()
+    local spec, cond = _editGroup, Cond._edit
+    local bm, dm = EllesmereUI._bmSessionGid, EllesmereUI._dmSessionGid
+    if spec then ExitGroupEdit(true) end
+    if cond then Cond.ExitEdit(nil, true) end
+    return function()
+        if spec then EnterGroupEdit(spec, true) end
+        if cond then
+            Cond.EnterEdit(cond, true)
+            if bm then BmSessionEngage(bm) end
+            if dm then DmSessionEngage(dm) end
+        end
+    end
 end
 
 RefreshCardsPopup = function()
@@ -892,7 +950,7 @@ RefreshCardsPopup = function()
         name = L("Default Editing Mode"),
         active = not _editGroup and not Cond._edit,
         iconApply = function(tex) ApplyGroupIcon(tex, nil) end,
-        tooltip = L("Edit normally: changes apply to your current spec"),
+        tooltip = EllesmereUI.IS_FOREVER and EllesmereUI.L("Edit normally: changes apply to your current class") or L("Edit normally: changes apply to your current spec"),
         onClick = function()
             ExitGroupEdit()
             if Cond.ExitEdit then Cond.ExitEdit() end
@@ -940,7 +998,7 @@ RefreshCardsPopup = function()
             deletable = true,
             unlockEnabled = isMember and not ownerLocked,
             unlockLockedTooltip = ownerLocked
-                and string.format(L("This spec's custom unlock mode is owned by '%s'. Customize it there, or remove the spec from that group."), curOwnerName)
+                and string.format((EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class's custom unlock mode is owned by '%s'. Customize it there, or remove your class from that group.") or L("This spec's custom unlock mode is owned by '%s'. Customize it there, or remove the spec from that group.")), curOwnerName)
                 or nil,
             onUnlock = function()
                 p:Hide()
@@ -957,12 +1015,14 @@ RefreshCardsPopup = function()
             end,
             onDelete = function()
                 EllesmereUI:ShowConfirmPopup({
-                    title = L("Delete Spec Group"),
+                    title = EllesmereUI.IS_FOREVER and EllesmereUI.L("Delete Class Group") or L("Delete Spec Group"),
                     message = string.format(L("Delete the group '%s'? Its captured overrides are removed with it; settings keep their current live values."), g.name or "?"),
                     confirmText = L("Delete"),
                     cancelText = L("Cancel"),
                     onConfirm = function()
                         if _editGroup == g then ExitGroupEdit(true) end
+                        local resumeSession = SuspendEditSession()
+                        BankDefaultView()   -- a removed entry hands its default on below
                         local groups = GetGroups()
                         if groups then
                             for i, gg in ipairs(groups) do
@@ -981,13 +1041,25 @@ RefreshCardsPopup = function()
                             -- surviving group holding values on the entry; delete only when
                             -- none does (the group is already off the list, so
                             -- EntryHolderGroup sees only survivors).
+                            -- What its members hold on them is the group's own, also on a
+                            -- spec in another group too (locked there), and goes first. Such
+                            -- a spec then takes the value of the group it goes over to.
+                            local member = {}
+                            for _, sid in ipairs(g.specs or {}) do member[sid] = true end
                             for i = #st, 1, -1 do
                                 local e = st[i]
                                 if e.group == g.id then
+                                    for sid in pairs(member) do e.values[sid] = nil end
                                     local holder = EntryHolderGroup(e)
                                     if holder then
                                         e.group = holder.id
+                                        local held
+                                        for _, sid in ipairs(holder.specs) do held = held or e.values[sid] end
+                                        for _, sid in ipairs(holder.specs) do
+                                            if member[sid] then e.values[sid] = CopySeedMap(held) end
+                                        end
                                     else
+                                        Cond.TakeSpecEntryBases(e)
                                         table.remove(st, i)
                                     end
                                 end
@@ -1007,7 +1079,7 @@ RefreshCardsPopup = function()
                             end
                         end
                         -- The group's custom unlock mode goes with it; if it
-                        -- was live, the baseline layout is applied back.
+                        -- was live, the layout that now applies goes live.
                         EllesmereUI.SpecOverrides_RemoveUnlockLayout(g.id)
                         -- Same for its custom Buff Manager: otherwise the fork stays
                         -- orphaned AND live, with the BM page and preview showing it
@@ -1015,6 +1087,7 @@ RefreshCardsPopup = function()
                         EllesmereUI.SpecOverrides_RemoveBmLayout(g.id)
                         EllesmereUI.SpecOverrides_RemoveDmLayout(g.id)
                         RebuildFKeyIndex()
+                        resumeSession()
                         RequestGoldWalk()
                         -- WoW Forever: the delete can move the spec the class acts as.
                         if EllesmereUI.IS_FOREVER then EllesmereUI._SO_ForeverConverge() end
@@ -1029,7 +1102,7 @@ RefreshCardsPopup = function()
 
     -- Add new group
     add(BuildCardRow(p, y, {
-        name = L("+ Add New Spec Group"),
+        name = EllesmereUI.IS_FOREVER and EllesmereUI.L("+ Add New Class Group") or L("+ Add New Spec Group"),
         dim = true,
         iconApply = function(tex)
             tex:SetTexture(GLYPH_SPRITE)
@@ -1054,7 +1127,7 @@ RefreshCardsPopup = function()
             hl:SetText(L("Conditional Overrides"))
             local sub = EllesmereUI.MakeFont(hdr, 12, nil, 0.55, 0.55, 0.55, 1)
             sub:SetPoint("TOP", hl, "BOTTOM", 0, -2)
-            sub:SetText(L("(Spec prio'd for settings conflicts)"))
+            sub:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("(Class prio'd for settings conflicts)") or L("(Spec prio'd for settings conflicts)"))
             p._condHdr = hdr
         end
         hdr:SetSize(p:GetWidth() - 20, 26)
@@ -1073,6 +1146,7 @@ RefreshCardsPopup = function()
             locked = (bmLockKind and not (bmLockKind == "cond" and bmLockGid == g.id)) or nil,
             iconApply = function(tex) ApplyGroupIcon(tex, g.icon) end,
             tooltip = Cond.GroupTooltip(g),
+            note = Cond.KeyNote(g),
             deletable = true,
             -- Dark Mode groups are values-only: no custom unlock mode can exist
             -- for them, so the button is not built.
@@ -1099,6 +1173,9 @@ RefreshCardsPopup = function()
                     cancelText = L("Cancel"),
                     onConfirm = function()
                         if Cond._edit == g then Cond.ExitEdit() end
+                        local resumeSession = SuspendEditSession()
+                        -- Whether live holds this group's values.
+                        local isLive = EllesmereUI.Conditions_AppliedGid() == g.id
                         local groups = EllesmereUI.Conditions_GetGroups()
                         if groups then
                             for i, gg in ipairs(groups) do
@@ -1107,17 +1184,35 @@ RefreshCardsPopup = function()
                         end
                         local st = Cond.GetStore()
                         if st then
-                            -- Put each entry's recorded default back on the live profile
-                            -- BEFORE dropping it: while this conditional is applied its
-                            -- values ARE the live values (the Default view swap covers the
-                            -- spec store only), and a removed entry with no writer left would
-                            -- silently leave its values as the profile's settings.
-                            -- Value-equal no-op when the group was not applied.
+                            -- Put the recorded default of what this group held back on the
+                            -- live profile BEFORE dropping it: while this conditional is
+                            -- applied its values ARE the live values (the Default view swap
+                            -- covers the spec store only), and a removed entry with no writer
+                            -- left would silently leave its values as the profile's settings.
+                            -- Any other live value is the shared one and may carry default
+                            -- edits not banked yet: never written.
+                            -- An entry another group holds values on retags to it and
+                            -- loses only this group's map.
                             local touched = {}
                             for i = #st, 1, -1 do
-                                if st[i].group == g.id then
-                                    Cond.RestoreEntryDefaults(st[i], touched)
-                                    table.remove(st, i)
+                                local e = st[i]
+                                if e.group == g.id then
+                                    local own = e.values[g.id]
+                                    if own and isLive then
+                                        local def = {}
+                                        for fkey in pairs(own) do
+                                            def[fkey] = e.values.default[fkey]
+                                        end
+                                        Cond.RestoreEntryDefaults(
+                                            { values = { default = def }, tables = e.tables }, touched)
+                                    end
+                                    local holder = Cond.EntryHolder(e)
+                                    if holder then
+                                        e.values[g.id] = nil
+                                        e.group = holder.id
+                                    else
+                                        table.remove(st, i)
+                                    end
                                 end
                             end
                             if next(touched) then RunRefreshers(touched) end
@@ -1129,6 +1224,7 @@ RefreshCardsPopup = function()
                         -- the fork stays orphaned AND live until a reload.
                         EllesmereUI.Conditions_RemoveBmLayout(g.id)
                         EllesmereUI.Conditions_RemoveDmLayout(g.id)
+                        resumeSession()
                         if EllesmereUI.Conditions_RebuildKeyBindings then EllesmereUI.Conditions_RebuildKeyBindings() end
                         if EllesmereUI.Conditions_Recheck then EllesmereUI.Conditions_Recheck() end
                         RequestGoldWalk()
@@ -1216,7 +1312,7 @@ function EllesmereUI.SpecOverrides_ToggleCardsPopup(anchorBtn)
         p._brd = EllesmereUI.MakeRoundedBorder(p, 1, 1, 1, 0.15, bg)
         local title = EllesmereUI.MakeFont(p, 13, nil, ACCENT_R, ACCENT_G, ACCENT_B, 1)
         title:SetPoint("TOP", p, "TOP", 0, -12)
-        title:SetText(L("Spec Overrides"))
+        title:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("Class Overrides") or L("Spec Overrides"))
 
         -- Click-anywhere-to-close, same pattern as the dropdown widgets: a
         -- global mouse-down listener (non-blocking, world clicks pass through).
@@ -1286,19 +1382,23 @@ end
 --   spec's; a conditional's never applies to a spec that has one of its own.
 local TILE_BLOCK_TEXT = {
     bm = {
-        member = "This group's custom Buff Manager can only be activated or edited while playing one of its specs.",
-        owned  = "Another override group already provides the custom Buff Manager for your current spec.",
-        spec   = "Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.",
+        member = EllesmereUI.IS_FOREVER and "This group's custom Buff Manager can only be activated or edited while playing one of its classes." or "This group's custom Buff Manager can only be activated or edited while playing one of its specs.",
+        owned  = EllesmereUI.IS_FOREVER and "Another override group already provides the custom Buff Manager for your class." or "Another override group already provides the custom Buff Manager for your current spec.",
+        spec   = EllesmereUI.IS_FOREVER and "Your class has its own custom Buff Manager, so conditional Buff Managers never apply to it." or "Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.",
     },
     dm = {
-        member = "This group's custom Debuff Manager can only be activated or edited while playing one of its specs.",
-        owned  = "Another override group already provides the custom Debuff Manager for your current spec.",
-        spec   = "Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.",
+        member = EllesmereUI.IS_FOREVER and "This group's custom Debuff Manager can only be activated or edited while playing one of its classes." or "This group's custom Debuff Manager can only be activated or edited while playing one of its specs.",
+        owned  = EllesmereUI.IS_FOREVER and "Another override group already provides the custom Debuff Manager for your class." or "Another override group already provides the custom Debuff Manager for your current spec.",
+        spec   = EllesmereUI.IS_FOREVER and "Your class has its own custom Debuff Manager, so conditional Debuff Managers never apply to it." or "Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.",
     },
 }
 function EllesmereUI.SpecOverrides_OverrideTileBlock(manager, kind, gid)
     local texts = TILE_BLOCK_TEXT[manager]
     if not texts then return nil end
+    -- as the toolbar button: a session would end the comparison
+    if EllesmereUI.ProfileCompareActive and EllesmereUI.ProfileCompareActive() then
+        return "Not available while comparing profiles.", true
+    end
     local cur = CurrentSpecID()
     local owner = (manager == "dm" and DmOwnerGid or BmOwnerGid)(cur)
     local sKind, sGid = EllesmereUI.SpecOverrides_EditSessionInfo()
@@ -1376,6 +1476,24 @@ end
 --  one-for-one; the group icon picker reuses the class/role set.
 -------------------------------------------------------------------------------
 
+-- The names of the other groups a toggle key switches, or nil. The picker takes no
+-- such key; groups saved with one key before keep it, and one of them answers.
+function Cond.KeyHolders(key, except)
+    local names
+    for _, g in ipairs(EllesmereUI.Conditions_GetGroups() or {}) do
+        if g ~= except and g.key == key and g.conds and g.conds.keybind then
+            names = (names and names .. ", " or "") .. (g.name or "?")
+        end
+    end
+    return names
+end
+
+-- The card's note on a toggle key another group has too, or nil.
+function Cond.KeyNote(g)
+    local others = g.key and g.conds and g.conds.keybind and Cond.KeyHolders(g.key, g)
+    return others and EllesmereUI.Lf("Key also used by %1$s", others) or nil
+end
+
 function Cond.GroupTooltip(g)
     local parts = {}
     for _, def in ipairs(EllesmereUI.CONDITIONS or {}) do
@@ -1387,6 +1505,7 @@ function Cond.GroupTooltip(g)
             parts[#parts + 1] = line
         end
     end
+    parts[#parts + 1] = Cond.KeyNote(g)
     return table.concat(parts, "\n")
 end
 
@@ -1641,8 +1760,13 @@ function Cond.ShowPickerPopup(existing)
             if p.SetPropagateKeyboardInput then p:SetPropagateKeyboardInput(true) end
         end
         p._releaseKeys = ReleaseKeys
-        p:SetScript("OnHide", ReleaseKeys)
+        p:SetScript("OnHide", function()
+            ReleaseKeys()
+            EllesmereUI.HideWidgetTooltip()   -- a refused key's message
+        end)
+        keyBtn:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         keyBtn:SetScript("OnClick", function()
+            EllesmereUI.HideWidgetTooltip()
             if InCombatLockdown() then return end
             p._capturing = not p._capturing
             p:EnableKeyboard(p._capturing and true or false)
@@ -1665,7 +1789,16 @@ function Cond.ShowPickerPopup(existing)
                 if IsAltKeyDown() then mods = mods .. "ALT-" end
                 if IsControlKeyDown() then mods = mods .. "CTRL-" end
                 if IsShiftKeyDown() then mods = mods .. "SHIFT-" end
-                p._stagedKey = mods .. key
+                key = mods .. key
+                -- One group per key: a key another group has is refused, and the
+                -- key set before stays.
+                local others = Cond.KeyHolders(key, p._editing)
+                if others then
+                    EllesmereUI.ShowWidgetTooltip(keyBtn, EllesmereUI.Lf("%1$s is already the toggle key of %2$s.",
+                        GetBindingText and GetBindingText(key) or key, others), { force = true })
+                else
+                    p._stagedKey = key
+                end
             end
             ShowKeyText()
         end)
@@ -1738,6 +1871,7 @@ function Cond.ShowPickerPopup(existing)
         -- panel is a blocker, not a stop.
         if EllesmereUI.PadCP() then p.CloseButton = cancel end
         EllesmereUI.TrackOverlay(p)
+        EllesmereUI._ModalPopup(p)
         EllesmereUI.PadHint(p, "nodepass")
         Cond._pickerPopup = p
     end

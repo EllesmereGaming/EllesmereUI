@@ -14,13 +14,14 @@ if not ns then return end  -- module disabled: no options page
 local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -------------------------------------------------------------------------------
---  The Name Only highlight entries (ns.NAME_ONLY_TARGETS): when one can paint
+--  The Nameplate Highlights entries (ns.NAME_ONLY_TARGETS): when one can paint
 --  (its row greys otherwise) and when its eye can put it on a header sample.
 --  File scope, because the page sets its content header before it builds its
 --  rows, and the samples (FriendlyPreview_Options.lua) ask through
 --  ns.NPO_AlliedPreviewOff from their first paint.
 -------------------------------------------------------------------------------
 local NAMEONLY_REQ = "Requires Friendly Nameplate Style set to Name Only"
+local STYLE_REQ = "Requires Friendly Nameplate Style set to Name Only or Nameplate"
 local PET_PLATES_REQ = "Requires Show Friendly Pet Nameplates to be enabled"
 -- The pet entries answer to their own nameplate toggle (a pet shows no plate
 -- without it).
@@ -29,6 +30,19 @@ local function Val(key) return ns._NPO_OptEnv.DBVal(key) end
 local function NameOnlyOff()
     return Val("showFriendlyPlayers") == false or Val("friendlyNameOnly") == false
 end
+-- Show Friendly Pet Nameplates' CVars: only its click writes them, never a login.
+local PET_CVARS = { "nameplateShowFriendlyPlayerMinions", "nameplateShowFriendlyMinions",
+    "nameplateShowFriendlyPets", "UnitNameFriendlyMinionName" }
+-- was (optional): their values from before the toggle was first set.
+function ns.NPO_PutBackPetCVars(was)
+    for _, cvar in ipairs(PET_CVARS) do
+        EllesmereUI.PutBackCVar(cvar, "EllesmereUINameplates")
+        local v = was and was[cvar]
+        if v ~= nil and GetCVar(cvar) ~= v then EllesmereUI.SetCVar(cvar, v, "EllesmereUINameplates") end
+    end
+end
+local petCVarsWas   -- those values
+
 -- Whether the pet nameplates this palette paints are off. Every pet row
 -- colors a plate EllesmereUI names itself, and those are friendly plates:
 -- Show Friendly Pet Nameplates is what brings them up. An attackable pet's
@@ -37,6 +51,9 @@ end
 local function PetPlatesOff() return Val("showFriendlyPets") ~= true end
 -- Why an entry cannot paint: the nameplates of the entity it colors are off.
 local function EntryDisabled(item)
+    -- A player relationship paints the name in both styles (Name Only's text and
+    -- the health bar plate's name); every other entry paints Name Only plates.
+    if item.match then return Val("showFriendlyPlayers") == false end
     if NameOnlyOff() then return true end
     if PET_ENTRY[item.key] then return PetPlatesOff() end
     if item.sec == 1 then return false end
@@ -45,6 +62,7 @@ local function EntryDisabled(item)
     return Val("showFriendlyNPCs") ~= true
 end
 local function EntryDisabledTip(item)
+    if item.match then return STYLE_REQ end
     if NameOnlyOff() then return NAMEONLY_REQ end
     if PET_ENTRY[item.key] then return PET_PLATES_REQ end
     return "Requires Show Friendly NPC Nameplates to be enabled"
@@ -101,7 +119,6 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     end
     -- Why a row is greyed under a Friendly Nameplate Style, shown as written: the
     -- rows of both EUI styles, of the health bar plate and of Name Only.
-    local STYLE_REQ = "Requires Friendly Nameplate Style set to Name Only or Nameplate"
     local PLATE_TIP = "Requires Friendly Nameplate Style set to Nameplate"
     -- Why a control of the guild line is greyed (its row and its cog).
     local function guildOffTip()
@@ -146,12 +163,11 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
         if DBVal("showFriendlyPlayers") == false then return "blizzard" end
         return DBVal("friendlyNameOnly") ~= false and "nameonly" or "plate"
     end
-    local function SetStyle(v)
-        local was = StyleOf()
-        if v == was then return end
+    -- The game's CVars for style v, coming from style was.
+    local function StyleCVars(v, was)
         local db = DB()
+        ns._friendlyCVarStyle = v
         if v == "blizzard" then
-            db.showFriendlyPlayers = false
             -- Reset the three CVars EUI uniquely manages (name-only override + class color) to Blizzard defaults for a clean slate; visibility CVars stay untouched so Blizzard's panel keeps the user's values.
             if GetCVarDefault then
                 for _, cvar in ipairs({
@@ -165,34 +181,63 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                     if d ~= nil then pcall(EllesmereUI.SetCVar, cvar, d, "EllesmereUINameplates") end
                 end
             end
-        else
-            local nameOnly = v == "nameonly"
-            db.friendlyNameOnly = nameOnly
-            if was == "blizzard" then
-                db.showFriendlyPlayers = true
-                -- Back from Blizzard Default: re-assert every friendly-player CVar that SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
-                -- One of only two places EUI is allowed to force friendly plates visible; also clears any follower-dungeon capture.
-                if ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
-                pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
-                pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-                pcall(EllesmereUI.SetCVar, "ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
-            else
-                pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
-                -- Picking Name Only means the user wants to SEE friendly plates -- the second sanctioned force-visible point.
-                if nameOnly and ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
-            end
-            -- Blizzard colors the names it draws by this CVar, and the two styles can answer differently.
-            pcall(EllesmereUI.SetCVar, "nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(db), "EllesmereUINameplates")
+            return
         end
+        local nameOnly = v == "nameonly"
+        if was == "blizzard" then
+            -- Back from Blizzard Default: re-assert the friendly-player CVars SetupAuraCVars sets on load (it skips these under Blizzard Default) -- runtime is the only restore path short of /reload.
+            -- One of only two places EUI is allowed to force friendly plates visible; also clears any follower-dungeon capture.
+            if ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
+            -- As on load: Blizzard's world-name checkbox only while names are not force-shown (else it stays the user's).
+            if not GetCVarBool("nameplateForceShowUnitName") then
+                pcall(EllesmereUI.SetCVar, "UnitNameFriendlyPlayerName", 1, "EllesmereUINameplates")
+            end
+            pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
+            pcall(EllesmereUI.SetCVar, "ShowClassColorInFriendlyNameplate", (db.classColorFriendly ~= false) and 1 or 0, "EllesmereUINameplates")
+        else
+            pcall(EllesmereUI.SetCVar, "nameplateShowOnlyNameForFriendlyPlayerUnits", nameOnly and 1 or 0, "EllesmereUINameplates")
+            -- Picking Name Only means the user wants to SEE friendly plates -- the second sanctioned force-visible point.
+            if nameOnly and ns.ForceFriendlyPlayerCVarsOn then ns.ForceFriendlyPlayerCVarsOn() end
+        end
+        -- Blizzard colors the names it draws by this CVar, and the two styles can answer differently.
+        pcall(EllesmereUI.SetCVar, "nameplateUseClassColorForFriendlyPlayerUnitNames", ns.FriendlyNameClassCVar(db), "EllesmereUINameplates")
+    end
+    -- The plates after a change of style.
+    local function StylePlates(v, was)
+        if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+        -- Re-assert stacking after EUI takes or hands back the friendly plates (Blizzard can reset the stacking bitfield as a side effect).
+        if v == "blizzard" or was == "blizzard" then ns.RefreshStackingMotion() end
+        ns.NPO_FriendlyPreviewUpdate()
+    end
+    local function SetStyle(v)
+        local was = StyleOf()
+        if v == was then return end
+        local db = DB()
+        if v == "blizzard" then
+            db.showFriendlyPlayers = false
+        else
+            db.friendlyNameOnly = v == "nameonly"
+            if was == "blizzard" then db.showFriendlyPlayers = true end
+        end
+        StyleCVars(v, was)
         -- The page first, so the tab always repaints with the new style: this
         -- dropdown swaps whole row sets, and the plate/CVar pass below churns
         -- Blizzard's nameplates, which must never be able to leave the rebuilt
         -- tab unpainted.
         EllesmereUI:RefreshPage(true)
-        if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
-        -- Re-assert stacking after EUI takes or hands back the friendly plates (Blizzard can reset the stacking bitfield as a side effect).
-        if v == "blizzard" or was == "blizzard" then ns.RefreshStackingMotion() end
-        ns.NPO_FriendlyPreviewUpdate()
+        StylePlates(v, was)
+    end
+    -- The undo and redo of an import write the keys only: the CVars follow, from
+    -- the style they were last set for (the size of the row's cog too).
+    local function StyleUndone()
+        local size = DBVal("nameplateSize") or defaults.nameplateSize
+        if tonumber(GetCVar("nameplateSize")) ~= size then
+            pcall(EllesmereUI.SetCVar, "nameplateSize", size, "EllesmereUINameplates")
+        end
+        local v, was = StyleOf(), ns._friendlyCVarStyle
+        if was == nil or v == was then return end
+        StyleCVars(v, was)
+        StylePlates(v, was)
     end
 
     -- Name Color: the friendly players' names in both styles, a Custom | Class
@@ -220,6 +265,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           setValue = function(r, g, b)
               local db = DB()
               local wasClass = NameClass()
+              EllesmereUI._PickerKeys(db, ApplyNameColor, "friendlyNameColor", "friendlyNameColorMode")
               db.friendlyNameColor = { r = r, g = g, b = b }
               -- A color picked while no pick is saved is a pick of Custom (the page
               -- refreshes where that changes which swatch is lit).
@@ -239,12 +285,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
               return NameClass() and 0.3 or 1
           end },
         { tooltip = "Class Color", hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               DB().friendlyNameColorMode = "class"
@@ -281,7 +322,38 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
           end }
 
-    -- Markers In Front of Nameplates: the fourth row of the first row's cog. Its
+    -- Party & Raid Only: the fourth row of the same cog. Limits the plates of both
+    -- styles to your group; Everyone Else, the fifth row, says what the rest get.
+    local function partyOnlyOff() return DBVal("friendlyPlatePartyOnly") ~= true end
+    local partyOnlyRow =
+        { type="toggle", label="Party & Raid Only",
+          tooltip="Only your party and raid members get a plate: a health bar with the Nameplate style, a name with Name Only. Other players are Everyone Else. Does not apply inside instances.",
+          disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
+          get=function() return DBVal("friendlyPlatePartyOnly") == true end,
+          set=function(v)
+            DB().friendlyPlatePartyOnly = v and true or false
+            if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+            EllesmereUI:RefreshPage()
+          end }
+    local othersRow =
+        { type="dropdown", label="Everyone Else",
+          tooltip="What players outside your group show as: a plain name, or nothing.",
+          values={ nameonly="Name Only", hidden="Hidden" },
+          order={ "nameonly", "hidden" },
+          disabled=function() return friendlyPlayersOff() or partyOnlyOff() or DBVal("friendlyNameOnly") ~= false end,
+          disabledTooltip=function()
+            if friendlyPlayersOff() then return STYLE_REQ end
+            if DBVal("friendlyNameOnly") ~= false then return "With the Name Only style, players outside your group are always hidden" end
+            return "This option requires Party & Raid Only"
+          end,
+          rawTooltip=true,
+          get=function() return DBVal("friendlyOthers") == "hidden" and "hidden" or "nameonly" end,
+          set=function(v)
+            DB().friendlyOthers = v
+            if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+          end }
+
+    -- Markers In Front of Nameplates: the sixth row of the first row's cog. Its
     -- own pass applies it to the live plates (a profile or override flip reaches
     -- them through ns.RefreshAllSettings).
     local markersRow =
@@ -293,7 +365,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             if ns.NP_RefreshFriendlyMarkersInFront then ns.NP_RefreshFriendlyMarkersInFront() end
           end }
 
-    -- Show Realm Names: the fifth row of the first row's cog, retail only (WoW
+    -- Show Realm Names: the seventh row of the first row's cog, retail only (WoW
     -- Forever's names carry no realm). The friendly pass writes the CVar
     -- Blizzard's own names follow; ours are recomposed.
     local realmRow = not EllesmereUI.IS_FOREVER and
@@ -322,7 +394,8 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- Class Colored Names and its swatches' names.
     SearchWords("Friendly Nameplate Style", "FRIENDLY PLAYERS", "Show EUI Friendly Player Nameplates",
         "Make Friendly Nameplates Name Only", npSizeRow.label, npSizeRow.tooltip, bracketsRow.label, bracketsRow.tooltip,
-        instNameOnlyRow.label, instNameOnlyRow.tooltip, markersRow.label,
+        instNameOnlyRow.label, instNameOnlyRow.tooltip, partyOnlyRow.label, partyOnlyRow.tooltip,
+        othersRow.label, markersRow.label,
         realmRow and realmRow.label or "", realmRow and realmRow.tooltip or "",
         "Raid Marker", "Target Marker",
         unpack(OFF_PAGE))
@@ -334,6 +407,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           values={ blizzard="Blizzard Default", nameonly="Name Only", plate="Nameplate" },
           order={ "blizzard", "nameonly", "plate" },
           getValue=StyleOf,
+          undoAfter=StyleUndone,
           setValue=SetStyle },
         { type="multiSwatch", text="Name Color",
           disabled=friendlyPlayersOff,
@@ -344,7 +418,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     -- section keeps the six rows it was cut to, so they share one cog.)
 
     ---------------------------------------------------------------
-    --  Name Only target highlights: one toggle + color per entity
+    --  Nameplate Highlights: one toggle + color per entity
     --  (EUI_Nameplates_AlliedColors.lua holds the list and the resolution).
     --  Players here, off the Name Color row whose color they override; the
     --  NPC entries on the NPC name size row below, in their section.
@@ -391,6 +465,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                 return c.r, c.g, c.b
             end,
             setColor = function(r, g, b)
+                EllesmereUI._PickerKeys(DB(), nil, item.col)
                 DB()[item.col] = { r = r, g = g, b = b }
                 RepaintAlliedColors()
             end,
@@ -443,8 +518,8 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     do
         EllesmereUI.BuildInlineCog(friendlyRow._rightRegion, {
             chain = true,
-            disabled = nameOnlyOff,
-            disabledTooltip = NAMEONLY_REQ,
+            disabled = friendlyPlayersOff,
+            disabledTooltip = STYLE_REQ,
             rawTooltip = true,
             tip = "Nameplate Highlights",
             title = "Nameplate Highlights",
@@ -505,12 +580,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
               return BarClass() and 0.3 or 1
           end },
         { tooltip = "Class Color", hasAlpha = false,
-          getValue = function()
-              local _, ct = UnitClass("player")
-              local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-              if cc then return cc.r, cc.g, cc.b end
-              return 1, 1, 1
-          end,
+          getValue = function() return EllesmereUI.PlayerClassRGB() end,
           setValue = function() end,
           onClick = function()
               DB().classColorFriendly = true
@@ -684,12 +754,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
                   return (DBVal("friendlyBelowNameClassColor") == true) and 0.3 or 1
               end },
             { tooltip = "Class Guild Color", hasAlpha = false,
-              getValue = function()
-                  local _, ct = UnitClass("player")
-                  local cc = ct and C_ClassColor and C_ClassColor.GetClassColor(ct)
-                  if cc then return cc.r, cc.g, cc.b end
-                  return 1, 1, 1
-              end,
+              getValue = function() return EllesmereUI.PlayerClassRGB() end,
               setValue = function() end,
               onClick = function()
                   DB().friendlyBelowNameClassColor = true
@@ -776,21 +841,24 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
 
     do
         local rgn = levelRow._rightRegion
+        local function HasTitle() local m = DBVal("friendlyBelowName"); return m == "title" or m == "both" end
+        local function HasGuild() local m = DBVal("friendlyBelowName"); return m == "guild" or m == "both" end
+        local function Bracketed() return DBVal("friendlyBelowNameGuildBrackets") ~= false end
+        local subItems = {
+            { key = "title", label = "Player Title" },
+            { key = "guild", label = "Guild Name" },
+            { key = "guildB", label = "<Guild Name>" } }
+        local function SubGet(k)
+            if k == "title" then return HasTitle() end
+            if k == "guild" then return HasGuild() and not Bracketed() end
+            return HasGuild() and Bracketed()
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(rgn, "Subtitle Text", subItems, SubGet)
         if not EllesmereUI._prebuilding then
             if rgn._control then rgn._control:Hide() end
-            local function HasTitle() local m = DBVal("friendlyBelowName"); return m == "title" or m == "both" end
-            local function HasGuild() local m = DBVal("friendlyBelowName"); return m == "guild" or m == "both" end
-            local function Bracketed() return DBVal("friendlyBelowNameGuildBrackets") ~= false end
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                rgn, 170, rgn:GetFrameLevel() + 2,
-                { { key = "title", label = "Player Title" },
-                  { key = "guild", label = "Guild Name" },
-                  { key = "guildB", label = "<Guild Name>" } },
-                function(k)
-                    if k == "title" then return HasTitle() end
-                    if k == "guild" then return HasGuild() and not Bracketed() end
-                    return HasGuild() and Bracketed()
-                end,
+                rgn, 170, rgn:GetFrameLevel() + 2, subItems, SubGet,
                 function(k, v)
                     local db = DB()
                     local title, guild = HasTitle(), HasGuild()
@@ -848,7 +916,18 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
           tooltip="In Name Only style it shows just the name.",
           disabled=friendlyPlayersOff, disabledTooltip=STYLE_REQ, rawTooltip=true,
           getValue=function() return DBVal("showFriendlyPets") == true end,
+          -- An import's undo writes the key only; back to unset hands the CVars back.
+          undoAfter=function()
+            if DB().showFriendlyPets == nil then ns.NPO_PutBackPetCVars(petCVarsWas)
+            elseif ns.ApplyPetCVars then ns.ApplyPetCVars("friendly") end
+            if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
+          end,
           setValue=function(v)
+            -- (an undo runs this with the key back at unset)
+            if DB().showFriendlyPets == nil and not EllesmereUI._UndoReplaying() then
+                petCVarsWas = {}
+                for _, cvar in ipairs(PET_CVARS) do petCVarsWas[cvar] = GetCVar(cvar) end
+            end
             DB().showFriendlyPets = v
             if ns.ApplyPetCVars then ns.ApplyPetCVars("friendly") end
             if ns.UpdateFriendlyNameplateSystem then ns.UpdateFriendlyNameplateSystem() end
@@ -945,7 +1024,7 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     do
         EllesmereUI.BuildInlineCog(friendlyRow._leftRegion, {
             title = "Friendly Nameplate Settings",
-            rows = { npSizeRow, bracketsRow, instNameOnlyRow, markersRow, realmRow },
+            rows = { npSizeRow, bracketsRow, instNameOnlyRow, partyOnlyRow, othersRow, markersRow, realmRow },
             quiet = true,
         })
     end
@@ -995,15 +1074,16 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
             return "__placeholder"
           end,
           setValue=function() end });  y = y - h
+    local TAG_KEYS = { afk = "friendlyStatusTagAFK", dnd = "friendlyStatusTagDND" }
+    local tagItems = { { key = "afk", label = "AFK" }, { key = "dnd", label = "Do Not Disturb" } }
+    local function TagGet(k) return DBVal(TAG_KEYS[k]) == true end
+    -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+    EllesmereUI.CompareCheckItems(tagsRow._rightRegion, "Status Tags", tagItems, TagGet)
     if not EllesmereUI._prebuilding then
         local rgn = tagsRow._rightRegion
         if rgn._control then rgn._control:Hide() end
-        local TAG_KEYS = { afk = "friendlyStatusTagAFK", dnd = "friendlyStatusTagDND" }
         local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-            rgn, 170, rgn:GetFrameLevel() + 2,
-            { { key = "afk", label = "AFK" },
-              { key = "dnd", label = "Do Not Disturb" } },
-            function(k) return DBVal(TAG_KEYS[k]) == true end,
+            rgn, 170, rgn:GetFrameLevel() + 2, tagItems, TagGet,
             function(k, v)
                 DB()[TAG_KEYS[k]] = v and true or false
                 -- Arms or drops the flags listener, then repaints the names.
@@ -1141,24 +1221,27 @@ local function BuildFriendlyPage(pageName, parent, yOffset)
     })
 
     -- Inline swatch: friendly NPC bar & name color, full-plate mode only -- the exact complement of the rows below, which own the name-only colors.
+    local refreshNpcSwatch  -- the live swatch's repaint, set by its build below
+    local friendlyNPCColorGet = function() local c = DBVal("friendlyNPCColor") or defaults.friendlyNPCColor; return c.r, c.g, c.b end
+    local friendlyNPCColorSet = function(r, g, b)
+        DB().friendlyNPCColor = { r = r, g = g, b = b }
+        ns.RefreshFriendlyColors()
+        if refreshNpcSwatch then refreshNpcSwatch() end
+        ns.NPO_FriendlyPreviewUpdate()
+    end
+    EllesmereUI.PrebuildSwatchCapture(npcRow._leftRegion, friendlyNPCColorGet, friendlyNPCColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = npcRow._leftRegion
         local function npcColorOff() return npcOff() or friendlyPlateOff() end
         local npcSwatch, updateNpcSwatch
-        local function refreshNpcSwatch()
+        refreshNpcSwatch = function()
             if updateNpcSwatch then updateNpcSwatch() end
             local off = npcColorOff()
             npcSwatch:SetAlpha(off and 0.3 or 1)
             npcSwatch:SetMouseClickEnabled(not off)
         end
         npcSwatch, updateNpcSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-            function() local c = DBVal("friendlyNPCColor") or defaults.friendlyNPCColor; return c.r, c.g, c.b end,
-            function(r, g, b)
-                DB().friendlyNPCColor = { r = r, g = g, b = b }
-                ns.RefreshFriendlyColors()
-                refreshNpcSwatch()
-                ns.NPO_FriendlyPreviewUpdate()
-            end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+            friendlyNPCColorGet, friendlyNPCColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(npcSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
         rgn._lastInline = npcSwatch
         local origNpcClick = npcSwatch:GetScript("OnClick")

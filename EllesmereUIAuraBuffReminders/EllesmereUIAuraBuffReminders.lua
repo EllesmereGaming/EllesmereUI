@@ -243,9 +243,9 @@ local function GetPlayerClass()
 end
 
 local function GetSpecID()
-    if not GetSpecialization then return nil end  -- legacy global, not registered on WoW Forever
-    local s = GetSpecialization(); if not s then return nil end
-    return GetSpecializationInfo(s)
+    if EllesmereUI.IS_FOREVER then return nil end  -- no specs there
+    local s = C_SpecializationInfo.GetSpecialization(); if not s then return nil end
+    return C_SpecializationInfo.GetSpecializationInfo(s)
 end
 
 -------------------------------------------------------------------------------
@@ -451,6 +451,34 @@ function EABR.SectionShows(whereToShow, inInstance, ignoreCombat)
     if not bucket then return true end
     if not whereToShow then return true end
     return whereToShow[bucket] ~= false
+end
+
+-- True when a custom entry filters on solo / party / raid and needs
+-- GROUP_ROSTER_UPDATE refreshes.
+function EABR.FvCustomConditionNeedsRoster(cond)
+    return cond ~= nil and (cond.solo == false or cond.party == false or cond.raid == false)
+end
+
+-- Per-item gate layered on top of a Forever section's "Where to Show".
+-- Absent fields remain enabled so existing entries keep identical behavior.
+function EABR.FvCustomConditionMet(cond, inInstance)
+    if not cond then return true end
+    local inst = cond.instance
+    if inst then
+        if not inInstance then return false end
+        if inst == "dungeon" and _cachedIType ~= "party" then return false end
+        if inst == "raid" and _cachedIType ~= "raid" then return false end
+    end
+    if cond.solo == false or cond.party == false or cond.raid == false then
+        if IsInRaid() then
+            if cond.raid == false then return false end
+        elseif IsInGroup() then
+            if cond.party == false then return false end
+        else
+            if cond.solo == false then return false end
+        end
+    end
+    return true
 end
 
 -- Rogue, Paladin, Shaman and Pets each keep their own "Where to Show" (and,

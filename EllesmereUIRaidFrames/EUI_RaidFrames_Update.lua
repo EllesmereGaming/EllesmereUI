@@ -27,6 +27,9 @@ local UnitIsConnected       = UnitIsConnected
 local UnitIsDeadOrGhost     = UnitIsDeadOrGhost
 local UnitHasIncomingResurrection = UnitHasIncomingResurrection
 local UnitIsUnit            = UnitIsUnit
+local UnitInOtherParty      = UnitInOtherParty
+local UnitPhaseReason       = UnitPhaseReason
+local UnitDistanceSquared   = UnitDistanceSquared
 local GetReadyCheckStatus   = GetReadyCheckStatus
 local C_IncomingSummon      = C_IncomingSummon
 local GetRaidTargetIndex    = GetRaidTargetIndex
@@ -143,13 +146,16 @@ ns._RFPingHide = function(button)
     if d.pingFrame then d.pingFrame:Hide() end
 end
 
--- Frame art per texture kit, read once: both atlases with their native sizes,
--- or false when the kit has no frame art. Ability pings carry such kits
--- ("Available" / "Unavailable"): Blizzard's SetAtlas fails on them and its icon
--- keeps the art it last had, so they light nothing here. Sizes always come
--- from the atlas info, never from a texture's current size (a failed SetAtlas
--- leaves that size as it was).
+-- Frame art per texture kit, read once: both atlases with their native sizes.
+-- WoW Forever ships no frame art, so there the five standard kits fall back
+-- to their world marker icon alone, fit to 30, with no background. Any other
+-- kit without frame art is false. Ability pings carry such kits ("Available" /
+-- "Unavailable"): Blizzard's SetAtlas fails on them and its icon keeps the art
+-- it last had, so they light nothing here. Sizes always come from the atlas
+-- info, never from a texture's current size (a failed SetAtlas leaves that
+-- size as it was).
 ns._pingKitArt = {}
+ns._pingMarkerKits = { Attack = true, Warning = true, Assist = true, OnMyWay = true, NonThreat = true }
 ns._PingKitArt = function(kit)
     local art = ns._pingKitArt[kit]
     if art == nil then
@@ -159,13 +165,22 @@ ns._PingKitArt = function(kit)
             bg = bg, bgW = bgInfo.width, bgH = bgInfo.height,
             icon = icon, iconW = iconInfo.width, iconH = iconInfo.height,
         } or false
+        -- Forever lacks the frame art: use the world marker icon, fit to 30.
+        if not art and ns._pingMarkerKits[kit] then
+            local mk = "Ping_Marker_Icon_" .. kit
+            local mkInfo = C_Texture.GetAtlasInfo(mk)
+            if mkInfo and mkInfo.width > 0 and mkInfo.height > 0 then
+                local k = 30 / math.max(mkInfo.width, mkInfo.height)
+                art = { icon = mk, iconW = mkInfo.width * k, iconH = mkInfo.height * k }
+            end
+        end
         ns._pingKitArt[kit] = art
     end
     return art
 end
 
 -- Both atlases at their native size times the configured factor (each keeps
--- its own proportions).
+-- its own proportions); the background hides when the art has none.
 ns._RFPingLight = function(button, kit)
     local art = ns._PingKitArt(kit)
     if not art then return end
@@ -174,8 +189,13 @@ ns._RFPingLight = function(button, kit)
     if s.showPingMarker == false then return end
     local pf = ns._RFPingOverlay(button, d)
     local factor = pf._factor or 1
-    pf.bg:SetAtlas(art.bg)
-    pf.bg:SetSize(art.bgW * factor, art.bgH * factor)
+    if art.bg then
+        pf.bg:SetAtlas(art.bg)
+        pf.bg:SetSize(art.bgW * factor, art.bgH * factor)
+        pf.bg:Show()
+    else
+        pf.bg:Hide()
+    end
     pf.icon:SetAtlas(art.icon)
     pf.icon:SetSize(art.iconW * factor, art.iconH * factor)
     pf:Show()
@@ -472,14 +492,18 @@ local function UpdateButton(button)
         end
 
         if connected and not deadOrGhost then
+            -- Drop _UpdateButtonHealth's fill-color stamp, or a later change back to the
+            -- stamped color would be skipped there. The class token goes with it: an Extra
+            -- Frames unit can name another member in combat with no reassignment, and the
+            -- next health paint would lay the previous member's class color over this one.
+            d._hcR, d._clsTok = nil, nil
             local r, g, b = GetHealthColor(unit, s)
             if s.healthColorMode == "dark" then
                 health:SetStatusBarColor(r, g, b, 1)
                 -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
                 ns.RF_SetHealthFillAlpha(health, select(4, EllesmereUI.GetDarkModeFill()), false)
             else
-                local a = (s.healthBarOpacity or 100) / 100
-                ns.RF_SetHealthFillAlpha(health, a, true)
+                local a = ns.RF_SetHealthFillAlpha(health, (s.healthBarOpacity or 100) / 100, true)
                 ns.RF_PaintHealthFill(health, s, s.healthColorMode or "class", r, g, b, a, d, unit)
             end
         end
@@ -825,8 +849,8 @@ ns._RFRezShown = function(unit)
     return true
 end
 
--- d.readyCheck is shared by the ready-check, incoming-summon and incoming-rez indicators (rez only
--- on dead units). Priority: active ready check > pending summon > incoming rez.
+-- d.readyCheck is shared by the ready-check, incoming-summon, incoming-rez, other phase and other party indicators (rez only
+-- on dead units). Priority: active ready check > pending summon > incoming rez > other phase > other party.
 local function UpdateReadyCheck(button, unit)
     local d = GetFFD(button)
     local tex = d.readyCheck
@@ -839,6 +863,9 @@ local function UpdateReadyCheck(button, unit)
 
     local sz = PixelSnap(s.readyCheckSize or 20)
     tex:SetSize(sz, sz)
+
+    -- Reset tooltip
+    tex.tooltip = nil
 
     -- Ready check (priority)
     if s.showReadyCheck and readyCheckActive then
@@ -877,14 +904,93 @@ local function UpdateReadyCheck(button, unit)
     end
 
     -- Incoming resurrection (cast in flight, or the latched unaccepted-offer window
-    -- -- see ns._RFRezShown). Lowest priority; shows a body is already being picked up.
+    -- -- see ns._RFRezShown). Shows a body is already being picked up.
     if s.showIncomingRez and unit and ns._RFRezShown(unit) then
         tex:SetAtlas("RaidFrame-Icon-Rez")
         tex:Show()
         return
     end
 
+    -- In another phase: the reason reads reliably only within 250 yards, so it is
+    -- asked only while the cached distance flag (UpdateDistance) says so.
+    if s.showInOtherPhase and unit and d._isWithinDistance then
+        local phaseReason = UnitPhaseReason(unit)
+        if not issecretvalue(phaseReason) and phaseReason then
+            tex.tooltip = PartyUtil.GetPhasedReasonString(phaseReason, unit)
+            tex:SetAtlas("RaidFrame-Icon-Phasing")
+            tex:Show()
+            return
+        end
+    end
+
+    -- In an instance group of their own.
+    if s.showInOtherParty and unit and UnitInOtherParty(unit) then
+        tex.tooltip = PARTY_IN_PUBLIC_GROUP_MESSAGE
+        tex:SetAtlas("RaidFrame-Icon-LFR")
+        tex:Show()
+        return
+    end
+
     tex:Hide()
+end
+
+local DISTANCE_THRESHOLD_SQUARED = 250 * 250
+
+-- The 250-yard flag the In Other Phase icon reads (d._isWithinDistance). True when it
+-- flipped; an unchecked reading keeps the last value. Nothing runs while the option is off.
+local function UpdateDistance(button, unit)
+    local d = GetFFD(button)
+    local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+    if not s.showInOtherPhase then return false end
+    local distance, checkedDistance = UnitDistanceSquared(unit)
+    if checkedDistance then
+        local inDistance = distance < DISTANCE_THRESHOLD_SQUARED
+        if inDistance ~= d._isWithinDistance then
+            d._isWithinDistance = inDistance
+            return true
+        end
+    end
+    return false
+end
+
+-- An opt-in unit event the raid and party views switch apart: registered on the raid
+-- tokens while the raid key is on, on party1-4 while the party view's is, on the player
+-- while either is. In an arena or a Small Raid the party buttons stand on raid tokens,
+-- which then follow the party view's too (re-synced with the power events). Off = no
+-- tracker listens. The stamp (the wants) keeps the 45-tracker walk to real flips;
+-- nothing else registers these events on the trackers, which are built once. Event
+-- (un)registration is combat-legal. Extra Frames trackers gate separately in XF_Apply.
+local splitEventWant = {}
+local function SyncSplitEvent(event, key)
+    if not (db and db.profile) or not next(unitTrackers) then return end
+    local raidWant  = db.profile[key] and true or false
+    local partyWant = ns._partyProxy[key] and true or false
+    local raidTokens = raidWant or (partyWant and ns._PartyInRaid()) or false
+    local stamp = (raidWant and 1 or 0) + (partyWant and 2 or 0) + (raidTokens and 4 or 0)
+    if splitEventWant[event] == stamp then return end
+    splitEventWant[event] = stamp
+    for unit, tracker in pairs(unitTrackers) do
+        local want
+        if unit == "player" then
+            want = raidWant or partyWant
+        elseif unit:find("^party%d") then
+            want = partyWant
+        else
+            want = raidTokens
+        end
+        if want then
+            tracker:RegisterUnitEvent(event, unit)
+        else
+            tracker:UnregisterEvent(event)
+        end
+    end
+end
+
+-- The In Other Phase and In Other Party events. Called with UNIT_FLAGS's sync
+-- (ReloadFrames, ReloadPartyFrames, and once after the trackers are built).
+function ns.UpdatePhasePartyEventRegistration()
+    SyncSplitEvent("UNIT_DISTANCE_CHECK_UPDATE", "showInOtherPhase")
+    SyncSplitEvent("UNIT_OTHER_PARTY_CHANGED", "showInOtherParty")
 end
 
 -------------------------------------------------------------------------------
@@ -926,6 +1032,7 @@ end
 -- repaint is provably the same pixels. Targeted event repaints (health, aura singles) neither check
 -- nor set the stamp. The gen breaks the window whenever paint INPUTS change mid-frame: settings
 -- writes (_BumpAbsorbGen), profile swaps (_ERF_RefreshAll) and cross-module pushes (UpdateAllFrames).
+-- The frame reload (ReloadFrames) hides power bars itself, so it drops each button's stamp.
 ns._paintGen = 0
 local function UpdateAllButtons()
     local now, gen = GetTime(), ns._paintGen
@@ -936,6 +1043,7 @@ local function UpdateAllButtons()
             if not (d._fpAt == now and d._fpUnit == u and d._fpGen == gen) then
                 d._fpAt = now; d._fpUnit = u; d._fpGen = gen
                 UpdateButton(btn)
+                UpdateDistance(btn, u)
                 UpdateReadyCheck(btn, u)
             end
         end
@@ -953,6 +1061,7 @@ ns._RefreshAssignedButton = function(button, unit)
     if d._fpAt == now and d._fpUnit == unit and d._fpGen == ns._paintGen then return end
     d._fpAt = now; d._fpUnit = unit; d._fpGen = ns._paintGen
     UpdateButton(button)
+    UpdateDistance(button, unit)
     UpdateReadyCheck(button, unit)
 end
 
@@ -983,6 +1092,13 @@ function ERF:UpdateAllFrames()
                 -- buttons take it from the full paint above): one field read while it is off.
                 local pd = GetFFD(btn)
                 if pd._pwtOn then ns.RF_TextPowerColor(pd, u, ns._scaledPartyProxy, GetPowerColor(u)) end
+                -- So do the names' colors.
+                if UnitExists(u) then
+                    ns.RF_TextNameColors(pd, u)
+                    if pd.topNameBarText and pp.topNameBarEnabled then
+                        pd.topNameBarText:SetTextColor(GetTopNameBarColor(u, pp))
+                    end
+                end
                 if partyClassBorder and pd.ApplyBorderColor and not (pd.kit or pd.stockEdge or pd._compactBorder) then
                     pd.ApplyBorderColor()
                 end
@@ -1047,13 +1163,16 @@ ns._UpdateRaidMarkers = function()
     for unit, btn in pairs(ns._xfUnitToButton) do updateMarker(unit, btn) end
 end
 
--- Lightweight: only toggle target border on each button (for PLAYER_TARGET_CHANGED)
+-- Lightweight: repaints the border of the buttons whose target state flipped (for PLAYER_TARGET_CHANGED)
 ns._UpdateTargetBorders = function()
     local function updateTarget(unit, btn)
         local d = GetFFD(btn)
         local isTarget = UnitIsUnit(unit, "target")
-        d._isTarget = (not issecretvalue(isTarget) and isTarget) and true or false
-        if d.ApplyBorderColor then d.ApplyBorderColor() end
+        local newTarget = (not issecretvalue(isTarget) and isTarget) and true or false
+        if newTarget ~= d._isTarget then
+            d._isTarget = newTarget
+            if d.ApplyBorderColor then d.ApplyBorderColor() end
+        end
     end
     for unit, btn in pairs(unitToButton) do updateTarget(unit, btn) end
     for unit, btn in pairs(ns._partyUnitToButton) do updateTarget(unit, btn) end
@@ -1072,6 +1191,21 @@ ns._UpdateRoleIcons = function()
     for unit, btn in pairs(unitToButton) do updateRole(unit, btn) end
     for unit, btn in pairs(ns._partyUnitToButton) do updateRole(unit, btn) end
     for unit, btn in pairs(ns._xfUnitToButton) do updateRole(unit, btn) end
+end
+
+-- Your own spec changed, and your role with it (ns._ResolvePowerRole): the
+-- role-gated state of your own buttons on screen, nobody else's.
+ns._RefreshOwnRole = function()
+    for _, map in ipairs({ unitToButton, ns._partyUnitToButton, ns._xfUnitToButton }) do
+        for unit, btn in pairs(map) do
+            local own = UnitIsUnit(unit, "player")
+            if not issecretvalue(own) and own and btn:IsVisible() then
+                local d = GetFFD(btn)
+                local s = d._isParty and ns._scaledPartyProxy or (d._isExtra and ns._scaledExtraProxy) or ns._scaledProfile
+                ns._RefreshRosterState(btn, d, s, unit)
+            end
+        end
+    end
 end
 
 -- Lightweight: refresh leader/assistant icons only (combat transitions; "Show
@@ -1118,29 +1252,11 @@ ns._CombatIconEnabled = function()
     return false
 end
 
--- Register UNIT_FLAGS on the per-unit trackers ONLY while the combat icon is enabled (raid key;
--- party effective key): off = no tracker listens, zero event code for a disabled feature. Event
--- (un)registration is combat-legal. Extra Frames trackers gate separately in XF_Apply. Called
--- from ReloadFrames and once after the trackers are built.
+-- UNIT_FLAGS on the per-unit trackers ONLY while the combat icon is enabled (raid key; party
+-- effective key): off = no tracker listens, zero event code for a disabled feature (SyncSplitEvent
+-- above). Called from ReloadFrames, ReloadPartyFrames and once after the trackers are built.
 ns.UpdateCombatEventRegistration = function()
-    if not (db and db.profile) then return end
-    local raidWant  = db.profile.showCombatIndicator and true or false
-    local partyWant = ns._partyProxy.showCombatIndicator and true or false
-    for unit, tracker in pairs(unitTrackers) do
-        local want
-        if unit == "player" then
-            want = raidWant or partyWant
-        elseif unit:find("^party%d") then
-            want = partyWant
-        else
-            want = raidWant
-        end
-        if want then
-            tracker:RegisterUnitEvent("UNIT_FLAGS", unit)
-        else
-            tracker:UnregisterEvent("UNIT_FLAGS")
-        end
-    end
+    SyncSplitEvent("UNIT_FLAGS", "showCombatIndicator")
 end
 
 -- Lightweight health-only update for UNIT_HEALTH / UNIT_MAXHEALTH. Skips power/name/role/leader/marker/target/threat -- each has its own event path.
@@ -1250,19 +1366,18 @@ ns._UpdateButtonHealth = function(button, unit)
                 r, g, b = GetHealthColor(unit, s)
             end
             if mode == "classic" or mode == "customDynamic" or mode == "classReactive" then
-                local a = (s.healthBarOpacity or 100) / 100
-                ns.RF_SetHealthFillAlpha(health, a, true)
+                local a = ns.RF_SetHealthFillAlpha(health, (s.healthBarOpacity or 100) / 100, true)
                 health:SetStatusBarColor(r, g, b, a)
             else
-                local a = (mode == "dark") and 1 or (s.healthBarOpacity or 100) / 100
+                -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
+                local a = (mode == "dark") and select(4, ns.EllesmereUI.GetDarkModeFill()) or (s.healthBarOpacity or 100) / 100
                 if d._hcR ~= r or d._hcG ~= g or d._hcB ~= b or d._hcA ~= a or d._hcM ~= mode then
                     d._hcR, d._hcG, d._hcB, d._hcA, d._hcM = r, g, b, a, mode
                     if mode == "dark" then
                         health:SetStatusBarColor(r, g, b, 1)
-                        -- 4th return of GetDarkModeFill() is the Dark Mode Fill Opacity.
-                        ns.RF_SetHealthFillAlpha(health, select(4, EllesmereUI.GetDarkModeFill()), false)
+                        ns.RF_SetHealthFillAlpha(health, a, false)
                     else
-                        ns.RF_SetHealthFillAlpha(health, a, true)
+                        a = ns.RF_SetHealthFillAlpha(health, a, true)
                         ns.RF_PaintHealthFill(health, s, mode, r, g, b, a, d, unit)
                     end
                 end
@@ -1303,5 +1418,5 @@ ns._ResettleButtonHealth = function(button)
 end
 
 I.RebuildUnitMap, I.UpdateAllButtons = RebuildUnitMap, UpdateAllButtons
-I.UpdateButton, I.UpdateReadyCheck = UpdateButton, UpdateReadyCheck
+I.UpdateButton, I.UpdateReadyCheck, I.UpdateDistance = UpdateButton, UpdateReadyCheck, UpdateDistance
 I.broken = false

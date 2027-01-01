@@ -68,6 +68,7 @@ manager:RegisterEvent("PLAYER_TARGET_CHANGED")
 manager:RegisterEvent("PLAYER_FOCUS_CHANGED")
 manager:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
 manager:RegisterEvent("RAID_TARGET_UPDATE")
+manager:RegisterEvent("PLAYER_SOFT_INTERACT_CHANGED")
 manager:RegisterEvent("PLAYER_REGEN_DISABLED")
 manager:RegisterEvent("PLAYER_REGEN_ENABLED")
 manager:RegisterEvent("DISPLAY_SIZE_CHANGED")
@@ -120,6 +121,7 @@ local function AttachEnemyPlate(unit, nameplate)
         Mixin(plate, NameplateFrame)
         plate._mixedIn = true
     end
+    if ns.NP_ReassignElementPositions then ns.NP_ReassignElementPositions(plate) end
     ns.plates[unit] = plate
     plateKeyByBase[nameplate] = unit
     plate:SetUnit(unit, nameplate)
@@ -141,6 +143,18 @@ local function DropFriendlySide(unit, nameplate)
     end
 end
 
+-- The name-only player's Y offset (+ the baseline lift, ns.FRIENDLY_Y_BASE) on
+-- Blizzard's UnitFrame: from the friendly add and from the flip back after a
+-- duel, whose UnitFrame may carry Blizzard's acquire anchors (an enemy add).
+local function LiftNameOnlyFrame(nameplate, db)
+    local uf = nameplate.UnitFrame
+    local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
+    if yOff ~= 0 and uf then
+        ns.NP_SeatBlizzardFrame(nameplate, yOff)
+        _npYOffsetState[nameplate] = true
+    end
+end
+
 -- Watches a friendly/pending unit for becoming attackable (e.g. duel start)
 local function PendingWatcherOnEvent(self, event, u)
     if not UnitCanAttack("player", u) then return end
@@ -159,12 +173,18 @@ local function PendingWatcherOnEvent(self, event, u)
     enemyWatchers[u] = AcquireEnemyWatcher(u)
 end
 
--- Watches a promoted-enemy unit for becoming friendly again (e.g. duel end)
-local function EnemyWatcherOnEvent(self, event, u)
-    if UnitCanAttack("player", u) then return end
-    -- Unit became friendly again -> tear down enemy plate, restore to pending
-    self:UnregisterAllEvents()
-    enemyWatchers[u] = nil
+-- Whether the friendly side decides this NPC's plate (draws it, or keeps it
+-- hidden) rather than Blizzard. Pets follow a toggle of their own. Open world
+-- only: in follower dungeons and delves every friendly plate is Blizzard's.
+local function FriendlyNPCPlateIsOurs(unit)
+    local db = p or defaults
+    return db.showFriendlyPlayers ~= false and db.showFriendlyNPCs == true
+        and not UnitIsPlayer(unit) and not UnitPlayerControlled(unit)
+        and not ns.InFriendlyInstance()
+end
+
+-- Tear down the enemy plate of a unit that became friendly, restore it to pending
+local function ReturnToFriendly(u)
     ReleaseEnemyPlate(u)
     -- Re-add as pending friendly
     local currentPlate = C_NamePlate.GetNamePlateForUnit(u)
@@ -172,14 +192,30 @@ local function EnemyWatcherOnEvent(self, event, u)
         -- The unit keeps this nameplate (no NAME_PLATE_UNIT_ADDED follows a
         -- duel's end), so Blizzard's frame gets back here what the enemy plate
         -- parked on it; else the friendly name stays hidden until the plate is
-        -- next added.
-        ns.NP_ReclaimBlizzardFrame(currentPlate.UnitFrame)
+        -- next added. An NPC plate of ours stays parked (its events are cut, so it
+        -- would show frozen); the friendly side reclaims it when it takes over.
+        if not FriendlyNPCPlateIsOurs(u) then ns.NP_ReclaimBlizzardFrame(currentPlate.UnitFrame) end
         pendingUnits[u] = currentPlate
         pendingWatchers[u] = AcquirePendingWatcher(u)
         if ns.TryAddFriendlyPlate then ns.TryAddFriendlyPlate(u) end
         -- A UNIT_FLAGS-only flip reaches no Blizzard name update; redo ours.
         ns.NP_RestoreNameOnlyPlayer(currentPlate, u)
+        -- An NPC or pet takes the name-only overlay again, as on its add.
+        ns.TrySuppressNPCHealthBar(u, currentPlate)
+        -- A plate added as an enemy never got the name-only lift.
+        local db = p or defaults
+        if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(u) then
+            LiftNameOnlyFrame(currentPlate, db)
+        end
     end
+end
+
+-- Watches a promoted-enemy unit for becoming friendly again (e.g. duel end)
+local function EnemyWatcherOnEvent(self, event, u)
+    if UnitCanAttack("player", u) then return end
+    self:UnregisterAllEvents()
+    enemyWatchers[u] = nil
+    ReturnToFriendly(u)
 end
 
 AcquirePendingWatcher = function(unit)
@@ -242,6 +278,7 @@ local function RefreshThreatContextAndPlateColors()
     -- stale quest-mob decisions that were made under a different context.
     wipe(questMobCache)
     wipe(ns._questObjText)
+    ns.NP_WipeQuestGuids()
     if ns._questObjectiveTypeEnabled then ns.InvalidateQuestObjectiveTypeCache() end
     for _, plate in pairs(ns.plates) do
         plate:UpdateHealthColor()
@@ -292,6 +329,9 @@ factionFrame:SetScript("OnEvent", function(_, event, unit)
     elseif enemyWatchers[unit] then
         local w = enemyWatchers[unit]
         w:GetScript("OnEvent")(w, "UNIT_FACTION", unit)
+    elseif ns.plates[unit] and not UnitCanAttack("player", unit) and FriendlyNPCPlateIsOurs(unit) then
+        -- An NPC added as an enemy has no watcher: this event alone flips it back.
+        ReturnToFriendly(unit)
     end
     -- Tap state changes arrive here, not on any per-plate event. WoW
     -- Forever's level box follows too: whether a unit can be attacked picks
@@ -387,17 +427,18 @@ ns.FRIENDLY_Y_BASE = 26
 function ns.RefreshFriendlyNameOnlyOffset()
     local db = p or defaults
     local nameOnly = ns.FriendlyNameOnlyNow(db)
-    local yOff = nameOnly and ((db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE) or 0
+    local nameOnlyYOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
     for unit, nameplate in pairs(pendingUnits) do
         if nameplate.UnitFrame then
-            local uf = nameplate.UnitFrame
+            -- Players only, as on the spawn path: an NPC's name is our overlay, not this frame.
+            -- Party & Raid Only's Name Only fallback takes the offset per player.
+            local yOff = UnitIsPlayer(unit) and (nameOnly or ns.FriendlyFallbackName(unit))
+                and nameOnlyYOff or 0
             if yOff ~= 0 then
-                uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-                uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
+                ns.NP_SeatBlizzardFrame(nameplate, yOff)
                 _npYOffsetState[nameplate] = true
             elseif _npYOffsetState[nameplate] then
-                uf:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, 0)
-                uf:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, 0)
+                ns.NP_SeatBlizzardFrame(nameplate, 0)
                 _npYOffsetState[nameplate] = nil
             end
         end
@@ -429,7 +470,8 @@ manager:SetScript("OnEvent", function(self, event, unit)
             -- pooled; children an earlier enemy parked already came back in the
             -- OnNamePlateAdded hook (ns.NP_ReclaimBlizzardFrame). Friendly NPCs and pets stay suppressed.
             local db = p or defaults
-            if ns.FriendlyNameOnlyNow(db) and UnitIsPlayer(unit) then
+            if (ns.FriendlyNameOnlyNow(db) or ns.FriendlyFallbackName(unit)) and UnitIsPlayer(unit)
+                and not ns.FriendlyOutsideGroupHidden(unit) then
                 local uf = nameplate.UnitFrame
                 if uf then
                     -- Restore alpha in case the recycled UF was suppressed
@@ -447,14 +489,7 @@ manager:SetScript("OnEvent", function(self, event, unit)
                         uf:Show()
                     end
                 end
-                -- Apply Y-offset (+ the name-only baseline lift; see
-                -- ns.FRIENDLY_Y_BASE)
-                local yOff = (db.friendlyNameOnlyYOffset or 0) + ns.FRIENDLY_Y_BASE
-                if yOff ~= 0 and nameplate.UnitFrame then
-                    nameplate.UnitFrame:SetPoint("TOPLEFT", nameplate, "TOPLEFT", 0, yOff)
-                    nameplate.UnitFrame:SetPoint("BOTTOMRIGHT", nameplate, "BOTTOMRIGHT", 0, yOff)
-                    _npYOffsetState[nameplate] = true
-                end
+                LiftNameOnlyFrame(nameplate, db)
                 -- Font is applied globally via SystemFont_NamePlate override
             end
             return
@@ -518,10 +553,12 @@ manager:SetScript("OnEvent", function(self, event, unit)
         end
         if oldTarget and oldTarget.unit then
             oldTarget:ApplyTarget()
+            oldTarget:SyncClassPowerPush()
             oldTarget:UpdateHealthColor()
         end
         if ns._cachedTargetPlate and ns._cachedTargetPlate ~= oldTarget then
             ns._cachedTargetPlate:ApplyTarget()
+            ns._cachedTargetPlate:SyncClassPowerPush()
             ns._cachedTargetPlate:UpdateHealthColor()
         end
         -- Non-Target and Out of Combat Opacity: gaining/losing a target flips every plate's
@@ -550,7 +587,8 @@ manager:SetScript("OnEvent", function(self, event, unit)
             plate:UpdateHealthColor()
             -- Blizzard Style: the focus ring follows the focus, not just the target.
             if ns.NP_Style() == "blizzard" then ns.NP_ApplyBlizzSelection(plate) end
-            if focusPct ~= 100 then
+            -- A plate marked at another height is laid out at 100 too, so a lost focus drops the mark.
+            if focusPct ~= 100 or plate._focusCastSized then
                 local castH = GetCastBarHeight()
                 if UnitIsUnit(plate.unit, "focus") then
                     castH = math.floor(castH * focusPct / 100 + 0.5)
@@ -578,6 +616,11 @@ manager:SetScript("OnEvent", function(self, event, unit)
         end
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
         ns._UpdateMouseover()
+    elseif event == "PLAYER_SOFT_INTERACT_CHANGED" then
+        -- A mob that died with its nameplate up becomes the interact target after.
+        local base = C_NamePlate.GetNamePlateForUnit("softinteract")
+        local plate = base and ns.plates[plateKeyByBase[base]]
+        if plate then plate:HideOnCorpse() end
     elseif event == "GLOBAL_MOUSE_UP" then
         self:UnregisterEvent("GLOBAL_MOUSE_UP")
         ns._UpdateMouseover()

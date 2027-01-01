@@ -221,7 +221,9 @@ function ns.SaveCachedBarSizes()
         if icons then
             local vis = 0
             for _, icon in ipairs(icons) do
-                if icon:IsShown() then vis = vis + 1 end
+                if icon:IsShown() then
+                    vis = vis + 1
+                end
             end
             if vis > 0 then counts[key] = vis end
         end

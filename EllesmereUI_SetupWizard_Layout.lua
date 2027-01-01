@@ -569,7 +569,13 @@ local function WriteRaidFrames(set, eui, res, Wd, Hd)
         p.partyFlipGrowth = flip
         p.partyUnlockPos = CenterPos(party.rect, Wd, Hd)
     end
-    if eui and eui.rf then p.frameWidth, p.frameHeight = eui.rf[1], eui.rf[2] end
+    -- The party frames keep a size of their own (the Party page's Frame Width
+    -- and Height): written with the raid's, the one size the set planned both
+    -- containers at.
+    if eui and eui.rf then
+        p.frameWidth, p.frameHeight = eui.rf[1], eui.rf[2]
+        p.partyFrameWidth, p.partyFrameHeight = eui.rf[1], eui.rf[2]
+    end
     -- A big raid's sizes the set's rows cannot hold (Healer Hub): eight
     -- columns of five centered under the bar, as Raid & Party Frames' size
     -- tiers (LS.BigRaidTiers). A tier table is made in the module's current

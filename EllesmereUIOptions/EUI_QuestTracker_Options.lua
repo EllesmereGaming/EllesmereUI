@@ -2,12 +2,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -------------------------------------------------------------------------------
 -- EUI_QuestTracker_Options.lua
 --
--- Options for the quest tracker. Retail has one page, Quest Tracker, for
--- Blizzard's tracker. WoW Forever has two: EUI Quest Tracker (the custom
--- tracker, EllesmereUIQuestTracker_Custom.lua) and Blizzard Quest Tracker
--- (the same page as retail's, relabelled there through tabLabels). A row
--- that affects one tracker only is on that tracker's page alone; a row both
--- trackers read shows on both pages over the same key, so the two always
+-- Options for the quest tracker, two pages on both clients: EUI Quest Tracker
+-- (our own tracker, EllesmereUIQuestTracker_Custom.lua) and Quest Tracker for
+-- Blizzard's tracker (labelled Blizzard Quest Tracker through tabLabels). A
+-- row that affects one tracker only is on that tracker's page alone; a row
+-- both trackers read shows on both pages over the same key, so the two always
 -- agree.
 -------------------------------------------------------------------------------
 local ns = EllesmereUI._ModuleNS["EllesmereUIQuestTracker"]  -- module namespace (published by the module at its load)
@@ -112,21 +111,46 @@ initFrame:SetScript("OnEvent", function(self)
 
         if EllesmereUI.ClearContentHeader then EllesmereUI:ClearContentHeader() end
         parent._showRowDivider = true
-        -- WoW Forever: our own tracker frame is the one in use (latched until reload).
+        -- Our own tracker frame is the one in use (latched until reload).
         local CUSTOM = ns.UseCustomTracker()
         local FOREVER = EllesmereUI.IS_FOREVER
-        -- The EUI Quest Tracker page (WoW Forever); any other build of this
-        -- function is Blizzard's tracker's page.
-        local EUI_TAB = FOREVER and pageName == PAGE_EUI
+        -- The EUI Quest Tracker page; any other build of this function is
+        -- Blizzard's tracker's page.
+        local EUI_TAB = pageName == PAGE_EUI
         -- The EUI tracker's own rows grey out while it is not the one in use.
         local function Off() return not CUSTOM end
         local OFF_TIP = "Enable EUI Quest Tracker"
+        -- Rows both trackers read on WoW Forever and only ours reads on retail
+        -- (progress colors, the tracking tools): greyed there with the rest.
+        local EUI_ONLY = (not FOREVER) and Off or nil
+
+        -- On one of Blizzard's preset Edit Mode layouts the EUI tracker follows
+        -- Blizzard's tracker and Unlock Mode cannot move it (EQT.Following,
+        -- retail only): a warning at the top of its page. Built while that
+        -- holds as the page is built; its text empties once the preset is left.
+        if EUI_TAB and EQT.Following() == true then
+            local presetTip = EllesmereUI.L("Your Edit Mode layout is a Blizzard preset.") .. "\n"
+                .. EllesmereUI.L("Copy it in Edit Mode to move the quest tracker with Unlock Mode.")
+            y = y - 14
+            y = EllesmereUI.BuildNoteRow(parent, y, function()
+                return EQT.Following() == true and presetTip or ""
+            end, { warn = true })
+            y = y - 10
+        end
 
         -- Drag instructions (centered, above settings), Blizzard's page only: the
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
         -- Frame so the search system collects it as an orphan and auto-hides it
-        -- during search.
-        if not EUI_TAB then
+        -- during search. Not in the hidden pre-build.
+        local function ForceOnScreen() return Cfg("forceOnScreen") == true end
+        local function SetForceOnScreen(v)
+            Set("forceOnScreen", v and true or false)
+            if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+        end
+        if not EUI_TAB and EllesmereUI._prebuilding then
+            EllesmereUI.CompareGridCell({}, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
+        end
+        if not EUI_TAB and not EllesmereUI._prebuilding then
             local fontPath = EllesmereUI.GetFontPath() or STANDARD_TEXT_FONT
             local infoFrame = CreateFrame("Frame", nil, parent)
             infoFrame:SetSize(parent:GetWidth() or 400, 20)
@@ -154,19 +178,27 @@ initFrame:SetScript("OnEvent", function(self)
             fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75)
             fosFS:SetPoint("CENTER")
             local function UpdateForceOnScreenLabel()
-                local on = Cfg("forceOnScreen") == true
+                local on = ForceOnScreen()
                 fosFS:SetText(EllesmereUI.L(on and "Allow Quest Tracker to be Moved Offscreen" or "Force Quest Tracker on Screen"))
                 fosBtn:SetSize(fosFS:GetStringWidth() + 12, 18)
             end
             UpdateForceOnScreenLabel()
+            EllesmereUI.RegisterWidgetRefresh(UpdateForceOnScreenLabel)
+            EllesmereUI.CompareGridCell(fosBtn, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
+            -- What a click writes, and its undo or redo (which open no Edit Mode).
+            local function ClickForceOnScreen(v)
+                SetForceOnScreen(v)
+                UpdateForceOnScreenLabel()
+            end
             fosBtn:SetPoint("TOP", infoLabel, "BOTTOM", 0, -10)
             fosBtn:SetScript("OnEnter", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 1) end)
             fosBtn:SetScript("OnLeave", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75) end)
             fosBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                Set("forceOnScreen", not (Cfg("forceOnScreen") == true))
-                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
-                UpdateForceOnScreenLabel()
+                local u = EllesmereUI._UndoBegin(fosBtn, ForceOnScreen, ClickForceOnScreen, "toggle")
+                if u then u.label = "Force Quest Tracker on Screen" end
+                ClickForceOnScreen(not ForceOnScreen())
+                if u then EllesmereUI._UndoEnd(u) end
                 if EditModeManagerFrame and not CUSTOM then ShowUIPanel(EditModeManagerFrame) end
             end)
             y = y - 68
@@ -193,6 +225,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
         local function ColorSetter(keys)
             return function(cr, cg, cb)
+                EllesmereUI._PickerKeys(DB(), nil, keys.r, keys.g, keys.b)
                 Set(keys.r, cr); Set(keys.g, cg); Set(keys.b, cb)
                 RefreshAll()
             end
@@ -233,6 +266,7 @@ initFrame:SetScript("OnEvent", function(self)
                     return (Cfg(rKey) or customDefault[1]), (Cfg(gKey) or customDefault[2]), (Cfg(bKey) or customDefault[3])
                 end,
                 setValue = function(r, g, b)
+                    EllesmereUI._PickerKeys(DB(), nil, rKey, gKey, bKey, classKey, accentKey)
                     Set(rKey, r); Set(gKey, g); Set(bKey, b)
                     Set(classKey, false); Set(accentKey, false)
                     RefreshAll(); EllesmereUI:RefreshPage()
@@ -309,16 +343,19 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 }),
             }
+            local bgColorGet = function()
+                return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
+            end
+            local bgColorSet = function(cr, cg, cb)
+                Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
+                ApplyBg()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, bgColorGet, bgColorSet)
             if not EllesmereUI._prebuilding then
                 local bgSwatch, bgSwatchRefresh = EllesmereUI.BuildColorSwatch(
                     rgn, r:GetFrameLevel() + 3,
-                    function()
-                        return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
-                    end,
-                    function(cr, cg, cb)
-                        Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
-                        ApplyBg()
-                    end,
+                    bgColorGet,
+                    bgColorSet,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = bgSwatch
@@ -401,7 +438,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local texValues, texOrder = EllesmereUI.GetBorderTextureDropdown()
                 local borderRow
                 borderRow, h = W:DualRow(parent, y,
-                    { type="dropdown", text="Border Style",
+                    { type="dropdown", text="Border Style", undoDeep=true,
                       values=texValues, order=texOrder,
                       getValue=function() return Cfg("bgBorderTexture") or "solid" end,
                       setValue=function(v)
@@ -593,10 +630,14 @@ initFrame:SetScript("OnEvent", function(self)
         local function BuildQuestText()
             _, h = W:SectionHeader(parent, "QUEST TEXT", y); y = y - h
 
-            -- Font | Quest Status Colors (Completed and Focused, both always
-            -- live: formerly Completed Color and Focused Color)
+            -- Font | Quest Status Colors (Completed and Focused: formerly
+            -- Completed Color and Focused Color; its cog turns either off, which
+            -- greys that swatch)
             local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
-            _, h = W:DualRow(parent, y,
+            local function FocusColorOff() return Cfg("hideFocusColor") == true end
+            local function DoneColorOff() return Cfg("hideCompletedColor") == true end
+            local colorRow
+            colorRow, h = W:DualRow(parent, y,
                 { type="dropdown", text="Font", undoDeep=true,
                   values=fontValues, order=fontOrder,
                   getValue=function() return Cfg("font") or "__global" end,
@@ -615,10 +656,29 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="multiSwatch", text="Quest Status Colors",
                   swatches = {
                     { tooltip = "Completed", hasAlpha = false,
+                      disabled = DoneColorOff, disabledTooltip = "Disable Completed Color",
+                      requireState = "disabled",
                       getValue = ColorGetter(DONE_KEYS, DONE_DEFAULT), setValue = ColorSetter(DONE_KEYS) },
                     { tooltip = "Focused", hasAlpha = false,
+                      disabled = FocusColorOff, disabledTooltip = "Disable Focused Color",
+                      requireState = "disabled",
                       getValue = ColorGetter(FOCUS_KEYS, FOCUS_DEFAULT), setValue = ColorSetter(FOCUS_KEYS) },
                   } })
+            EllesmereUI.BuildInlineCog(colorRow._rightRegion, {
+                title = "Quest Status Colors",
+                rows = {
+                    { type="toggle", label="Disable Completed Color",
+                      get=DoneColorOff,
+                      set=function(v)
+                          Set("hideCompletedColor", v); RefreshAll(); EllesmereUI:RefreshPage()
+                      end },
+                    { type="toggle", label="Disable Focused Color",
+                      get=FocusColorOff,
+                      set=function(v)
+                          Set("hideFocusColor", v); RefreshAll(); EllesmereUI:RefreshPage()
+                      end },
+                },
+            })
             y = y - h
 
             local titleSizeCfg = { type="slider", text="Title Text Size",
@@ -630,16 +690,20 @@ initFrame:SetScript("OnEvent", function(self)
                   getValue=function() return Cfg("objectiveFontSize") or 10 end,
                   setValue=function(v) Set("objectiveFontSize", v); RefreshAll() end }
 
-            if FOREVER then
+            -- WoW Forever's two pages and the EUI tracker's page on retail;
+            -- Blizzard's tracker's page on retail keeps the plain rows below
+            -- (the skin leaves Blizzard's tracker's title colors alone there).
+            if FOREVER or EUI_TAB then
                 -- Title Difficulty Colors | Title Text Size. The toggle is the
                 -- game's own showQuestDifficultyColor option (EQT.TitleDifficultyOn),
                 -- which Blizzard's tracker and quest log follow and the custom
                 -- tracker reads; its inline swatch, the Title Color, greys out
-                -- while it is on. Retail has no quest title difficulty colors.
+                -- while it is on.
                 local r
                 r, h = W:DualRow(parent, y,
                     { type="toggle", text="Title Difficulty Colors",
                       tooltip="This is the game's own option, so the quest log follows it.",
+                      disabled=EUI_ONLY, disabledTooltip=OFF_TIP,
                       getValue=function() return EQT.TitleDifficultyOn() end,
                       setValue=function(v)
                           EllesmereUI.SetCVar("showQuestDifficultyColor", v and "1" or "0", "EllesmereUIQuestTracker")
@@ -663,6 +727,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- kept), so no saved setting changes.
                 r, h = W:DualRow(parent, y,
                     { type="toggle", text="Color Objectives by Progress",
+                      disabled=EUI_ONLY, disabledTooltip=OFF_TIP,
                       getValue=function() return Cfg("objProgressColor") or false end,
                       setValue=function(v) Set("objProgressColor", v); RefreshAll(); EllesmereUI:RefreshPage() end },
                     objSizeCfg)
@@ -674,9 +739,13 @@ initFrame:SetScript("OnEvent", function(self)
                         disabled=ProgressOff,
                         disabledTooltip="Requires Color Objectives by Progress.", rawTooltip=true,
                         get=function() return Cfg(kr) or d[1], Cfg(kg) or d[2], Cfg(kb) or d[3] end,
-                        set=function(cr, cg, cb) Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll() end }
+                        set=function(cr, cg, cb)
+                            EllesmereUI._PickerKeys(DB(), nil, kr, kg, kb)
+                            Set(kr, cr); Set(kg, cg); Set(kb, cb); RefreshAll()
+                        end }
                 end
                 EllesmereUI.BuildInlineCog(r._leftRegion, {
+                    disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
                     title = "Objective Colors",
                     rows = {
                         Stop("Start Color", "Start"),
@@ -703,6 +772,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Title Color | Title Text Size, then Objective Text Size.
                 local r
                 r, h = W:DualRow(parent, y, { type="label", text="Title Color" }, titleSizeCfg)
+                EllesmereUI.PrebuildSwatchCapture(r._leftRegion, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS))
                 if not EllesmereUI._prebuilding then
                     local sw, swRefresh = EllesmereUI.BuildColorSwatch(
                         r._leftRegion, r:GetFrameLevel() + 3, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS),
@@ -734,11 +804,31 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="slider", text="Width",
                   min = wMin, max = wMax, step = 1,
                   disabled=Off, disabledTooltip=OFF_TIP,
+                  -- Only while the list keeps Blizzard's tracker's left edge and
+                  -- the room from there is below the Width (EQT.ListWidth, retail),
+                  -- with the way out: copy a preset layout, or move the list.
+                  tooltip=function()
+                      if Off() or EQT.ListWidth() >= (Cfg("customWidth") or 260) then return nil end
+                      local tip = EllesmereUI.L("Limited to the space between Blizzard's quest tracker and the screen edge.") .. "\n"
+                      if EQT.Following() == true then
+                          return tip .. EllesmereUI.L("Your Edit Mode layout is a Blizzard preset.") .. "\n"
+                              .. EllesmereUI.L("Copy it in Edit Mode to move the quest tracker with Unlock Mode.")
+                      end
+                      return tip .. EllesmereUI.L("Move the quest tracker in Unlock Mode to use its full width.")
+                  end,
                   getValue=function() return Cfg("customWidth") or 260 end,
                   setValue=function(v) Set("customWidth", v); ApplySize() end },
                 { type="slider", text="Max Height",
                   min = hMin, max = hMax, step = 1,
-                  disabled=Off, disabledTooltip=OFF_TIP,
+                  -- On a preset Edit Mode layout the list takes Blizzard's
+                  -- tracker's height (EQT.Following, retail).
+                  disabled=function() return Off() or EQT.Following() == true end,
+                  disabledTooltip=function()
+                      if not Off() and EQT.Following() == true then return "Controlled in Blizzard Edit Mode" end
+                      return OFF_TIP
+                  end,
+                  rawTooltip=function() return not Off() and EQT.Following() == true end,
+                  cmpShown=function() return EQT.Following() ~= true end,
                   getValue=function() return Cfg("customMaxHeight") or 450 end,
                   setValue=function(v) Set("customMaxHeight", v); ApplySize() end })
             y = y - h
@@ -804,40 +894,39 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   getValue=function() return Cfg("customZoneFontSize") or 13 end,
                   setValue=function(v) Set("customZoneFontSize", v); RefreshAll() end })
-            if not EllesmereUI._prebuilding then
-                local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
-                local function PickZone(accent)
-                    local was = Cfg("customZoneUseAccent")
-                    Set("customZoneUseAccent", accent)
-                    EQT.RefreshCustom()
-                    if was ~= accent then EllesmereUI:RefreshPage() end
-                end
-                EllesmereUI.BuildInlineSwatches(zoneRow._leftRegion, {
-                    { tooltip = "Custom Colored", hasAlpha = false,
-                      getValue = function()
-                          if Cfg("customZoneUseAccent") == nil and not ZoneAccent() then
-                              local r, g, b = EQT.CustomZoneRGB()
-                              return r, g, b
-                          end
-                          return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
-                      end,
-                      setValue = function(r, g, b)
-                          Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
-                          PickZone(false)
-                      end,
-                      onClick = function(self)
-                          if ZoneAccent() then PickZone(false); return end
-                          if self._eabOrigClick then self._eabOrigClick(self) end
-                      end,
-                      refreshAlpha = function() return ZoneAccent() and 0.3 or 1 end },
-                    { tooltip = "Accent Colored", hasAlpha = false,
-                      getValue = function() return EllesmereUI.ResolveActiveAccent() end,
-                      setValue = function() end,
-                      onClick = function() PickZone(true) end,
-                      refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
-                }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
-                     disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
+            local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
+            local function PickZone(accent)
+                local was = Cfg("customZoneUseAccent")
+                Set("customZoneUseAccent", accent)
+                EQT.RefreshCustom()
+                if was ~= accent then EllesmereUI:RefreshPage() end
             end
+            EllesmereUI.BuildInlineSwatches(zoneRow._leftRegion, {
+                { tooltip = "Custom Colored", hasAlpha = false,
+                  getValue = function()
+                      if Cfg("customZoneUseAccent") == nil and not ZoneAccent() then
+                          local r, g, b = EQT.CustomZoneRGB()
+                          return r, g, b
+                      end
+                      return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
+                  end,
+                  setValue = function(r, g, b)
+                      EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
+                      Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
+                      PickZone(false)
+                  end,
+                  onClick = function(self)
+                      if ZoneAccent() then PickZone(false); return end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return ZoneAccent() and 0.3 or 1 end },
+                { tooltip = "Accent Colored", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function() end,
+                  onClick = function() PickZone(true) end,
+                  refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
+            }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
+                 disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
             y = y - h
 
             -- Wrap Text (the two wrap toggles as one checkbox dropdown, each
@@ -854,16 +943,19 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   getValue=function() return Cfg("customItemButtons") or false end,
                   setValue=function(v) Set("customItemButtons", v); RefreshAll() end })
+            local WRAP_ITEMS = {
+                { key = "customWrapTitles", label = "Quest Names" },
+                { key = "customWrapObjectives", label = "Objectives" },
+            }
+            local function WrapOn(key) return Cfg(key) ~= false end
+            -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+            EllesmereUI.CompareCheckItems(wrapRow._leftRegion, "Wrap Text", WRAP_ITEMS, WrapOn)
             if not EllesmereUI._prebuilding then
                 local rgn = wrapRow._leftRegion
                 if rgn._control then rgn._control:Hide() end
-                local WRAP_ITEMS = {
-                    { key = "customWrapTitles", label = "Quest Names" },
-                    { key = "customWrapObjectives", label = "Objectives" },
-                }
                 local wrapDD, wrapDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2, WRAP_ITEMS,
-                    function(key) return Cfg(key) ~= false end,
+                    WrapOn,
                     function(key, v) Set(key, v and true or false); RefreshAll() end,
                     nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = OFF_TIP })
                 PP.Point(wrapDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -887,7 +979,7 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Quest Icons (owner 2026-11-29; its own key, not Blizzard's
             -- tracker's Show Quest Icons): None / Blizzard (the default) /
-            -- Dynamic (the progress ring) | Quest Click Behavior (owner
+            -- Map Style / Dynamic (the progress ring) | Quest Click Behavior (owner
             -- 2026-12-01; its own key, customQuestClick, so a saved choice of
             -- the removed Quest Click is never read): Open Quest Details /
             -- Open Quest Log (the default; through Blizzard's header, out of
@@ -896,8 +988,8 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="dropdown", text="Quest Icons",
                   tooltip="Dynamic fills each quest's ring with its progress.",
                   disabled=Off, disabledTooltip=OFF_TIP,
-                  values={ none = "None", blizzard = "Blizzard", dynamic = "Dynamic" },
-                  order={ "none", "blizzard", "dynamic" },
+                  values={ none = "None", blizzard = "Blizzard", map = "Map Style", dynamic = "Dynamic" },
+                  order={ "none", "blizzard", "map", "dynamic" },
                   getValue=function() return Cfg("customQuestIcons") or "blizzard" end,
                   setValue=function(v) Set("customQuestIcons", v); RefreshAll() end },
                 { type="dropdown", text="Quest Click Behavior",
@@ -913,8 +1005,9 @@ initFrame:SetScript("OnEvent", function(self)
         end
 
         -----------------------------------------------------------------------
-        -- TRACKING (WoW Forever only): sorting, filters, zone auto-track, the
-        -- progress announcements and sounds. Blizzard's page: sorting and
+        -- TRACKING (the EUI page on both clients, Blizzard's page on WoW
+        -- Forever): sorting, filters, zone auto-track, the progress
+        -- announcements and sounds. Blizzard's page: sorting and
         -- filters edit the watch list (filtered quests are untracked and come
         -- back once they pass again) and wait behind the Experimental Quest
         -- Tools switch, which warns before it turns on. The EUI page: the
@@ -979,6 +1072,7 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue=function(v) Set("autoTrackZone", v); ApplyWatches() end }
             local function SortCog(rgn)
                 EllesmereUI.BuildInlineCog(rgn, {
+                    disabled = EUI_ONLY, disabledTooltip = OFF_TIP,
                     title = "Sort Settings",
                     rows = {
                         { type="dropdown", label="Completed Quests",
@@ -1003,23 +1097,42 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
             local function FilterCog(rgn)
+                -- The header button turns Filter Quests on and off, so the filters
+                -- count as in use while it shows.
+                local function NoFilters() return not Cfg("filterEnabled") and not Cfg("filterHeaderToggle") end
+                local rows = {
+                    FilterRow("filterZone", "Current Zone Only"),
+                    FilterRow("filterCompleted", "Hide Completed Quests"),
+                    FilterRow("filterTrivial", "Hide Low Level Quests"),
+                    FilterRow("filterRepeatable", "Hide Daily & Weekly Quests"),
+                }
+                for _, r in ipairs(rows) do r.disabled, r.disabledTooltip = NoFilters, "Filter Quests" end
+                rows[#rows + 1] = FilterRow("filterHeaderToggle", "Show Toggle on Quests Header")
+                -- Show All Quests is the EUI tracker's own and needs no filter: the
+                -- cog stays open for it.
+                if EUI_TAB then
+                    local all = FilterRow("customShowAllQuests", "Show All Quests")
+                    all.tooltip = "Lists every quest in your quest log. Filters still apply."
+                    all.disabled, all.disabledTooltip = Off, OFF_TIP
+                    table.insert(rows, 1, all)
+                end
                 EllesmereUI.BuildInlineCog(rgn, {
-                    -- Open while the header button shows too: it turns Filter Quests
-                    -- off, and its own row is in here.
-                    disabled = function() return not Cfg("filterEnabled") and not Cfg("filterHeaderToggle") end,
-                    disabledTooltip = "Filter Quests",
+                    disabled = function()
+                        if EUI_TAB and CUSTOM then return false end
+                        return (EUI_ONLY and Off()) or NoFilters()
+                    end,
+                    disabledTooltip = function() return (EUI_ONLY and Off()) and OFF_TIP or "Filter Quests" end,
                     title = "Filter Settings",
-                    rows = {
-                        FilterRow("filterZone", "Current Zone Only"),
-                        FilterRow("filterCompleted", "Hide Completed Quests"),
-                        FilterRow("filterTrivial", "Hide Low Level Quests"),
-                        FilterRow("filterRepeatable", "Hide Daily & Weekly Quests"),
-                        FilterRow("filterHeaderToggle", "Show Toggle on Quests Header"),
-                    },
+                    rows = rows,
                 })
             end
 
             if EUI_TAB then
+                if EUI_ONLY then
+                    for _, cfg in ipairs({ sortCfg, filterCfg, autoCfg, announceCfg, objSoundCfg, questSoundCfg }) do
+                        cfg.disabled, cfg.disabledTooltip = EUI_ONLY, OFF_TIP
+                    end
+                end
                 -- Sort Quests (+ completed placement cog) | Filter Quests (+ filters cog)
                 row, h = W:DualRow(parent, y, sortCfg, filterCfg)
                 SortCog(row._leftRegion)
@@ -1033,6 +1146,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local expCfg = { type="toggle", text="Experimental Quest Tools",
                       tooltip="Unlocks sorting, filtering and zone auto-tracking.",
                       getValue=function() return Cfg("questWatchExperimental") == true end,
+                      cmpAsks=function(v) return v == true end,
                       setValue=function(v)
                           if not v then
                               Set("questWatchExperimental", false)
@@ -1093,14 +1207,15 @@ initFrame:SetScript("OnEvent", function(self)
         local function BuildExtras()
             _, h = W:SectionHeader(parent, "EXTRAS", y); y = y - h
 
+            -- undoDeep: the cogs' two Hold Shift toggles switch each other off.
             row, h = W:DualRow(parent, y,
-                { type="toggle", text="Auto Accept Quests",
+                { type="toggle", text="Auto Accept Quests", undoDeep=true,
                   getValue=function() return Cfg("autoAccept") or false end,
                   setValue=function(v)
                       Set("autoAccept", v)
                       if EQT.SyncAutoQuests then EQT.SyncAutoQuests() end
                   end },
-                { type="toggle", text="Auto Turn In Quests",
+                { type="toggle", text="Auto Turn In Quests", undoDeep=true,
                   getValue=function() return Cfg("autoTurnIn") or false end,
                   setValue=function(v)
                       Set("autoTurnIn", v)
@@ -1153,6 +1268,10 @@ initFrame:SetScript("OnEvent", function(self)
                           Set("autoTurnInShiftSkip", v)
                           if v then Set("autoTurnInShiftEnable", false) end
                       end },
+                    { type="toggle", label="Pick Item Turn-Ins",
+                      tooltip="Also turns in repeatable item turn-ins you carry the items for, once you have opened each this session.",
+                      get=function() return Cfg("autoTurnInPickItems") == true end,
+                      set=function(v) Set("autoTurnInPickItems", v) end },
                 },
             })
             y = y - h
@@ -1225,19 +1344,20 @@ initFrame:SetScript("OnEvent", function(self)
 
     _G._EBS_BuildQuestTrackerPage = BuildPage
 
-    local FOREVER = EllesmereUI.IS_FOREVER
     EllesmereUI:RegisterModule("EllesmereUIQuestTracker", {
         title       = "Quest Tracker",
         description = "Blizzard tracker skin, visibility rules, auto-accept/turn-in, quest-item hotkey.",
-        -- WoW Forever: the EUI tracker's page first, then Blizzard's (the
-        -- retail page's identity, relabelled).
-        pages       = FOREVER and { PAGE_EUI, PAGE_BLIZZ } or { PAGE_BLIZZ },
-        tabLabels   = FOREVER and { [PAGE_BLIZZ] = "Blizzard Quest Tracker" } or nil,
+        -- The EUI tracker's page first, then Blizzard's (the one-page
+        -- layout's identity, relabelled).
+        pages       = { PAGE_EUI, PAGE_BLIZZ },
+        tabLabels   = { [PAGE_BLIZZ] = "Blizzard Quest Tracker" },
         -- A Spec or Conditional Override entry saved under the old one-page
         -- layout's CUSTOM TRACKER section is listed, and opened by Go to
         -- Setting, on the EUI page that holds its row (EUI_NS.EntryPage).
-        movedSections = FOREVER and { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } } or nil,
+        movedSections = { [PAGE_BLIZZ] = { ["CUSTOM TRACKER"] = PAGE_EUI } },
         buildPage   = function(pageName, p, yOffset) return BuildPage(pageName, p, yOffset) end,
+        -- Title Difficulty Colors
+        resetGame = function() EllesmereUI.ResetCVar("showQuestDifficultyColor", "EllesmereUIQuestTracker") end,
         onReset = function()
             local d = _G._EQT_DB
             if d and d.ResetProfile then d:ResetProfile() end

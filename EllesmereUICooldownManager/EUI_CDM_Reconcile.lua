@@ -18,6 +18,40 @@ local GHOST_CD_BAR_KEY, MAIN_BAR_KEYS = I.GHOST_CD_BAR_KEY, I.MAIN_BAR_KEYS
 local SaveCurrentSpecProfile, barDataByKey = I.SaveCurrentSpecProfile, I.barDataByKey
 local CaptureCDMPositions = I.CaptureCDMPositions
 
+-- Racials Blizzard's CDM placed: per character and spec (Blizzard's layout is),
+-- in the roster's cdmNativeRacials[specKey][spellID], never in the profile.
+local function NativeRacialSet(create)
+    local sk = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    if not sk or sk == "0" then return nil end
+    local all = EllesmereUI.CharData("cdmNativeRacials", create)
+    if not all then return nil end
+    local t = all[sk]
+    if type(t) ~= "table" then
+        if not create then return nil end
+        t = {}
+        all[sk] = t
+    end
+    return t, all, sk
+end
+function ns.IsNativeRacial(id)
+    local t = NativeRacialSet(false)
+    return t ~= nil and t[id] == true
+end
+-- Marks (on) or releases a racial; releasing makes the slot the player's.
+function ns.SetNativeRacial(id, on)
+    if type(id) ~= "number" or not ALL_RACIAL_SPELLS[id] then return end
+    local t, all, sk = NativeRacialSet(on)
+    if not t then return end
+    t[id] = on and true or nil
+    if not on and next(t) == nil then all[sk] = nil end
+end
+-- Releases every racial of the active spec.
+local function ClearNativeRacials()
+    local all = EllesmereUI.CharData("cdmNativeRacials")
+    local sk = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    if all and sk then all[sk] = nil end
+end
+
 -------------------------------------------------------------------------------
 --  CDM Bar: First Login Capture
 -------------------------------------------------------------------------------
@@ -59,7 +93,7 @@ end
 
 --- Re-seed assignedSpells from live cdmBarIcons. Appends any positive spell IDs present on the
 --- live bars but missing from assignedSpells. Called after CollectAndReanchor so the preview stays in sync with what the player actually sees on their CDM bars.
-function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
+function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly, noMark)
     local p = ECME and ECME.db and ECME.db.profile
     if not p or not p.cdmBars then return end
 
@@ -110,6 +144,22 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
     local ghostSd = ns.GetBarSpellData and ns.GetBarSpellData(GHOST_CD_BAR_KEY)
     local ghostList = ghostSd and ghostSd.assignedSpells
     local FindVar = ns.FindVariantIndexInList
+
+    -- Racials Blizzard's viewers show, built on the first listed racial met.
+    -- Such a racial is Blizzard's (ns.IsNativeRacial); noMark: viewers may be stale.
+    local viewerRacials
+    local function MarkNativeRacial(id)
+        if noMark or type(id) ~= "number" or id <= 0 or not ALL_RACIAL_SPELLS[id] then return end
+        if viewerRacials == nil then
+            viewerRacials = {}
+            if ns.EnumerateCDMViewerSpells then
+                for _, e in ipairs(ns.EnumerateCDMViewerSpells(false)) do
+                    if ALL_RACIAL_SPELLS[e.sid] then viewerRacials[e.sid] = true end
+                end
+            end
+        end
+        if viewerRacials[id] then ns.SetNativeRacial(id, true) end
+    end
 
     -- A slot can show another spell than its own (the active seal in WoW
     -- Forever's Seals slot, Wither in an Immolate slot): it is placed when its
@@ -186,7 +236,8 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
             -- Talent Conditions: the frames the reanchor filter dropped from this bar are
             -- present, only hidden. They walk after the live icons, so a hidden spell keeps
             -- (or regains) its slot and its conditions stay reachable from the preview.
-            local tcHidden = ns._cdmAnyTalentCond and ns.TalentCondHiddenFrames(barData.key)
+            local tcHidden = (ns._cdmAnyTalentCond or ns._cdmAnyShowSpec)
+                and ns.TalentCondHiddenFrames(barData.key)
             local nLive = 0
             if icons then while icons[nLive + 1] do nLive = nLive + 1 end end
             local nWalk = nLive + (tcHidden and #tcHidden or 0)
@@ -282,6 +333,7 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
                         if at then
                             -- Already has a slot (any variant form, or a custom trinket/item marker): advance the cursor so the next NEW spell lands after it, matching on-screen order.
                             insertPos = at
+                            MarkNativeRacial(sd.assignedSpells[at])
                         elseif ownPlaced then
                             -- The slot is listed under its own spell on another bar or hidden.
                         elseif sid > 0 then
@@ -312,6 +364,7 @@ function ns.ReseedAssignedSpellsFromLiveIcons(cdUtilOnly)
                                 table.insert(sd.assignedSpells, pos, nsid)
                                 insertPos = pos
                                 didInsert = true
+                                MarkNativeRacial(nsid)
                             end
                         elseif ns.IsItemPresetKey(sid) and not icon._isItemPresetFrame then
                             -- Blizzard's own potion / healthstone row, rendering under
@@ -595,6 +648,7 @@ function ns.ReconcileAssignedSpellDrops(barKey)
 
     local custom  = sd.customSpellIDs
     local racials = _myRacialsSet
+    local droppedRacial
     local cdurs   = sd.customSpellDurations
     local sdurs   = sd.spellDurations
     local groups  = sd.customSpellGroups
@@ -614,11 +668,10 @@ function ns.ReconcileAssignedSpellDrops(barKey)
         end
     end
 
-    -- WoW Forever's full catalogue set and default-hidden set, built on first
-    -- need (see below). A catalogue it cannot read keeps the spell (fails open).
+    -- WoW Forever's full catalogue set and the default-hidden set, built on
+    -- first need (see below). A catalogue it cannot read keeps the spell (fails open).
     local foreverListed, defaultHidden
     local function DefaultHidden(id)
-        if not EllesmereUI.IS_FOREVER then return false end
         if defaultHidden == nil then defaultHidden = ns.CDMDefaultHiddenSet() or false end
         return not defaultHidden or ns.CDMIsDefaultHidden(defaultHidden, id)
     end
@@ -627,12 +680,16 @@ function ns.ReconcileAssignedSpellDrops(barKey)
     for readIdx = 1, #sd.assignedSpells do
         local id = sd.assignedSpells[readIdx]
         local keep = true
+        -- Blizzard shows this racial: it is Blizzard's, however it reached this bar
+        -- (one typed as a Custom Spell ID stays the player's).
+        local isRacial = racials and racials[id] and not (custom and custom[id])
+        if isRacial and displayed[id] then ns.SetNativeRacial(id, true) end
         -- A HOSTED buff is a real buff (never in the Essential/Utility
         -- viewer), so the "owned but not displayed -> drop" test below
         -- would wrongly delete it; always keep, like a custom spell ID/racial.
         if type(id) == "number" and id > 0
            and not (custom and custom[id])
-           and not (racials and racials[id])
+           and not (isRacial and not ns.IsNativeRacial(id))
            and not (cdurs and cdurs[id])
            and not (sdurs and sdurs[id])
            and not (groups and groups[id])
@@ -647,12 +704,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
             local shown = displayed[id] or displayed[NormalizeToBase(id)]
                           or displayed[ResolveToLive(id)]
                           or (displayedNames ~= nil and displayedNames[RankName(id) or false] == true)
-            -- IsPlayerSpell is guarded (nil in some contexts): if
-            -- unavailable, `have` is falsy so the spell is treated as
-            -- untalented (kept unless the catalog says otherwise).
-            local have = IsPlayerSpell and (IsPlayerSpell(id)
-                         or IsPlayerSpell(NormalizeToBase(id))
-                         or IsPlayerSpell(ResolveToLive(id)))
+            local have = C_SpellBook.IsSpellKnown(id)
+                         or C_SpellBook.IsSpellKnown(NormalizeToBase(id))
+                         or C_SpellBook.IsSpellKnown(ResolveToLive(id))
             local tracked = false
             if shown then
                 keep = true
@@ -667,8 +721,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
                 keep = true
                 tracked = true
             elseif DefaultHidden(id) then
-                -- WoW Forever: in Not Displayed by Blizzard's default, not by
-                -- the player: it holds its slot until displayed.
+                -- In Not Displayed by Blizzard's default, not by the player
+                -- (another character on this profile may show it): it holds
+                -- its slot until displayed.
                 keep = true
             elseif have then
                 -- Owned but no longer tracked: the user cleared it from
@@ -717,9 +772,18 @@ function ns.ReconcileAssignedSpellDrops(barKey)
         if keep then
             sd.assignedSpells[writeIdx] = id
             writeIdx = writeIdx + 1
+        elseif isRacial then
+            ns.SetNativeRacial(id, false)
+            droppedRacial = true
         end
     end
     for i = writeIdx, #sd.assignedSpells do sd.assignedSpells[i] = nil end
+    -- A dropped racial leaves the bars now, not at reload.
+    if droppedRacial then
+        ns._spellOrderDirty = true
+        if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
+        if ns.QueueReanchor then ns.QueueReanchor() end
+    end
 
     -- Normalize the hosted-buff representation: a hosted buff owns a MARKER
     -- entry; a plain entry of the same id means the COOLDOWN form. Resolve
@@ -764,7 +828,9 @@ function ns.ReconcileAssignedSpellDrops(barKey)
                         or displayed[ResolveToLive(hsid)]
                         or (catalogSet and (catalogSet[hsid]
                             or catalogSet[NormalizeToBase(hsid)]
-                            or catalogSet[ResolveToLive(hsid)]))) and true or false
+                            or catalogSet[ResolveToLive(hsid)]))
+                        -- Hidden by Blizzard's default: kept above, so beside its marker too.
+                        or (markerIdx and DefaultHidden(hsid))) and true or false
                     if isCdForm and ghostList and FindVar and FindVar(ghostList, hsid) then
                         isCdForm = false
                     end
@@ -1023,7 +1089,8 @@ end
 -- any category, shown or Not Displayed, with base and live forms. A stored id
 -- outside it is a spell this client cannot see (a retail-only spell a retail
 -- layout carried in): the drop passes keep it and the options preview gives
--- it no slot. nil off Forever or while the catalogue is not readable (callers
+-- it no slot. Also keyed by rank name (ns.CDMRankName), which the preview
+-- reads. nil off Forever or while the catalogue is not readable (callers
 -- then keep everything). Read-only, drop-pass and options time only.
 function ns.CDMForeverListedSet()
     if not EllesmereUI.IS_FOREVER then return nil end
@@ -1034,13 +1101,16 @@ function ns.CDMForeverListedSet()
     local ordered = ns.CDMGetProviderDisplayData(provider)
     local gci = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
     if not (ordered and gci) then return nil end
-    local NormalizeToBase, ResolveToLive = ns.NormalizeToBase, ns.ResolveToLive
+    local NormalizeToBase, ResolveToLive, RankName = ns.NormalizeToBase, ns.ResolveToLive, ns.CDMRankName
     local set = {}
     local function Add(v)
         if _IsUsableSID(v) then
             set[v] = true
             set[NormalizeToBase(v)] = true
             set[ResolveToLive(v)] = true
+            -- Rank name keys (strings) too, for the options preview.
+            local rn = RankName and RankName(v)
+            if rn then set[rn] = true end
         end
     end
     for _, cdID in ipairs(ordered) do
@@ -1057,15 +1127,15 @@ function ns.CDMForeverListedSet()
     return set
 end
 
--- WoW Forever: which cooldown and utility entries are in Not Displayed only by
--- Forever's catalogue default (current category hidden and equal to the
--- default), keyed by spell id, base and live forms and rank name: true for
--- those, false for every other cooldown entry, so a key two entries share never
--- reads as default-hidden. Blizzard saves no category equal to its default, so
--- an entry the player showed and hid again reads as default-hidden too. nil off
--- Forever or while the catalogue is not readable. Read with ns.CDMIsDefaultHidden.
-function ns.CDMDefaultHiddenSet()
-    if not EllesmereUI.IS_FOREVER then return nil end
+-- Which cooldown and utility entries (with buffs: tracked buff and bar entries)
+-- are in Not Displayed only by the catalogue's default (current category hidden
+-- and equal to the default), keyed by spell id, base and live forms and, on WoW
+-- Forever, rank name: true for those, false for every other entry of the kind,
+-- so a key two entries share never reads as default-hidden. Blizzard saves no
+-- category equal to its default, so an entry the player showed and hid again
+-- reads as default-hidden too. nil while the catalogue is not readable. Read
+-- with ns.CDMIsDefaultHidden.
+function ns.CDMDefaultHiddenSet(buffs)
     local settings = _G.CooldownViewerSettings
     if not settings or type(settings.GetDataProvider) ~= "function" then return nil end
     local okP, provider = pcall(settings.GetDataProvider, settings)
@@ -1077,7 +1147,8 @@ function ns.CDMDefaultHiddenSet()
     -- no entry reads as default-hidden, and an entry it lacks is left out.
     if type(defaultsByID) ~= "table" then return set end
     local evc = Enum.CooldownViewerCategory
-    local hidden = evc.HiddenActive
+    local shownA, shownB, hidden = evc.Essential, evc.Utility, evc.HiddenActive
+    if buffs then shownA, shownB, hidden = evc.TrackedBuff, evc.TrackedBar, evc.HiddenPassive end
     local NormalizeToBase, ResolveToLive, RankName = ns.NormalizeToBase, ns.ResolveToLive, ns.CDMRankName
     local function Mark(k, dh)
         if k ~= nil and set[k] ~= false then set[k] = dh end
@@ -1093,7 +1164,7 @@ function ns.CDMDefaultHiddenSet()
     for cdID, info in pairs(infoByID) do
         local def = defaultsByID[cdID]
         local defCat = def and def.category
-        if defCat == evc.Essential or defCat == evc.Utility or defCat == hidden then
+        if defCat == shownA or defCat == shownB or defCat == hidden then
             local dh = info.category == hidden and defCat == hidden
             Add(info.spellID, dh)
             Add(info.overrideSpellID, dh)
@@ -1107,7 +1178,7 @@ end
 
 --- True when a stored spell id is a default-hidden entry of `set`
 --- (ns.CDMDefaultHiddenSet): by id, base or live form, by rank name only when
---- no cooldown entry lists the id.
+--- no entry of the set's kind lists the id.
 function ns.CDMIsDefaultHidden(set, id)
     local v = set[id]
     if v == nil then v = set[ns.NormalizeToBase(id)] end
@@ -1250,8 +1321,9 @@ function ns.ReconcileBuffFamilyDrops(barKey)
     local hosted  = sd.hostedBuffSpellIDs
 
     local dropped = false
-    -- WoW Forever's full catalogue set, built on first need (see below).
-    local foreverListed
+    -- WoW Forever's full catalogue set and the default-hidden set, built on
+    -- first need (see below).
+    local foreverListed, defaultHidden
     local writeIdx = 1
     for readIdx = 1, #sd.assignedSpells do
         local id = sd.assignedSpells[readIdx]
@@ -1330,6 +1402,21 @@ function ns.ReconcileBuffFamilyDrops(barKey)
                     end
                 end
             end
+            -- A family in Not Displayed by Blizzard's default alone (no member
+            -- belongs to an entry the player hid) holds its place too, as a
+            -- cooldown does in ns.ReconcileAssignedSpellDrops.
+            if vouched and not anyPresent and not unseen then
+                if defaultHidden == nil then
+                    defaultHidden = ns.CDMDefaultHiddenSet(true) or false
+                end
+                if defaultHidden then
+                    for member in pairs(family) do
+                        local dh = defaultHidden[member]
+                        if dh == false then unseen = false; break end
+                        if dh then unseen = true end
+                    end
+                end
+            end
             -- An imported layout's buff holds its place until Blizzard tracks
             -- it (ImportKeepKey above).
             local importKeep = prof._importKeep
@@ -1355,7 +1442,9 @@ end
 --- Wipes ONLY Blizzard-sourced entries (positive spell IDs that the CDM
 --- viewer owns) from assignedSpells/removedSpells, then rebuilds route
 --- maps and reanchors. Preserves user-added entries:
----   * Negative IDs (trinket slots -13/-14, item presets <= -100)
+---   * Negative IDs (trinket slots -13/-14, item presets <= -100). Not on the
+---     hidden list: a key Blizzard's own item row renders under hides that row,
+---     which comes back.
 ---   * Custom spell IDs (entries in sd.customSpellIDs)
 ---   * Racial spells (entries in _myRacialsSet), except on a repopulate another
 ---     addon requested (fromRequest, EllesmereUI.RequestCDMRepopulate) while the
@@ -1434,9 +1523,18 @@ function ns.RepopulateFromBlizzard(fromRequest)
         end
     end
 
+    -- A requested repopulate wiped the racial; the reseed marks it again.
+    if racialMoves then ClearNativeRacials() end
+
     -- Ghost bars hold Blizzard-owned spells the user explicitly hid. Filter the same way so user-added presets that may have been routed here (rare edge case) are preserved.
     local ghostSD = ns.GetBarSpellData(GHOST_CD_BAR_KEY)
     if ghostSD then
+        -- Blizzard's own potion and healthstone rows (ns.NoteItemEntryRemoved).
+        local hidden = ghostSD.assignedSpells or {}
+        for i = #hidden, 1, -1 do
+            local preset = ns.ItemPresetForKey(hidden[i])
+            if preset and preset.nativeCategory then table.remove(hidden, i) end
+        end
         FilterListPreservingUserAdded(ghostSD, ghostSD.assignedSpells)
         FilterSetPreservingUserAdded(ghostSD, ghostSD.removedSpells)
     end
@@ -1480,6 +1578,7 @@ function ns.RepopulateFromBlizzard(fromRequest)
         end
         if not racialSD.assignedSpells then racialSD.assignedSpells = {} end
         racialSD.assignedSpells[#racialSD.assignedSpells + 1] = racialSid
+        ClearNativeRacials()
         ns._spellOrderDirty = true
         if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
         if ns.QueueReanchor then ns.QueueReanchor() end

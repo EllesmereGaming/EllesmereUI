@@ -28,6 +28,8 @@ local POPUPS = {}
 --     includeTitle/excludeTitle    (optional column titles; default "INCLUDED DEBUFFS" /
 --                                   "EXCLUDED DEBUFFS")
 --     onChanged          (engine reapply, called after every edit)
+--     undoFrame          (optional: the control on the page that opened the popup; an edit
+--                         that changed something then leaves an undo barrier)
 --     onAdd(id)          (optional; called on every Add Spell ID, before onChanged)
 --     showAll = { label, get, set }        (optional header toggle)
 --     copyFrom = { label, choices = { {key=,label=}, ... }, apply(key) }
@@ -37,6 +39,8 @@ local POPUPS = {}
 --                                          the map holds any-caster OPT-OUTS (boss);
 --                                          mineGet(): entries default to any caster,
 --                                          the map holds MINE OPT-INS (target/focus))
+--     oneIcon = { get, set [, label, tooltip] }  (optional footer toggle, left of Done:
+--                                          One Icon per Spell; get() answers true / false)
 -- }
 -- showAll and copyFrom are mutually exclusive header bands; with neither the list section shifts up and gains the height.
 local _trackedAurasDimmer
@@ -156,12 +160,38 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
 
     local RefreshBoth
 
-    -- Header band: the Show All toggle OR the copy-from row (mutually exclusive by contract; with neither the list section shifts up).
-    if opts.showAll then
-        local sa = opts.showAll
+    -- Everything the popup edits, as one string: compared by content, so a list
+    -- a read created empty or a copy of equal lists is no change.
+    local function EditState()
+        local out = {}
+        local function Add(tag, map)
+            for id, v in pairs(map or {}) do out[#out + 1] = tag .. id .. tostring(v) end
+        end
+        local included, mine = opts.includeGet(), opts.includeMine
+        Add("i", included)
+        Add("e", opts.excludeGet())
+        if mine and included and next(included) then Add("m", (mine.mineGet or mine.anyGet)()) end
+        if opts.showAll then out[#out + 1] = "a" .. tostring(opts.showAll.get() == true) end
+        if opts.oneIcon then out[#out + 1] = "o" .. tostring(opts.oneIcon.get() == true) end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+    local undoState = opts.undoFrame and EditState()
+    -- Called after every write of the popup.
+    local function NoteEdit()
+        if not opts.undoFrame then return end
+        local now = EditState()
+        if now == undoState then return end
+        undoState = now
+        EllesmereUI._UndoBarrier(opts.undoFrame)
+    end
+
+    -- A checkbox toggle of the popup's own (checkbox-dropdown visuals), for
+    -- the Show All header band and the One Icon per Spell footer. t = { label,
+    -- get, set, tooltip }; clampW cuts the label at the toggle's right edge.
+    local function MakeToggle(t, w, size, clampW)
         local tog = CreateFrame("Button", nil, panel)
-        tog:SetSize(170, 20)
-        tog:SetPoint("TOPLEFT", panel, "TOPLEFT", 24, -68 - hdrY)
+        tog:SetSize(w, 20)
         local box = CreateFrame("Frame", nil, tog)
         box:SetSize(16, 16); box:SetPoint("LEFT", tog, "LEFT", 0, 0)
         local bbg = box:CreateTexture(nil, "BACKGROUND")
@@ -172,13 +202,18 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
         chk:SetColorTexture(EG.r, EG.g, EG.b, 1)
         EllesmereUI.RoundBody(box, chk, 2)
         local tl = tog:CreateFontString(nil, "OVERLAY")
-        tl:SetFont(fontPath, 13, "")
+        tl:SetFont(fontPath, size, "")
         tl:SetPoint("LEFT", box, "RIGHT", 8, 0)
+        if clampW then
+            tl:SetPoint("RIGHT", tog, "RIGHT", 0, 0)
+            tl:SetJustifyH("LEFT")
+            tl:SetWordWrap(false)
+        end
         tl:SetTextColor(0.85, 0.85, 0.85)
-        tl:SetText(EllesmereUI.L(sa.label or "Show All"))
-        local function UpdAll()
+        tl:SetText(EllesmereUI.L(t.label))
+        local function Upd()
             if PoolGen(dimmer) ~= dressGen then return end
-            local on = sa.get() == true
+            local on = t.get() == true
             chk:SetShown(on)
             if bbrd and bbrd.SetColor then
                 if on then
@@ -189,10 +224,25 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
             end
         end
         tog:SetScript("OnClick", function()
-            sa.set(not (sa.get() == true))
-            UpdAll()
+            t.set(not (t.get() == true))
+            NoteEdit()
+            Upd()
         end)
-        UpdAll()
+        if t.tooltip then
+            tog:SetScript("OnEnter", function(self)
+                EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L(t.tooltip))
+            end)
+            tog:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+        end
+        Upd()
+        return tog
+    end
+
+    -- Header band: the Show All toggle OR the copy-from row (mutually exclusive by contract; with neither the list section shifts up).
+    if opts.showAll then
+        local sa = opts.showAll
+        local tog = MakeToggle({ label = sa.label or "Show All", get = sa.get, set = sa.set }, 170, 13)
+        tog:SetPoint("TOPLEFT", panel, "TOPLEFT", 24, -68 - hdrY)
     elseif opts.copyFrom then
         local cf = opts.copyFrom
         local lbl = panel:CreateFontString(nil, "OVERLAY")
@@ -276,6 +326,7 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
         applyBtn:SetScript("OnClick", function()
             if not chosen then return end
             cf.apply(chosen)
+            NoteEdit()
             if RefreshBoth then RefreshBoth() end
         end)
     end
@@ -428,6 +479,7 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
                         row.mine:SetScript("OnClick", function()
                             ToggleMine(row._id)
                             if opts.onChanged then opts.onChanged() end
+                            NoteEdit()
                             RefreshList()
                         end)
                         row.mine:SetScript("OnEnter", function(self)
@@ -490,6 +542,7 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
                     if l2 then
                         l2[row._id] = not (l2[row._id] == true)
                         if opts.onChanged then opts.onChanged() end
+                        NoteEdit()
                         RefreshList()
                     end
                 end)
@@ -501,6 +554,7 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
                         if map then map[row._id] = nil end
                     end
                     if opts.onChanged then opts.onChanged() end
+                    NoteEdit()
                     RefreshList()
                 end)
                 row:Show()
@@ -523,6 +577,7 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
                         if opts.onAdd then opts.onAdd(id) end
                         list[id] = true
                         if opts.onChanged then opts.onChanged() end
+                        NoteEdit()
                         if RefreshBoth then RefreshBoth() end
                     end
                 end,
@@ -566,6 +621,17 @@ function EllesmereUI.ShowTrackedAurasPopup(opts)
     end)
     doneBtn:SetScript("OnClick", ClosePopup)
 
+    -- One Icon per Spell (optional): bottom left, level with Done, cut short of it.
+    if opts.oneIcon then
+        local oi = opts.oneIcon
+        local tog = MakeToggle({
+            label = oi.label or EllesmereUI.L("One Icon per Spell"), get = oi.get, set = oi.set,
+            tooltip = oi.tooltip
+                or EllesmereUI.L("Spells shown from any caster show one icon instead of one per caster."),
+        }, 152, 12, true)
+        tog:SetPoint("LEFT", panel, "BOTTOMLEFT", 24, 30)
+    end
+
     -- Controller in use: the popup joins the controller cursor and answers the
     -- controller's Back (registered while hidden, so it counts from this show);
     -- the full-screen dimmer and the panel are no stops, Cancel clicks the X, the
@@ -588,7 +654,9 @@ end
 -------------------------------------------------------------------------------
 -- Spell-ID blacklist editor: small standalone modal (dimmer, click-outside close) listing the current blacklist
 -- with per-row remove plus an Add box. Storage-agnostic -- callers pass get/add/remove accessors and an onChanged
--- applier. Reused by the player-frame, Player Aura Bars and Buff Manager buff filter dropdowns ("Edit Blacklist" pinned actions).
+-- applier. Used by the player frame and Player Aura Bars buff filter dropdowns ("Edit Blacklist" pinned actions).
+-- opts.undoFrame: the control on the page that opened the popup; each add or
+-- remove then leaves an undo barrier.
 -- Controller Escape/Back (RegisterEscapeClose): the registration outlives the
 -- open that made it, so the close reads the frame it is handed.
 local function EscapeBlacklist(f)
@@ -731,6 +799,13 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
     emptyLbl:SetTextColor(1, 1, 1, 0.35)
     emptyLbl:SetText(EllesmereUI.L("No blacklisted spells."))
 
+    -- Called after each write. The barrier comes before onChanged, which may
+    -- rebuild the page undoFrame sits on.
+    local function Edited()
+        if opts.undoFrame then EllesmereUI._UndoBarrier(opts.undoFrame) end
+        if opts.onChanged then opts.onChanged() end
+    end
+
     local rows = {}
     local RebuildList
     RebuildList = function()
@@ -783,7 +858,7 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
             row.idText:SetText(tostring(id))
             row.rm:SetScript("OnClick", function()
                 if opts.remove then opts.remove(id) end
-                if opts.onChanged then opts.onChanged() end
+                Edited()
                 RebuildList()
             end)
             row:Show()
@@ -801,7 +876,7 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
         local map = opts.get and opts.get()
         if map and map[id] then return end
         if opts.add then opts.add(id) end
-        if opts.onChanged then opts.onChanged() end
+        Edited()
         RebuildList()
     end
     addBtn:SetScript("OnClick", AddFromBox)
@@ -822,9 +897,17 @@ function EllesmereUI.ShowSpellBlacklistPopup(opts)
         -- resets (the call returns at once), an unnamed one is registered anew.
         EllesmereUI.RegisterEscapeClose(dimmer, BLACKLIST_ESC)
     end
+    EllesmereUI._MarkPanelPrompt(dimmer)
     dimmer:Show()
 
     RebuildList()
     if padCP and EllesmereUI.PadCursorShown() then EllesmereUI.PadFocus(popup) end
 end
+
+-- Both popups sit on UIParent, so they close with the settings window, which
+-- closes as combat starts: their dimmer would take every click in the fight.
+EllesmereUI:RegisterOnHide(function()
+    if _trackedAurasDimmer then EscapeTrackedAuras(_trackedAurasDimmer) end
+    if EllesmereUI._blacklistPopup then EscapeBlacklist(EllesmereUI._blacklistPopup) end
+end)
 

@@ -30,6 +30,7 @@ local PlayerHasSelfCastAuraByID = I.PlayerHasSelfCastAuraByID
 local PlayerOwnBuffOnAnyGroupMember = I.PlayerOwnBuffOnAnyGroupMember
 local _IMBUE_EXCLUDE_SPELLS, AURAS = I._IMBUE_EXCLUDE_SPELLS, I.AURAS
 local CachedGetItemCount, DTB_SPELL_ID = I.CachedGetItemCount, I.DTB_SPELL_ID
+local CachedGetItemUses = I.CachedGetItemUses
 local INKY_BLACK_ITEM, PALADIN_RITES = I.INKY_BLACK_ITEM, I.PALADIN_RITES
 local PARTNERED_TRINKET, PlayerHasBuffByName = I.PARTNERED_TRINKET, I.PlayerHasBuffByName
 local PlayerHasFlaskBuff = I.PlayerHasFlaskBuff
@@ -55,7 +56,10 @@ I.cursorAnchorSetters[#I.cursorAnchorSetters + 1] = function(v) cursorAnchor = v
 --  Core Refresh Logic
 -------------------------------------------------------------------------------
 
-local function HideAllIcons()
+-- keepGlows: for a pass that shows the row again right away. The glows run on,
+-- so ApplyGlow restarts only a changed one, and the pass ends with
+-- RemoveIdleGlows for the buttons it did not show again.
+local function HideAllIcons(keepGlows)
     if InCombatLockdown() then return end  -- cannot hide SecureActionButtons after lockdown begins
     -- Sweep the WHOLE pool, never just activeIcons: a combat fade leaves icons
     -- shown at alpha 0, and any window where the list rebuilds without those
@@ -65,7 +69,8 @@ local function HideAllIcons()
     -- a swept frame can never carry a stale fade into its next show.
     for _, btn in pairs(iconPool) do
         if btn then
-            RemoveGlow(btn); EABR.ClearEatingVisual(btn)
+            if not keepGlows then RemoveGlow(btn) end
+            EABR.ClearEatingVisual(btn)
             btn._text:SetText(""); btn._text:SetAlpha(1)
             btn._icon:SetDesaturated(false)
             btn:SetAlpha(1)
@@ -73,6 +78,15 @@ local function HideAllIcons()
         end
     end
     wipe(activeIcons)
+end
+
+-- ShowIcon fills the pool from the front, so the buttons past the row are the
+-- idle ones. A glow wrapper is hidden only once its glow was stopped.
+local function RemoveIdleGlows()
+    for i = #activeIcons + 1, #iconPool do
+        local w = iconPool[i]._eabrGlowWrapper
+        if w and w:IsShown() then RemoveGlow(iconPool[i]) end
+    end
 end
 
 -- iconAnchor is pinned by its grow edge (CENTER, LEFT or RIGHT) and the icons
@@ -241,6 +255,13 @@ local function ShowIcon(iconIdx, m)
     activeIcons[#activeIcons+1] = btn
 end
 
+-- A spell's chat link for the buff request, kept once the game has it.
+local linkCache = {}
+local function SpellLink(id)
+    local c = linkCache[id]; if c then return c end
+    local l = C_Spell.GetSpellLink(id)
+    if l then linkCache[id] = l end; return l
+end
 
 local function CollectRaidBuffs(missing, playerClass, inInstance, inCombat)
 local rb = db.profile.raidBuffs
@@ -287,6 +308,12 @@ do
                         elseif othersMissing and buff.check == "raid" and (IsInGroup() or IsInRaid()) then
                             groupHave, groupTotal = CountGroupBuffCoverage(buff.buffIDs, buff.benefit)
                             isMissing = groupTotal > 0 and groupHave < groupTotal
+                            if not isMissing and EABR.ShowUnderThresholdApplies() then
+                                -- Everyone has it: the player's own copy running
+                                -- low still warns, without the full count.
+                                groupTotal = nil
+                                isMissing = not PlayerHasAuraByID(buff.buffIDs, "raidbuff")
+                            end
                         else
                             isMissing = not PlayerHasAuraByID(buff.buffIDs, "raidbuff")
                         end
@@ -313,7 +340,7 @@ do
                             e.texture = Tex(buff.castSpell)
                             if rb.requestOnClick then
                                 e.requestKey = buff.key
-                                e.requestName = sname
+                                e.requestName = SpellLink(e.spellID) or sname
                             end
                         else
                             e.mode = "spell"
@@ -461,8 +488,12 @@ do
                     end
                     if isMissing then
                         local e = AcquireEntry()
+                        local spellName = _G._EABR_SpellName(aura.castSpell, aura.name)
                         e.mode = "spell"; e.spellID = aura.castSpell
-                        e.label = ShortLabel(_G._EABR_SpellName(aura.castSpell, aura.name))
+                        if aura.onAlly then
+                            e.mode = "macro"; e.macro = EABR.AllyCastMacro(spellName)
+                        end
+                        e.label = ShortLabel(spellName)
                         e.cat = "aura"; e.data = aura
                         e.dismissKey = "aura:" .. aura.key
                         missing[#missing+1] = e
@@ -506,7 +537,7 @@ function EABR.EmitWeaponEnchantReminders(missing, co)
             e.label = ShortLabel(EllesmereUI.L(slot == 16 and "Main Hand" or "Off Hand"))
             e.tooltipItem = bestItemID
             e.qualityAtlas = EABR.GetItemQualityAtlas(bestItemID)
-            e.bagCount = CachedGetItemCount(bestItemID)
+            e.bagCount = CachedGetItemUses(bestItemID)
             e.desaturated = not r.hasBags
             e.cat = "consumable"
             e.dismissKey = "consumable:weapon_enchant_" .. slot
@@ -598,7 +629,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                         end
                     end
                 end
-                local hasDTB = IsPlayerSpell(DTB_SPELL_ID)
+                local hasDTB = C_SpellBook.IsSpellKnown(DTB_SPELL_ID)
                 local reqL = min(knownL, hasDTB and 2 or 1)
                 local reqNL = min(knownNL, hasDTB and 2 or 1)
                 if missingL and activeL < reqL then
@@ -623,9 +654,14 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
             if playerClass == "PALADIN" then
                 for _, rite in ipairs(PALADIN_RITES) do
                     if co.enabled[rite.key] and Known(rite.castSpell) then
-                        local hasMH, mhExpire = EABR.WeaponEnchants()
+                        local _, mhExpire, _, mhEnchID = EABR.WeaponEnchants()
+                        -- Only a rite's own enchant counts, not an oil.
+                        local hasRite = false
+                        for _, r in ipairs(PALADIN_RITES) do
+                            if mhEnchID == r.wepEnchID[1] then hasRite = true end
+                        end
                         local show = false
-                        if not hasMH then
+                        if not hasRite then
                             show = true
                         elseif mhExpire and mhExpire > 0 and IsUnderDuration(3600, mhExpire / 1000 + GetTime(), "consumable") then
                             show = true
@@ -727,7 +763,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     e.mode = "item"; e.itemID = runeItem
                     e.texture = C_Item.GetItemIconByID(runeItem); e.label = EllesmereUI.L(ShortLabel("Augment Rune"))
                     e.qualityAtlas = EABR.GetItemQualityAtlas(runeItem)
-                    e.bagCount = CachedGetItemCount(runeItem)
+                    e.bagCount = CachedGetItemUses(runeItem)
                     e.desaturated = not rr.hasBags
                     e.cat = "consumable"
                     e.dismissKey = "consumable:rune"
@@ -743,7 +779,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
         if co.enabled.weapon_enchant and EABR.ConsumableShows(co, "weapon_enchant", inInstance) then
             local _hasImbueSpell = false
             for _, sid in ipairs(_IMBUE_EXCLUDE_SPELLS) do
-                if IsSpellKnown(sid) then _hasImbueSpell = true; break end
+                if C_SpellBook.IsSpellInSpellBook(sid, Enum.SpellBookSpellBank.Player, false) then _hasImbueSpell = true; break end
             end
             if not _hasImbueSpell then
                 EABR.EmitWeaponEnchantReminders(missing, co)
@@ -762,7 +798,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     e.texture = C_Item.GetItemIconByID(flaskItemID) or 134830
                     e.label = EllesmereUI.L("Flask")
                     e.qualityAtlas = EABR.GetItemQualityAtlas(flaskItemID)
-                    e.bagCount = CachedGetItemCount(flaskItemID)
+                    e.bagCount = CachedGetItemUses(flaskItemID)
                     e.desaturated = not rf.hasBags
                     e.cat = "consumable"
                     e.dismissKey = "consumable:flask"
@@ -780,7 +816,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     e.texture = C_Item.GetItemIconByID(foodItemID) or 134062
                     e.label = EllesmereUI.L("Food")
                     e.qualityAtlas = EABR.GetItemQualityAtlas(foodItemID)
-                    e.bagCount = CachedGetItemCount(foodItemID)
+                    e.bagCount = CachedGetItemUses(foodItemID)
                     e.desaturated = not EABR._resolved.food.hasBags
                     e.substitute = EABR._resolved.food.isSubstitute
                     e.cat = "consumable"
@@ -818,7 +854,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                         e.texture = C_Item.GetItemIconByID(INKY_BLACK_ITEM)
                         e.label = EllesmereUI.L(ShortLabel("Inky Black Potion"))
                         e.qualityAtlas = EABR.GetItemQualityAtlas(INKY_BLACK_ITEM)
-                        e.bagCount = CachedGetItemCount(INKY_BLACK_ITEM)
+                        e.bagCount = CachedGetItemUses(INKY_BLACK_ITEM)
                         e.cat = "consumable"
                         e.dismissKey = "consumable:inky_black"
                         missing[#missing+1] = e
@@ -842,7 +878,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
         local esOrbit = SHAMAN_SHIELDS[1]  -- es_orbit entry
         if co.enabled[esOrbit.key] ~= false and Known(esOrbit.castSpell)
            and esOrbit.requireTalent and Known(esOrbit.requireTalent) then
-            if not (inCombat or inKeystone) and not PlayerHasAuraByID(esOrbit.buffIDs) then
+            if not (inCombat or inKeystone) and not PlayerHasAuraByID(esOrbit.buffIDs, "special") then
                 local e = AcquireEntry()
                 e.mode = "spell"; e.spellID = esOrbit.castSpell
                 e.label = ShortLabel(esOrbit.name, "SHAMAN_SHIELD")
@@ -898,8 +934,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
                     end
                 end
             end
-            local hasHealthstone = EABR._resolved.healthstone.hasStone
-            if hasWarlock and not hasHealthstone then
+            if hasWarlock and not EABR.HasHealthstone() then
                 local e = AcquireEntry()
                 e.mode = "texture"; e.texture = 538745
                 e.label = EllesmereUI.L("HS")
@@ -923,7 +958,7 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
            and EABR.ConsumableShows(co2, "coaches_whistle", inInstance) and EABR._cachedDiffID ~= 208
            and (IsInGroup() or IsInRaid())
            and (GetInventoryItemID("player", 13) == 193718 or GetInventoryItemID("player", 14) == 193718) then
-            local hasBuff = PlayerHasAuraByID(PARTNERED_TRINKET.buffIDs)
+            local hasBuff = PlayerHasAuraByID(PARTNERED_TRINKET.buffIDs, "consumable")
             if not hasBuff then
                 local e = AcquireEntry()
                 e.mode = "texture"; e.texture = PARTNERED_TRINKET.icon
@@ -968,6 +1003,7 @@ end
 
 I.CollectAuras, I.CollectConsumables = CollectAuras, CollectConsumables
 I.CollectRaidBuffs, I.HideAllIcons, I.InkyMapWatch = CollectRaidBuffs, HideAllIcons, InkyMapWatch
+I.RemoveIdleGlows = RemoveIdleGlows
 I.LayoutIcons = LayoutIcons
 I.ResizeAnchorCentered, I.ShowIcon = ResizeAnchorCentered, ShowIcon
 I.broken = false

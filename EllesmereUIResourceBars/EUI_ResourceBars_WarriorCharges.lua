@@ -5,8 +5,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- _G._EWC) so every consumer gets the feed regardless of enabled children;
 -- this file only translates the class resource bar's resolved build into host
 -- opts. BuildBars calls ns.WC_Sync with the resolved secondary build, the pip
--- painter calls ns.WC_Recolor with its fully resolved color every pass and
--- ns.WC_EngineOn to gate itself.
+-- painter calls ns.WC_Recolor with its fully resolved color every pass, also
+-- before the engine bar is built.
 
 local _, ns = ...
 local EllesmereUI = _G.EllesmereUI
@@ -48,14 +48,9 @@ local function FillColor(sp, powerKey)
     return 1, 1, 1, 1
 end
 
-function ns.WC_EngineOn(powerKey)
+function ns.WC_Recolor(powerKey, r, g, b, a, gdir, er, eg, eb)
     local ewc = _G._EWC
-    return (ewc and ewc.EngineOn("erb", powerKey)) or false
-end
-
-function ns.WC_Recolor(powerKey, r, g, b, a)
-    local ewc = _G._EWC
-    if ewc then ewc.Recolor("erb", powerKey, r, g, b, a) end
+    if ewc then ewc.Recolor("erb", powerKey, r, g, b, a, gdir, er, eg, eb) end
 end
 
 -- Threshold/band inputs, handed raw each paint pass; the core change-gates
@@ -69,17 +64,43 @@ function ns.WC_Thresholds(powerKey, mode, count, r, g, b, a,
     end
 end
 
+-- Border on individual pips: the legacy pips' border, on one engine cell.
+local function StyleCell(cell, sp, row)
+    local border = cell._border
+    if not border then
+        border = ns._internals.MakePixelBorder(cell, 0, 0, 0, 1, 1)
+        cell._border = border
+    end
+    ns.ERB_StylePipBorder(border, sp)
+    local blizz = ns.ERB_BarsBlizz()
+    if blizz then ns.ERB_MaskPip(cell, row._blizzBarMask) end
+    EllesmereUI.RoundCorners(cell, (not blizz and sp.cornerRadius) or 0, {
+        style = sp.borderTexture or "solid", border = border._frame, corners = sp.cornerMask,
+    })
+end
+
 -- Called from BuildBars with the resolved secondary build in hand (race-free:
 -- the frame is created, sized and styled by the time this runs). Any power
--- type other than the two warrior charge buffs parks the overlay.
+-- type other than the two warrior charge buffs, the Buff Stack Bar and (12.2)
+-- Soul Fragments parks the overlay (a no-op until a host exists).
 function ns.WC_Sync(frame, sp, powerKey, gen)
     local ewc = _G._EWC
-    if not ewc or PLAYER_CLASS ~= "WARRIOR" then return end
-    if not ((powerKey == "WHIRLWIND_STACKS" or powerKey == "SWEEPING_STRIKES")
+    if not ewc then return end
+    local buff = powerKey == "BUFF_STACKS"
+    -- 12.2 UNTAGGED [C_Spell.GetSpellCastCount]: the game fills the Soul Fragments
+    -- row there. The count text stays ours (a text takes the hidden count, 0 too);
+    -- with Hide at Zero the row's own takes over, which is gone with the buff.
+    local souls = EllesmereUI.IS_122 == true and powerKey == "SOUL_FRAGMENTS_VENGEANCE"
+    if not ((buff or souls or (PLAYER_CLASS == "WARRIOR"
+             and (powerKey == "WHIRLWIND_STACKS" or powerKey == "SWEEPING_STRIKES")))
             and frame and sp) then
         ewc.Gate("erb")
         return
     end
+    -- Global settings (DB().secondary), as the other special bars.
+    local bs = buff and ns.ERB.db.profile.secondary
+    local noTicks = bs and bs.buffStacksTicks == false or nil
+    if bs then ewc.SetBuffStacks(bs.buffStacksSpellID, bs.buffStacksMax or 5) end
     local fr, fg, fb, fa = FillColor(sp, powerKey)
     -- Empty Bar Overlay: the legacy pips painted every empty slot's backdrop
     -- through ERB.PipBgColor (bgR/G/B/A, dark theme -> opaque dark-mode bg,
@@ -87,16 +108,27 @@ function ns.WC_Sync(frame, sp, powerKey, gen)
     -- proxy, so without this strip the empty portion fell through to the
     -- near-black _barBg and dark mode lost all deduction contrast.
     local ebR, ebG, ebB, ebA = 0.1, 0.1, 0.1, 0.5
+    local emptyAt
     local ERB2 = ns.ERB
     if ERB2 and ERB2.PipBgColor then
         -- Background on individual pips hides the full-bar backdrop: composite.
-        ebR, ebG, ebB, ebA = ERB2.PipBgColor(sp, ns.ERB_PipBgOn(sp, false))
+        local pipBg = ns.ERB_PipBgOn(sp, false)
+        ebR, ebG, ebB, ebA = ERB2.PipBgColor(sp, pipBg)
+        -- The background Gradient, stepped per cell where the empties carry it.
+        if sp.barBgGradientEnabled and not sp.darkTheme and (pipBg or (sp.fillOpacity or 100) < 100) then
+            emptyAt = function(t) return ERB2.PipBgColor(sp, pipBg, t) end
+        end
     end
     local wantText = sp.showText and true or false
     if wantText and _G._ERB_TextHiddenByForm and ns.ERB and ns.ERB.db
        and _G._ERB_TextHiddenByForm(ns.ERB.db.profile.secondary) then
         wantText = false
     end
+    -- "Only if Power Bar Hidden": the rule BuildBars applies to _countText.
+    if wantText and sp.showTextOnlyIfNoPower and not ns._internals.IsPowerBarHidden() then
+        wantText = false
+    end
+    if souls and not sp.hideTextAtZero then wantText = false end
     ewc.Sync("erb", frame, powerKey, {
         texPath = FillTexPath(),
         r = fr, g = fg, b = fb, a = fa,
@@ -107,9 +139,25 @@ function ns.WC_Sync(frame, sp, powerKey, gen)
         gapColorEnabled = sp.gapColorEnabled,
         gapR = sp.gapR, gapG = sp.gapG, gapB = sp.gapB, gapA = sp.gapA,
         darkTheme = sp.darkTheme,
-        sep = { empty = { r = ebR, g = ebG, b = ebB, a = ebA } },
+        sep = {
+            empty = { r = ebR, g = ebG, b = ebB, a = ebA },
+            emptyAt = emptyAt,
+            styleCell = sp.borderOnPips and function(cell) StyleCell(cell, sp, frame) end or nil,
+        },
         barBgR = sp.barBgR, barBgG = sp.barBgG, barBgB = sp.barBgB, barBgA = sp.barBgA,
+        noTicks = noTicks,
+        cellCoords = sp.useContinuousTexture and ns._internals.PipTextureHelpers.Coordinates or nil,
+        full = bs and bs.buffStacksFullColor and {
+            r = bs.buffStacksFullR, g = bs.buffStacksFullG, b = bs.buffStacksFullB, a = bs.buffStacksFullA,
+        } or nil,
+        dur = bs and {
+            shown = bs.buffStacksDurText,
+            size = bs.buffStacksDurSize, anchor = bs.buffStacksDurAnchor,
+            x = bs.buffStacksDurX, y = bs.buffStacksDurY,
+            r = bs.buffStacksDurR, g = bs.buffStacksDurG, b = bs.buffStacksDurB, a = bs.buffStacksDurA,
+        } or nil,
         text = {
+            fmt = noTicks and ("%d/" .. (bs.buffStacksMax or 5)) or nil,
             fontFrom = frame._countText,
             r = sp.textR, g = sp.textG, b = sp.textB,
             anchor = sp.textAnchor, x = sp.textXOffset, y = sp.textYOffset,

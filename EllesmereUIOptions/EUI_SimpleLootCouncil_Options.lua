@@ -23,6 +23,7 @@ initFrame:SetScript("OnEvent", function(self)
     if ns.slcInert then
         local PAGE_INERT = "General"
         EllesmereUI:RegisterModule(ADDON_NAME, {
+            accountWide = true,   -- Compare Profiles has nothing to compare here
             title       = "Simple Loot Council",
             description = MODULE_DESC,
             pages       = { PAGE_INERT },
@@ -122,8 +123,12 @@ initFrame:SetScript("OnEvent", function(self)
             if event:find("^%u[%u_]*$") then
                 gameEvents[#gameEvents + 1] = event
             elseif event == "SessionChanged" then
-                slc.Callbacks:Register(event, function(_, kind)
-                    if kind == nil or Schema.SESSION_KINDS[kind] then Invalidate() end
+
+                slc.Callbacks:Register(event, function(_, kind, name)
+                    if kind == nil or Schema.SESSION_KINDS[kind] or kind == "roll" or kind == "status"
+                        or kind == "response" and name == slc.Player:GetFullName("player") then
+                        Invalidate()
+                    end
                 end)
             else
                 slc.Callbacks:Register(event, function() Heard(event) end)
@@ -277,8 +282,6 @@ initFrame:SetScript("OnEvent", function(self)
                         and (value or not row.exclusive) then row.setValue(key, value) end
                     Invalidate()
                 end, nil, nil, nil, nil, nil,
-                -- A pick-one list (exclusive) clears the other rows: its undo
-                -- step covers every row.
                 ChecksLock({ emptyLabel = "None", noAllLabel = row.exclusive,
                     undo = row.exclusive and "list" or true }, row))
             EllesmereUI.PanelPP.Point(dd, "RIGHT", region, "RIGHT", -20, 0)
@@ -542,12 +545,14 @@ initFrame:SetScript("OnEvent", function(self)
 
 
     local ART = "Interface\\AddOns\\" .. ADDON_NAME .. "\\art\\"
-    local LOGO = { path = ART .. "logo", u = 396 / 512, w = 396 }
-    local LOGO_PRIDE = { path = ART .. "logo-pride", u = 398 / 512, w = 398 }
-    local LOGO_H, LOGO_V = 36, 36 / 64
+    local LOGO = { path = ART .. "logo" }
+    local LOGO_PRIDE = { path = ART .. "logo-pride" }
+
+    local MARK_U, MARK_V0, MARK_V1 = 34 / 512, 3 / 64, 27 / 64
+    local MARK_W, MARK_H, MARK_GAP = 40, 28, 11
 
 
-    local LOGO_RULE_X = 51
+    local TITLE_SHIFT = MARK_W + MARK_GAP
     local MODULE_TITLE = "Simple Loot Council"
 
 
@@ -578,7 +583,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
-    local bannerTitle, bannerTexture, bannerVersion, bannerDesc, bannerDescText, bannerDescAnchor
+    local bannerTitle, bannerTexture, bannerVersion, bannerDesc, bannerDescText, bannerTitleAnchor
     local function AccentWord(slc, word) return slc.Style.Colorize(slc.Style.color.accent, word) end
 
 
@@ -622,18 +627,29 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
-    local function ApplyBanner(slc)
-        local pride = slc and slc.Style.PrideActive() or false
-        local logo = pride and LOGO_PRIDE or LOGO
-        bannerTexture:SetTexture(logo.path)
-        bannerTexture:SetTexCoord(0, logo.u, 0, LOGO_V)
-        EllesmereUI.PanelPP.Size(bannerTexture, logo.w, LOGO_H)
-    end
-
 
 
     local function OnOurPage()
         return not EllesmereUI.IsSearchPrebuild() and EllesmereUI:GetActiveModule() == ADDON_NAME
+    end
+
+
+
+
+    local function TitleText(pride, slc)
+        if not pride then return EllesmereUI.L(MODULE_TITLE) end
+        local text = EllesmereUI.L("Gay Loot Council")
+        if not text:find("[\128-\255]") then text = slc.Style.Rainbow(text) end
+        return text
+    end
+
+    local function ApplyBanner(slc)
+        local pride = slc and slc.Style.PrideActive() or false
+        local logo = pride and LOGO_PRIDE or LOGO
+        bannerTexture:SetTexture(logo.path)
+        bannerTexture:SetTexCoord(0, MARK_U, MARK_V0, MARK_V1)
+        EllesmereUI.PanelPP.Size(bannerTexture, MARK_W, MARK_H)
+        if bannerTitle and OnOurPage() then bannerTitle:SetText(TitleText(pride, slc)) end
     end
 
     local function ShowBanner()
@@ -645,9 +661,14 @@ initFrame:SetScript("OnEvent", function(self)
             bannerTitle = FindTitle(main, 6, EllesmereUI.L(MODULE_TITLE))
         end
         if not bannerTitle then return end
+        if not bannerTitleAnchor then
+            local point, rel, relPoint, x, y = bannerTitle:GetPoint(1)
+            if not point then return end
+            bannerTitleAnchor = { point, rel, relPoint, x or 0, y or 0 }
+        end
         if not bannerTexture then
             bannerTexture = bannerTitle:GetParent():CreateTexture(nil, "ARTWORK")
-            bannerTexture:SetPoint("TOPLEFT", bannerTitle, "TOPLEFT", 0, 0)
+            bannerTexture:SetPoint("RIGHT", bannerTitle, "LEFT", -MARK_GAP, 0)
 
             local slot = { ApplyLogo = function() ApplyBanner(SLC()) end }
             slc.Style.logoWindows[#slc.Style.logoWindows + 1] = slot
@@ -657,7 +678,7 @@ initFrame:SetScript("OnEvent", function(self)
             bannerVersion = bannerTitle:GetParent():CreateFontString(nil, "OVERLAY")
             bannerVersion:SetFontObject(slc.Style.fontBadge)
             bannerVersion:SetJustifyH("LEFT")
-            bannerVersion:SetPoint("BOTTOMLEFT", bannerTexture, "BOTTOMRIGHT", 12, 4)
+            bannerVersion:SetPoint("BOTTOMLEFT", bannerTitle, "BOTTOMRIGHT", 12, 4)
         end
         bannerVersion:SetText("v" .. tostring(slc.VERSION))
 
@@ -665,35 +686,29 @@ initFrame:SetScript("OnEvent", function(self)
         if not bannerDesc then
             bannerDesc = FindText(main, 6, EllesmereUI.L(MODULE_DESC))
             bannerDescText = bannerDesc and bannerDesc:GetText()
-            if bannerDesc and bannerDesc.GetPoint then
-                local point, rel, relPoint, x, y = bannerDesc:GetPoint(1)
-                if point then bannerDescAnchor = { point, rel, relPoint, x or 0, y or 0 } end
-            end
         end
         if bannerDesc then
-            local a = bannerDescAnchor
-            if a then
-                bannerDesc:ClearAllPoints()
-                bannerDesc:SetPoint(a[1], a[2], a[3], a[4] + LOGO_RULE_X, a[5])
-            end
             bannerDesc:SetText(EllesmereUI.L("Developed in partnership with ") .. AccentWord(slc, "Laxx"))
         end
+
+        local a = bannerTitleAnchor
+        bannerTitle:ClearAllPoints()
+        bannerTitle:SetPoint(a[1], a[2], a[3], a[4] + TITLE_SHIFT, a[5])
         ApplyBanner(slc)
         bannerTexture:Show()
         bannerVersion:Show()
-        bannerTitle:SetAlpha(0)
     end
 
     local function HideBanner()
         if bannerTexture then bannerTexture:Hide() end
         if bannerVersion then bannerVersion:Hide() end
         if bannerDesc and bannerDescText then bannerDesc:SetText(bannerDescText) end
-        local a = bannerDescAnchor
-        if bannerDesc and a then
-            bannerDesc:ClearAllPoints()
-            bannerDesc:SetPoint(a[1], a[2], a[3], a[4], a[5])
+        if bannerTitle then bannerTitle:SetText(TitleText(false)) end
+        local a = bannerTitleAnchor
+        if bannerTitle and a then
+            bannerTitle:ClearAllPoints()
+            bannerTitle:SetPoint(a[1], a[2], a[3], a[4], a[5])
         end
-        if bannerTitle then bannerTitle:SetAlpha(1) end
     end
 
 
@@ -712,7 +727,7 @@ initFrame:SetScript("OnEvent", function(self)
 
 
     local ICONS = "Interface\\AddOns\\EllesmereUI\\media\\icons\\"
-    local ICON_OPEN, ICON_HISTORY = ICONS .. "play.png", ICONS .. "undo.png"
+    local ICON_OPEN, ICON_HISTORY, ICON_COUNCIL = ICONS .. "play.png", ICONS .. "undo.png", ICONS .. "raid-tools.png"
 
 
 
@@ -909,6 +924,8 @@ initFrame:SetScript("OnEvent", function(self)
 
         local lootMaster = Schema.Row("lootMaster")
         local inForce, main = Schema.Row("councilInForce"), Schema.Row("mainButtons")
+        local responseText, councilText = T["Open Loot Response"], T["Open Loot Council"]
+        local historyText = T["Loot History"]
         local actions = Schema.Actions()
 
         local withStatus = pageName == PAGE_LOOT
@@ -935,26 +952,45 @@ initFrame:SetScript("OnEvent", function(self)
         if not withStatus then
 
         elseif prebuild then
-            _, h = W:WideDualButton(parent, main.openText, main.historyText, y);  y = y - h
+            _, h = W:WideTripleButton(parent, responseText, councilText, historyText, y);  y = y - h
             y = y - 32
         else
             _, h = W:Spacer(parent, y, 10);  y = y - h
             local cards
             y, cards = EllesmereUI.BuildActionCardRow(parent, y, {
-                { icon = ICON_OPEN, title = main.openText, desc = main.openDesc(), pulse = true,
+
+                { icon = ICON_OPEN, title = responseText, desc = main.responseDesc(), pulse = true,
+                  disabled = function() return main.responseDisabled() ~= nil end,
+                  disabledTooltip = main.responseDisabled, rawTooltip = true,
                   onClick = function()
-                      if main.openLoot() then EllesmereUI:Hide() end
+                      if main.responseDisabled() then return end
+                      EllesmereUI:Hide()
+                      local slash = _G.SlashCmdList and _G.SlashCmdList.SIMPLELOOTCOUNCIL
+                      if slash then slash("r") end
                   end },
-                { icon = ICON_HISTORY, title = main.historyText, desc = main.historyDesc,
+                { icon = ICON_COUNCIL, title = councilText, desc = main.councilDesc(), pulse = true,
+                  disabled = function() return main.councilDisabled() ~= nil end,
+                  disabledTooltip = main.councilDisabled, rawTooltip = true,
+                  onClick = function()
+                      if main.councilDisabled() then return end
+                      EllesmereUI:Hide()
+                      main.openCouncil()
+                  end },
+                { icon = ICON_HISTORY, title = historyText, desc = main.historyDesc,
                   onClick = function()
                       EllesmereUI:Hide()
                       main.openHistory()
                   end },
             })
             OnRefresh(function()
-                cards[1]:SetCardContent(ICON_OPEN, main.openText, main.openDesc())
+                cards[1]:SetCardContent(ICON_OPEN, responseText, main.responseDesc())
+                cards[2]:SetCardContent(ICON_COUNCIL, councilText, main.councilDesc())
 
-                if cards[1].SetPulse then cards[1]:SetPulse(main.live()) end
+                if cards[1].RefreshDisabled then cards[1]:RefreshDisabled(); cards[2]:RefreshDisabled() end
+                if cards[1].SetPulse then
+                    cards[1]:SetPulse(main.responsePulse())
+                    cards[2]:SetPulse(main.councilPulse())
+                end
             end)
 
             _, h = W:Spacer(parent, y, 14);  y = y - h
@@ -1301,9 +1337,38 @@ initFrame:SetScript("OnEvent", function(self)
         local custom = {}
 
 
+        local RESPONSE_CHECKS = {
+            { mark = "slcRequireNote", field = "requireNote", set = "setRequireNote",
+              text = "requireNoteText", help = "requireNoteHelp" },
+            { mark = "slcAutoroll", field = "autoroll", set = "setAutoroll",
+              text = "autorollText", help = "autorollHelp" },
+        }
+        local RESPONSE_HEAD_H = 24
+
+
 
         function custom.responses(spec)
             local refused = sectionLock
+
+            local heads, widths = {}, {}
+            local sides = math.min(#spec.list(), 2)
+            if sides > 0 and prebuild then
+                y = y - RESPONSE_HEAD_H
+            elseif sides > 0 then
+                local header = Row(RESPONSE_HEAD_H)
+                for side = 1, sides do
+                    heads[side] = {}
+                    for i, column in ipairs(RESPONSE_CHECKS) do
+                        local label = EllesmereUI.MakeFont(header, 12, nil, 1, 1, 1)
+                        label:SetAlpha(0.6)
+                        label:SetText(spec[column.text])
+                        local w = label:GetStringWidth()
+                        if type(w) ~= "number" or (issecretvalue and issecretvalue(w)) then w = 50 end
+                        widths[i] = math.max(18, math.ceil(w))
+                        heads[side][i] = label
+                    end
+                end
+            end
             for index, built in ipairs(spec.list()) do
 
 
@@ -1343,43 +1408,45 @@ initFrame:SetScript("OnEvent", function(self)
                         local swatch = region._lastInline
 
 
-                        local auto
+                        local checks = {}
                         if box and swatch and swatch ~= box then
-                            auto = CreateFrame("Button", nil, region)
-                            auto.slcAutoroll = true
-                            local check, _, _, apply = EllesmereUI.BuildCheckboxControl(auto, region:GetFrameLevel() + 2)
-                            PP.Point(check, "RIGHT", auto, "RIGHT", 0, 0)
-                            local label = EllesmereUI.MakeFont(auto, 12, nil, 1, 1, 1)
-                            label:SetAlpha(0.6)
-                            label:SetPoint("RIGHT", check, "LEFT", -6, 0)
-                            label:SetText(spec.autorollText)
-                            local labelW = label:GetStringWidth()
-                            if type(labelW) ~= "number" or (issecretvalue and issecretvalue(labelW)) then labelW = 50 end
-                            PP.Size(auto, math.ceil(labelW) + 6 + 18, 24)
-                            local hovering = false
-                            local function Paint() apply(entry.autoroll == true, hovering) end
-                            auto:SetScript("OnEnter", function(b)
-                                hovering = true
+                            local last = box
+                            for i, column in ipairs(RESPONSE_CHECKS) do
+                                local button = CreateFrame("Button", nil, region)
+                                button[column.mark] = true
+                                local check, _, _, apply = EllesmereUI.BuildCheckboxControl(button,
+                                    region:GetFrameLevel() + 2)
+                                PP.Point(check, "CENTER", button, "CENTER", 0, 0)
+                                PP.Size(button, widths[i], 24)
+                                local hovering = false
+                                local function Paint() apply(entry[column.field] == true, hovering) end
+                                button:SetScript("OnEnter", function(b)
+                                    hovering = true
+                                    Paint()
+                                    EllesmereUI.ShowWidgetTooltip(b, spec[column.help])
+                                end)
+                                button:SetScript("OnLeave", function()
+                                    hovering = false
+                                    Paint()
+                                    EllesmereUI.HideWidgetTooltip()
+                                end)
+                                button:SetScript("OnClick", function()
+                                    if refused() then return end
+                                    spec[column.set](entry, not (entry[column.field] == true))
+                                    Paint()
+                                    Invalidate()
+                                end)
+                                OnRefresh(Paint)
                                 Paint()
-                                EllesmereUI.ShowWidgetTooltip(b, spec.autorollHelp)
-                            end)
-                            auto:SetScript("OnLeave", function()
-                                hovering = false
-                                Paint()
-                                EllesmereUI.HideWidgetTooltip()
-                            end)
-                            auto:SetScript("OnClick", function()
-                                if refused() then return end
-                                spec.setAutoroll(entry, not (entry.autoroll == true))
-                                Paint()
-                                Invalidate()
-                            end)
-                            OnRefresh(Paint)
-                            Paint()
-                            auto:ClearAllPoints()
-                            PP.Point(auto, "LEFT", box, "RIGHT", 8, 0)
+                                button:ClearAllPoints()
+                                PP.Point(button, "LEFT", last, "RIGHT", 8, 0)
+
+                                local head = heads[index] and heads[index][i]
+                                if head then PP.Point(head, "BOTTOM", button, "TOP", 0, 15) end
+                                checks[i], last = button, button
+                            end
                             swatch:ClearAllPoints()
-                            PP.Point(swatch, "LEFT", auto, "RIGHT", 8, 0)
+                            PP.Point(swatch, "LEFT", last, "RIGHT", 8, 0)
                         end
                         local requirement = spec.deleteRequirement
                         local delete = EllesmereUI.BuildInlineButton(region, spec.confirmDelete().accept, function()
@@ -1400,8 +1467,8 @@ initFrame:SetScript("OnEvent", function(self)
 
 
                         if box and swatch and delete and swatch ~= box then
-                            local total = box:GetWidth() + 8 + (auto and (auto:GetWidth() + 8) or 0)
-                                + swatch:GetWidth() + 8 + delete:GetWidth()
+                            local total = box:GetWidth() + 8 + swatch:GetWidth() + 8 + delete:GetWidth()
+                            for _, button in ipairs(checks) do total = total + button:GetWidth() + 8 end
                             local room = region:GetWidth()
                             if type(total) == "number" and type(room) == "number" and room > total then
                                 box:ClearAllPoints()
@@ -1736,7 +1803,7 @@ initFrame:SetScript("OnEvent", function(self)
             local function Box(text, submit)
                 local kept = ""
                 return { type = "input", text = text, inputStyle = "popup", inputWidth = 200,
-                    placeholder = spec.hint(), noCapture = true, noUndo = true,   -- an action, not a stored value
+                    placeholder = spec.hint(), noCapture = true, noUndo = true,
                     getValue = function() return kept end,
                     setValue = function(value)
                         local done = submit(value)
@@ -1875,6 +1942,7 @@ initFrame:SetScript("OnEvent", function(self)
 
 
     EllesmereUI:RegisterModule(ADDON_NAME, {
+        accountWide = true,   -- Compare Profiles has nothing to compare here
         title       = "Simple Loot Council",
         description = MODULE_DESC,
         pages       = PAGES,

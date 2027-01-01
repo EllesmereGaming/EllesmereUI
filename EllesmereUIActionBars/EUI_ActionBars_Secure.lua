@@ -261,20 +261,18 @@ local function HideBlizzardBars()
         end
     end
     -- ActionBarController retains all events so Blizzard's vehicle/override
-    -- transition (ValidateActionBarTransition) works. MainMenuBarPageNumber is
-    -- a legacy global absent on current clients; the live pager is
+    -- transition (ValidateActionBarTransition) works. The pager is
     -- MainActionBar's ActionBarPageNumber child, neutralised by KillPagerMouse.
-    if MainMenuBarPageNumber then MainMenuBarPageNumber:Hide() end
 
     -- Replace ActionBar_PageUp/Down with versions that compute the target page
-    -- and pass it to ChangeActionBarPage explicitly: stock versions derive it
+    -- and pass it to SetActionBarPage explicitly: stock versions derive it
     -- via GetActionBarPage(), and with MainMenuBar disabled the stock pipeline
     -- resets page to 1 after each change.
     --
     -- state-page is the RESOLVED page (7-14 in a form, vehicle, override or
     -- skyriding state), not the manual page, so cycling off it can walk out
     -- of the 1-6 range. Ask Blizzard for the page the cycle actually moves,
-    -- which is what ChangeActionBarPage writes.
+    -- which is what SetActionBarPage writes.
     local function CurrentManualPage()
         local maxPages = NUM_ACTIONBAR_PAGES or 6
         local curPage = EAB_VTABLE.GetActionBarPage() or 1
@@ -287,7 +285,7 @@ local function HideBlizzardBars()
         local curPage, maxPages = CurrentManualPage()
         local bars = EAB.db and EAB.db.profile and EAB.db.profile.bars
         if not (bars and bars.MainBar and bars.MainBar.skipVisiblePagingBars) then
-            ChangeActionBarPage((curPage - 1 + delta + maxPages) % maxPages + 1)
+            C_ActionBar.SetActionBarPage((curPage - 1 + delta + maxPages) % maxPages + 1)
             return
         end
         local skip = ns.GetPagingSkipMask()
@@ -295,7 +293,7 @@ local function HideBlizzardBars()
         for _ = 1, maxPages do
             newPage = (newPage - 1 + delta + maxPages) % maxPages + 1
             if not skip[newPage] then
-                ChangeActionBarPage(newPage)
+                C_ActionBar.SetActionBarPage(newPage)
                 return
             end
         end
@@ -319,7 +317,7 @@ local function HideBlizzardBars()
             ns._eabBlizzDataBarsDropped = true
         end
     end
-    -- ActionBarParent is hidden at file load; OverrideActionBar visibility is fully
+    -- OverrideActionBar visibility is fully
     -- owned by Blizzard's ValidateActionBarTransition(). No RegisterAttributeDriver on
     -- Blizzard-owned frames -- risks tainting protected state OverrideActionBar buttons
     -- inherit. Force all Blizzard action bars "enabled" via CVars so buttons work.
@@ -477,6 +475,70 @@ local function OnMixinStopFlash(btn)
     ns.AB_SyncAttackState(btn, btn:GetAttribute("action"), true)
 end
 
+-- 12.2 CHANGE [ActionButton broadcasters' shownFrames]:
+-- the broadcasters send the cooldown, loss-of-control and icon events
+-- only to the buttons they list as shown (shownFrames), and the template's
+-- OnShow adds every button to both lists. Our button comes straight back out,
+-- for the reason it leaves the frames list at creation (GetOrCreateButton):
+-- a dispatch would run the mixin's cooldown path on it under our taint.
+-- Installed only on 12.2 (GetOrCreateButton).
+local function DropFromShownLists(btn)
+    local bc = ActionBarButtonEventsFrame
+    local list = bc and bc.shownFrames
+    if list and list[btn] then list[btn] = nil end
+    bc = ActionBarActionEventsFrame
+    list = bc and bc.shownFrames
+    if list and list[btn] then list[btn] = nil end
+end
+
+-- 12.2 CHANGE [RefreshSpellAlert]:
+-- once a button's spellAlertRequested is set, Blizzard's RefreshSpellAlert tests
+-- `not cooldownDuration:IsActive()`, a secret while cooldowns are restricted. It
+-- runs as our code on our buttons (the template's OnLoad inside our CreateFrame
+-- hands it to the cooldown's OnCooldownDone, and SPELL_UPDATE_CHARGES reaches it
+-- too), so that test would raise. Our own proc glow (EUI_ActionBars_Glows.lua)
+-- covers every action this request covers, spells and macros, and we keep
+-- Blizzard's alert hidden on our buttons on live too, so on 12.2 the request
+-- stays off. Installed only on 12.2 (GetOrCreateButton).
+local function NoSpellAlertRequest(btn)
+    btn.spellAlertRequested = false
+end
+
+-- 12.2 CHANGE [RefreshSpellAlert]:
+-- Blizzard's UpdateAction runs Update, which calls the UpdateSpellAlert we
+-- replace above, so the rest of that call runs as our code and its write of
+-- the ping attribute (the mixin's UpdatePingAttributes) is refused in combat:
+-- one blocked action per hover of a button and per button of a page change.
+-- Our buttons take this version instead. It applies Blizzard's rule (a button
+-- with an action takes pings, an empty one lets them through) while the write
+-- is allowed, and in combat leaves the button for combat's end. Installed only
+-- on 12.2 (GetOrCreateButton).
+local OwnPingAttributes
+if EllesmereUI.IS_122 == true then
+    local owed = {}
+    local function Apply(btn)
+        if btn:HasAction() then
+            btn:SetAttribute("ping-receiver", true)
+        else
+            btn:ClearAttribute("ping-receiver")
+        end
+    end
+    local function Flush()
+        for btn in pairs(owed) do
+            owed[btn] = nil
+            Apply(btn)
+        end
+    end
+    OwnPingAttributes = function(btn)
+        if InCombatLockdown() then
+            owed[btn] = true
+            ns.CombatQueue.Defer("EABPingAttributes", Flush)
+            return
+        end
+        Apply(btn)
+    end
+end
+
 -- Get or create an action button for a slot. Action bars (1-8) always create
 -- our own buttons, eliminating the taint surface: Blizzard's protected
 -- buttons are never reused, so cross-addon taint can't propagate to
@@ -513,6 +575,15 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
             -- atlases on every call, causing mass GPU redraws across 96
             -- buttons. We handle art ourselves (MakeButtonSquare/ApplyPushedTextures).
             btn.UpdateButtonArt = function() end
+            -- 12.2 CHANGE [RefreshSpellAlert]: no Blizzard proc
+            -- alert on our buttons (NoSpellAlertRequest), and the ping
+            -- attribute written by us (OwnPingAttributes).
+            -- Set before the action attribute, whose change runs Update.
+            if EllesmereUI.IS_122 == true then
+                btn.UpdateSpellAlert = NoSpellAlertRequest
+                btn.RequestSpellAlert = NoSpellAlertRequest
+                btn.UpdatePingAttributes = OwnPingAttributes
+            end
         end
         -- Template OnLoad self-registers ACTIONBAR_SLOT_CHANGED and
         -- ACTIONBAR_UPDATE_COOLDOWN; the central dispatcher owns both (see
@@ -553,6 +624,14 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
                 end
             end
         end
+        -- 12.2 CHANGE [ActionButton broadcasters' shownFrames]: the shown lists,
+        -- on every show (see DropFromShownLists). Guarded
+        -- because bar rebuilds reuse these frames and HookScript stacks.
+        if EllesmereUI.IS_122 == true and not EFD(btn).shownListHooked then
+            EFD(btn).shownListHooked = true
+            btn:HookScript("OnShow", DropFromShownLists)
+            DropFromShownLists(btn)
+        end
         -- Desaturate-on-CD / on-CD alpha: re-evaluate the icon the moment the main
         -- cooldown display completes, since writes are static between events (a charge
         -- spell's recharge-end at 0 charges IS the main cooldown, exactly this edge) --
@@ -574,7 +653,7 @@ local function GetOrCreateButton(slot, parent, info, index, skipProtected)
                 -- lapses; nil-check cost for every non-charge button.
                 if b and b.chargeCooldown and ns.UpdateChargeNumbersVisibility then
                     local action = b.GetAttribute and b:GetAttribute("action")
-                    if action and HasAction(action) then
+                    if action and C_ActionBar.HasAction(action) then
                         ns.UpdateChargeNumbersVisibility(b, b.chargeCooldown,
                             C_ActionBar.GetActionCooldown(action),
                             C_ActionBar.GetActionCharges(action))
@@ -713,17 +792,16 @@ local NUM_AB_PAGES = NUM_ACTIONBAR_PAGES or 6
 -- SetOverrideBindingClick. pressAndHoldAction/typerelease stay maintained on
 -- the buttons for MOUSE clicks on empowered slots.
 
--- Safe API wrappers (these globals may move to C_ActionBar); stored on
--- EAB_VTABLE, not in file locals.
+-- Page API shorthands; stored on EAB_VTABLE, not in file locals.
 do
     local V = EAB_VTABLE
-    V.GetOverrideBarIndex = GetOverrideBarIndex or (C_ActionBar and C_ActionBar.GetOverrideBarIndex) or function() return 14 end
-    V.GetVehicleBarIndex = GetVehicleBarIndex or (C_ActionBar and C_ActionBar.GetVehicleBarIndex) or function() return 12 end
-    V.GetTempShapeshiftBarIndex = GetTempShapeshiftBarIndex or (C_ActionBar and C_ActionBar.GetTempShapeshiftBarIndex) or function() return 13 end
-    V.GetActionBarPage = GetActionBarPage or (C_ActionBar and C_ActionBar.GetActionBarPage) or function() return 1 end
-    V.HasVehicleActionBar = HasVehicleActionBar or (C_ActionBar and C_ActionBar.HasVehicleActionBar) or function() return false end
-    V.HasOverrideActionBar = HasOverrideActionBar or (C_ActionBar and C_ActionBar.HasOverrideActionBar) or function() return false end
-    V.HasTempShapeshiftActionBar = HasTempShapeshiftActionBar or (C_ActionBar and C_ActionBar.HasTempShapeshiftActionBar) or function() return false end
+    V.GetOverrideBarIndex = C_ActionBar.GetOverrideBarIndex
+    V.GetVehicleBarIndex = C_ActionBar.GetVehicleBarIndex
+    V.GetTempShapeshiftBarIndex = C_ActionBar.GetTempShapeshiftBarIndex
+    V.GetActionBarPage = C_ActionBar.GetActionBarPage
+    V.HasVehicleActionBar = C_ActionBar.HasVehicleActionBar
+    V.HasOverrideActionBar = C_ActionBar.HasOverrideActionBar
+    V.HasTempShapeshiftActionBar = C_ActionBar.HasTempShapeshiftActionBar
 end
 
 -- Entry points the files after this one re-import by name.

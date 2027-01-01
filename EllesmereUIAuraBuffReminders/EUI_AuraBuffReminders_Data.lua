@@ -31,17 +31,14 @@ _G._EABR_SpellName = function(spellID, fallback)
 end
 
 -- Returns the legacy GetWeaponEnchantInfo tuple shape (hasMH, mhExpireMs, mhCharges, mhEnchantID, hasOH,
--- ohExpireMs, ohCharges, ohEnchantID). Prefers C_PaperDollInfo.GetTemporaryEnchantmentInfo (12.1: GetWeaponEnchantInfo is a deprecation-CVar shim there); remainingTimeMs maps 1:1 to legacy ms values. On EABR.
+-- ohExpireMs, ohCharges, ohEnchantID). Reads C_PaperDollInfo.GetTemporaryEnchantmentInfo; remainingTimeMs maps 1:1 to legacy ms values. On EABR.
 EABR.WeaponEnchants = function()
-    if C_PaperDollInfo and C_PaperDollInfo.GetTemporaryEnchantmentInfo then
-        local mh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_MAINHAND)
-        local oh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_OFFHAND)
-        return (mh and true or false), mh and mh.remainingTimeMs,
-            mh and mh.chargesRemaining, mh and mh.enchantID,
-            (oh and true or false), oh and oh.remainingTimeMs,
-            oh and oh.chargesRemaining, oh and oh.enchantID
-    end
-    return GetWeaponEnchantInfo()
+    local mh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_MAINHAND)
+    local oh = C_PaperDollInfo.GetTemporaryEnchantmentInfo(INVSLOT_OFFHAND)
+    return (mh and true or false), mh and mh.remainingTimeMs,
+        mh and mh.chargesRemaining, mh and mh.enchantID,
+        (oh and true or false), oh and oh.remainingTimeMs,
+        oh and oh.chargesRemaining, oh and oh.enchantID
 end
 
 -- The buff IDs come from the shared list (EllesmereUI.RAID_PREP_IDS).
@@ -86,12 +83,14 @@ end
 -------------------------------------------------------------------------------
 --  SPELL DATA Auras (some non-secret, some still OOC-only)
 -------------------------------------------------------------------------------
+-- onAlly: a buff for an ally. Its click casts on the friendly target, never on
+-- the player (EABR.AllyCastMacro).
 local AURAS = {
     { key="moonkin_form", class="DRUID", name="Moonkin Form", castSpell=24858,
       check="player", specs={102}, combatOnly=true, isStance=true },
     -- Symbiotic Relationship: player gets a buff when active (group only)
     { key="symbiotic",  class="DRUID",   name="Symbiotic Relationship", castSpell=474750, buffIDs={474754},
-      check="player", combatOk=false, requireGroup=true },
+      check="player", combatOk=false, requireGroup=true, onAlly=true },
     -- Warrior stances: shapeshift forms via stance bar (not auras), OOC only. Arms->Battle, Fury->Berserker, Prot->Defensive; reminder hides once active, suppressed if unknown.
     { key="battle_stance",  class="WARRIOR", name="Battle Stance",   castSpell=386164, buffIDs={386164},
       check="player", specs={71}, combatOk=false, isStance=true },
@@ -119,19 +118,19 @@ local AURAS = {
       standalone=true },
     -- Source of Magic (369459, non-secret): applies to a healer target, not the caster -- check if player's cast exists on any group member.
     { key="som",        class="EVOKER",  name="Source of Magic",   castSpell=369459, buffIDs={369459},
-      check="ownOnRaid", combatOk=true, requireInstanceGroup=true },
+      check="ownOnRaid", combatOk=true, requireInstanceGroup=true, onAlly=true },
     -- Blistering Scales: requireTalent omitted (Regenerative Chitin is a passive modifier).
     { key="blistering_scales", class="EVOKER", name="Blistering Scales", castSpell=360827,
       buffIDs={360827}, check="ownOnRaid", combatOk=true,
-      requireInstanceGroup=true },
+      requireInstanceGroup=true, onAlly=true },
     -- Bestow Weyrnstone: OOC only. Tracks target aura, not the one on self.
     { key="bestow_weyrnstone", class="EVOKER", name="Bestow Weyrnstone", castSpell=408233,
       buffIDs={410318}, check="ownOnRaid", combatOk=false,
-      specs={1473}, requireInstanceGroup=true },
+      specs={1473}, requireInstanceGroup=true, onAlly=true },
     -- Timelessness: OOC only.
     { key="timelessness", class="EVOKER", name="Timelessness", castSpell=412710,
       buffIDs={412710}, check="ownOnRaid", combatOk=false,
-      specs={1473}, requireInstanceGroup=true },
+      specs={1473}, requireInstanceGroup=true, onAlly=true },
     -- Soulstone: satisfied only by this Warlock's own cast, whether it is on
     -- the player or any connected party/raid member. OOC-only; restricted
     -- source data is never used to infer ownership.
@@ -198,8 +197,8 @@ local SHAMAN_IMBUES = {
 
 -- Shaman Shields, gated on Elemental Orbit (383010). With Orbit: Earth Shield self-buff (383648) + Lightning/Water Shield both required; without, any of the three shields. Cast spell by spec: Resto (264) -> Water Shield (52127), else Lightning Shield (192106).
 local function ShamanShieldCastSpell()
-    local specIdx = GetSpecialization and GetSpecialization() or 0
-    local specID = specIdx and specIdx > 0 and GetSpecializationInfo(specIdx) or 0 -- guardrails-allow: deprecated-global by Ellesmere: moved verbatim by the split; never reached on Forever
+    local specIdx = C_SpecializationInfo.GetSpecialization() or 0
+    local specID = specIdx and specIdx > 0 and C_SpecializationInfo.GetSpecializationInfo(specIdx) or 0
     return (specID == 264) and 52127 or 192106
 end
 
@@ -533,7 +532,10 @@ local function PlayerHasWellFed()
     for i = 1, AURA_SCAN_LIMIT do
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
         if not ok then return true end -- can't verify absence
-        if not aura then break end
+        if not aura then
+            if i == 1 then return false end -- no buff at all
+            break
+        end
         local ic = aura.icon
         if ic and not isSecret(ic) then
             sawReadableIcon = true
@@ -583,7 +585,10 @@ local function PlayerHasInkyBlackness()
     for i = 1, AURA_SCAN_LIMIT do
         local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
         if not ok then return true end -- can't verify absence
-        if not aura then break end
+        if not aura then
+            if i == 1 then return false end -- no buff at all
+            break
+        end
         local sid = aura.spellId
         local ic = aura.icon
         if (sid and not isSecret(sid)) or (ic and not isSecret(ic)) then
@@ -605,9 +610,12 @@ end
 
 -------------------------------------------------------------------------------
 --  Item count snapshot: GetItemCount is a per-item bag scan (~135-item consumable resolve was ~7ms cold).
---  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it -- one bag walk per change, not two.
+--  Walks bags 0-5 ONCE into {itemID->count} (rebuilt only on bag change; Forever profession bags in the reagent slot hold oils) so CachedGetItemCount is a hash lookup; DetectUsedItem shares it. Charges come from GetItemCount per shown item, cached until the next bag change.
+--  Fresh only while a bag listener invalidates it: retail's mainFrame always; WoW Forever's only while EABR.FvSyncBagEvent listens
+--  (a reminder that reads it there turns that listener on, or keeps its own count: Well Fed reads its food scan).
 -------------------------------------------------------------------------------
 local _bagCounts = {}
+local _bagUses = {}
 local _itemCountDirty = true
 
 -- Resolved consumable cache: WHICH item to show per bag/equip-derived category, rebuilt only when bags/weapon/
@@ -620,7 +628,6 @@ EABR._resolved = {
     flask = {},                     -- {itemID, hasBags}
     food = {},                      -- {itemID}
     inky = {},                      -- {hasPotion}
-    healthstone = {},               -- {hasStone}
     we = { [16] = {}, [17] = {} },  -- per-slot {cat, itemID, hasBags}
 }
 
@@ -631,6 +638,7 @@ end
 
 local function RebuildBagCounts()
     wipe(_bagCounts)
+    wipe(_bagUses)
     _itemCountDirty = false
     for bag = 0, Enum.BagIndex.ReagentBag do
         local numSlots = C_Container and C_Container.GetContainerNumSlots(bag) or 0
@@ -646,6 +654,19 @@ end
 local function CachedGetItemCount(itemID)
     if _itemCountDirty then RebuildBagCounts() end
     return _bagCounts[itemID] or 0
+end
+
+-- The icon's number: remaining charges summed over every copy, or the stack count for items without charges.
+local function CachedGetItemUses(itemID)
+    local count = CachedGetItemCount(itemID)
+    if count == 0 then return 0 end
+    local uses = _bagUses[itemID]
+    if not uses then
+        uses = C_Item.GetItemCount(itemID, false, true) or count
+        if uses < count then uses = count end
+        _bagUses[itemID] = uses
+    end
+    return uses
 end
 
 -------------------------------------------------------------------------------
@@ -705,6 +726,27 @@ local function FindFoodItem(preferredKey, lastUsedItemID)
         end
     end
     return bestID
+end
+
+-- Whether an enchant item goes on a weapon of this type.
+local function EnchantFits(itemID, targetCat)
+    for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
+        if we.itemID == itemID then
+            return we.weaponType == "NEUTRAL" or we.weaponType == targetCat
+        end
+    end
+    return false
+end
+
+-- The first item of a dropdown pick, whether owned or not.
+local function PickedEnchantItem(preferredKey)
+    for _, choice in ipairs(WEAPON_ENCHANT_CHOICES) do
+        if choice.key == preferredKey then
+            for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
+                if we.name == choice.name then return we.itemID end
+            end
+        end
+    end
 end
 
 local function FindWeaponEnchantItem(preferredKey, lastUsedItemID, targetCat)
@@ -824,21 +866,15 @@ function EABR.ResolveConsumables()
         local r = R.we[slot]
         local cat = GetWeaponCategory(slot)
         r.cat = cat
-        local bestItemID = FindWeaponEnchantItem(pwe, luwe, cat)
+        -- A stone that does not go on this hand's weapon is not offered for it:
+        -- a pick that does not fit counts as Last Used, a last used one as none.
+        local last = EnchantFits(luwe, cat) and luwe or nil
+        local picked = PickedEnchantItem(pwe)
+        if not EnchantFits(picked, cat) then picked = nil end
+        local bestItemID = FindWeaponEnchantItem(picked and pwe or "last_used", last, cat)
         r.hasBags = (bestItemID ~= nil)
         if not bestItemID then
-            if pwe == "last_used" then
-                bestItemID = luwe
-            else
-                for _, choice in ipairs(WEAPON_ENCHANT_CHOICES) do
-                    if choice.key == pwe then
-                        for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
-                            if we.name == choice.name then bestItemID = we.itemID; break end
-                        end
-                        break
-                    end
-                end
-            end
+            bestItemID = picked or last
             if not bestItemID then
                 for _, we in ipairs(WEAPON_ENCHANT_ITEMS) do
                     if we.weaponType == "NEUTRAL" or we.weaponType == cat then
@@ -852,17 +888,20 @@ function EABR.ResolveConsumables()
 
     -- Inky Black Potion: constant item; only availability is bag-derived.
     R.inky.hasPotion = CachedGetItemCount(INKY_BLACK_ITEM) > 0
+end
 
-    -- Healthstone: constant texture; only availability is bag-derived.
-    local hasStone = false
+-- Read by the reminder itself, not resolved above: it also shows in arenas
+-- and battlegrounds, where the resolve does not run.
+function EABR.HasHealthstone()
     for _, itemID in ipairs(HEALTHSTONE_ITEM_IDS) do
-        if CachedGetItemCount(itemID) > 0 then hasStone = true; break end
+        if CachedGetItemCount(itemID) > 0 then return true end
     end
-    R.healthstone.hasStone = hasStone
+    return false
 end
 
 I._bagCounts, I._IMBUE_EXCLUDE_SPELLS, I.AURAS = _bagCounts, _IMBUE_EXCLUDE_SPELLS, AURAS
 I.CachedGetItemCount, I.DTB_SPELL_ID = CachedGetItemCount, DTB_SPELL_ID
+I.CachedGetItemUses = CachedGetItemUses
 I.FLASK_ITEMS, I.FOOD_ITEMS, I.INKY_BLACK_ITEM = FLASK_ITEMS, FOOD_ITEMS, INKY_BLACK_ITEM
 I.InvalidateItemCountCache, I.PALADIN_RITES = InvalidateItemCountCache, PALADIN_RITES
 I.PARTNERED_TRINKET, I.PET_CLASSES = PARTNERED_TRINKET, PET_CLASSES

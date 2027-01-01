@@ -38,15 +38,12 @@ ns.previewHealAbsorbValues = {}
 local function ApplyPreviewData(f, index, roles, classTokens)
     local previewRoles = roles or previewRoles
     local previewClassTokens = classTokens or previewClassTokens
-    -- The main raid preview is a base "20 Man" mockup: RefreshPreview lays out from the
-    -- base frameWidth and CreatePreviewFrame sizes from it too, so per-button sizing here
-    -- must also read the base profile. ns._scaledProfile would return the active raid-size
-    -- tier override for frameWidth, freezing buttons at override size while layout used
-    -- base width (the 20 Man Width slider would re-space without resizing whenever a
-    -- custom raid size was active). Party preview passes its own override via
-    -- _previewSettingsOverride. The real-preview effective overlay (when active) resolves
-    -- captured keys to panel-closed values and is NOT tier-scaled, so this holds.
-    local s = ns._previewSettingsOverride or ns._pvOverlayProxy or db.profile
+    -- The raid preview draws the Preview Size (20 Man by default) from the saved
+    -- settings, never ns._scaledProfile: that follows the current group's size tier and
+    -- would resize the buttons away from the layout. _pvTierSettings carries the picked
+    -- size's tier; the party preview passes its own via _previewSettingsOverride. The
+    -- real-preview effective overlay resolves captured keys and is not tier-scaled.
+    local s = ns._previewSettingsOverride or ns._pvTierSettings or ns._pvOverlayProxy or db.profile
     local compact = ns.RF_ButtonCompact(f, s)
     local classToken = previewClassTokens[index] or ns._PV_CLASS_TOKENS[((index - 1) % #ns._PV_CLASS_TOKENS) + 1]
     local playerSlot = previewRoles._playerSlot or 1
@@ -98,26 +95,26 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._health:SetStatusBarColor(dfr, dfg, dfb, 1)
             ns.RF_SetHealthFillAlpha(f._health, dfa, false)
         elseif mode == "classic" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local pct = healthPct / 100
             local r = pct < 0.5 and 1 or (1 - (pct - 0.5) * 2)
             local g = pct > 0.5 and 1 or (pct * 2)
             f._health:SetStatusBarColor(r, g, 0, fa)
         elseif mode == "customDynamic" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveDynamicColor(s, healthPct / 100)
             f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "classReactive" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local r, g, b = ns.ResolveClassReactiveColor(s, classToken, healthPct / 100)
             f._health:SetStatusBarColor(r, g, b, fa)
         elseif mode == "custom" then
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local c = s.customFillColor
             ns.RF_PaintHealthFill(f._health, s, mode, c.r, c.g, c.b, fa,
                 nil, nil, classToken or false)
         else
-            ns.RF_SetHealthFillAlpha(f._health, fa, true)
+            fa = ns.RF_SetHealthFillAlpha(f._health, fa, true)
             local cc = EllesmereUI.GetClassColor(classToken)
             if cc then
                 ns.RF_PaintHealthFill(f._health, s, mode, cc.r, cc.g, cc.b, fa,
@@ -784,38 +781,17 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             and ns.RF_ApplyPowerBorderArt(f._powerBorder, s, true, true)) then
             local pbStyle = s.powerBorderStyle or "eui"
             if pbStyle == "eui" then
-                PP.UpdateBorder(f._powerBorder, 1, 1, 1, 1, 0.2)
+                ns.RF_PaintPowerBorder(f._powerBorder, true, 1, 1, 1, 1, 0.2)
                 f._powerBorder:Show()
-                local ppC = PP.GetBorders(f._powerBorder)
-                if ppC then
-                    if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                    if ppC._left then ppC._left:SetAlpha(0) end
-                    if ppC._right then ppC._right:SetAlpha(0) end
-                    if ppC._top then ppC._top:SetAlpha(0.2) end
-                end
             else
                 local pbSize = s.powerBorderSize or 1
                 if pbSize <= 0 then
                     f._powerBorder:Hide()
                 else
                     local pbc = s.powerBorderColor
-                    local pba = s.powerBorderAlpha or 1
-                    PP.UpdateBorder(f._powerBorder, pbSize, pbc.r, pbc.g, pbc.b, pba)
+                    ns.RF_PaintPowerBorder(f._powerBorder, pbStyle == "divider", pbSize,
+                        pbc.r, pbc.g, pbc.b, s.powerBorderAlpha or 1)
                     f._powerBorder:Show()
-                    local ppC = PP.GetBorders(f._powerBorder)
-                    if ppC then
-                        if pbStyle == "divider" then
-                            if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                            if ppC._left then ppC._left:SetAlpha(0) end
-                            if ppC._right then ppC._right:SetAlpha(0) end
-                            if ppC._top then ppC._top:SetAlpha(pba) end
-                        else
-                            if ppC._top then ppC._top:SetAlpha(pba) end
-                            if ppC._bottom then ppC._bottom:SetAlpha(pba) end
-                            if ppC._left then ppC._left:SetAlpha(pba) end
-                            if ppC._right then ppC._right:SetAlpha(pba) end
-                        end
-                    end
                 end
             end
         end
@@ -1064,6 +1040,8 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             f._pvDispelDebuff:Hide()
         end
     end
+    
+    local indicator = previewRoles._indicators[index];
 
     -- Hover/target are recolored onto the single border (f._ApplyBorderColor),
     -- applied above with the border style; no separate hover/target frames.
@@ -1071,12 +1049,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Raid marker (1 random in group 1, 1 random in group 4)
     if f._raidMarker then
         local isMarked = indVis and s.showRaidMarker and
-            (index == previewRoles._markerSlot1 or index == previewRoles._markerSlot2)
+            (indicator == "marker1" or indicator == "marker2")
         if isMarked then
             local rmSz = PixelSnap(s.raidMarkerSize or 16)
             f._raidMarker:SetSize(rmSz, rmSz)
             -- Use custom marker PNGs
-            if index == previewRoles._markerSlot1 then
+            if indicator == "marker1" then
                 f._raidMarker:SetTexture("Interface\\AddOns\\EllesmereUI\\media\\marker.png")
                 f._raidMarker:SetTexCoord(0, 1, 0, 1)
             else
@@ -1119,14 +1097,12 @@ local function ApplyPreviewData(f, index, roles, classTokens)
 
     -- Ready check icon
     if f._readyCheck then
-        local rcStatuses = previewRoles._readyCheck
-        local rcStatus = rcStatuses and rcStatuses[index]
-        local isSummon = rcStatus and rcStatus:sub(1, 6) == "summon"
-        local isRez    = rcStatus == "rez"
-        local showRC = indVis and rcStatus and (
-            (isRez and s.showIncomingRez) or
-            (isSummon and s.showSummonPending) or
-            (not isSummon and not isRez and s.showReadyCheck)
+        local showRC = indVis and indicator and (
+            (indicator and indicator:sub(1, 6) == "summon" and s.showSummonPending) or
+            (indicator and indicator:sub(1, 2) == "rc" and s.showReadyCheck) or
+            (indicator == "rez" and s.showIncomingRez) or
+            (indicator == "other_phase" and s.showInOtherPhase) or
+            (indicator == "other_party" and s.showInOtherParty)
         )
         if showRC then
             local rcSz = PixelSnap(s.readyCheckSize or 20)
@@ -1156,20 +1132,24 @@ local function ApplyPreviewData(f, index, roles, classTokens)
             else -- center
                 f._readyCheck:SetPoint("CENTER", rcHost, "CENTER", ox, oy)
             end
-            if rcStatus == "ready" then
+            if indicator == "rc_ready" then
                 f._readyCheck:SetAtlas("UI-LFG-ReadyMark-Raid")
-            elseif rcStatus == "notready" then
+            elseif indicator == "rc_notready" then
                 f._readyCheck:SetAtlas("UI-LFG-DeclineMark-Raid")
-            elseif rcStatus == "pending" then
+            elseif indicator == "rc_pending" then
                 f._readyCheck:SetAtlas("UI-LFG-PendingMark-Raid")
-            elseif rcStatus == "summon_pending" then
+            elseif indicator == "summon_pending" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonPending")
-            elseif rcStatus == "summon_accepted" then
+            elseif indicator == "summon_accepted" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonAccepted")
-            elseif rcStatus == "summon_declined" then
+            elseif indicator == "summon_declined" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-SummonDeclined")
-            elseif rcStatus == "rez" then
+            elseif indicator == "rez" then
                 f._readyCheck:SetAtlas("RaidFrame-Icon-Rez")
+            elseif indicator == "other_phase" then
+                f._readyCheck:SetAtlas("RaidFrame-Icon-Phasing")
+            elseif indicator == "other_party" then
+                f._readyCheck:SetAtlas("RaidFrame-Icon-LFR")
             end
             f._readyCheck:Show()
         else
@@ -1187,13 +1167,13 @@ local function ApplyPreviewData(f, index, roles, classTokens)
     -- Dead/offline/AFK states (only when indicators eyeball is on). The rez slot is
     -- a second corpse (dimmed, no "DEAD" text) that shows an incoming-rez icon in
     -- place of the status text -- mirrors the live "hide DEAD while rezzing" behavior.
-    local isRezCorpse = indVis and index == previewRoles._rezSlot
-    local isDead      = indVis and (index == previewRoles._deadSlot or isRezCorpse)
-    local isOffline   = indVis and index == previewRoles._offlineSlot
+    local isRezCorpse = indVis and indicator == "rez"
+    local isDead      = indVis and (indicator == "dead" or isRezCorpse)
+    local isOffline   = indVis and indicator == "offline"
     -- Mark dead/offline preview frames so the animated-preview ticker skips them
     -- (their health bar is emptied and health text hidden -- never animated).
     f._pvHideHealthText = (isDead or isOffline) or nil
-    local isAfk     = indVis and index == previewRoles._afkSlot
+    local isAfk     = indVis and indicator == "afk" and s.statusShowAFK
 
     -- The texts from this member's made-up values, kept on the frame (f._pv) for the
     -- animated previews: health and power as its bars show them, a heal absorb of 3000 per
@@ -1408,14 +1388,16 @@ ns._previewInitialized = false
 local function InitPreviewHealthValues()
     if ns._previewInitialized then return end
     ns._previewInitialized = true
-    for i = 1, 20 do
+    local count = ns.PvRaidCount()
+    local extra = math.floor(count / 10) -- of each sparse effect: 2 in a 20-man
+    for i = 1, count do
         previewHealthValues[i] = 40 + math.random(60)
         previewPowerValues[i] = 50 + math.random(50)
         ns.previewAbsorbValues[i] = 0
         ns.previewHealAbsorbValues[i] = 0
     end
     -- Assign shields: at least 1 per group of 5, plus a few random extras
-    for g = 0, 3 do
+    for g = 0, count / 5 - 1 do
         -- Guaranteed 1 per group
         local slot = g * 5 + math.random(5)
         ns.previewAbsorbValues[slot] = 5 + math.random(25)
@@ -1429,39 +1411,38 @@ local function InitPreviewHealthValues()
     end
     -- Assign heal absorbs: 2 random slots
     local haPool = {}
-    for i = 2, 20 do haPool[#haPool + 1] = i end
+    for i = 2, count do haPool[#haPool + 1] = i end
     for i = #haPool, 2, -1 do
         local j = math.random(i)
         haPool[i], haPool[j] = haPool[j], haPool[i]
     end
-    ns.previewHealAbsorbValues[haPool[1]] = 20 + math.random(20)
-    ns.previewHealAbsorbValues[haPool[2]] = 20 + math.random(20)
+    for i = 1, extra do ns.previewHealAbsorbValues[haPool[i]] = 20 + math.random(20) end
 
     -- Assign heal prediction: 2 random slots (non-full-health frames)
     ns.previewHealPredValues = {}
-    for i = 1, 20 do ns.previewHealPredValues[i] = 0 end
+    for i = 1, count do ns.previewHealPredValues[i] = 0 end
     local hpPool = {}
-    for i = 1, 20 do
+    for i = 1, count do
         if previewHealthValues[i] < 95 then hpPool[#hpPool + 1] = i end
     end
     for i = #hpPool, 2, -1 do
         local j = math.random(i)
         hpPool[i], hpPool[j] = hpPool[j], hpPool[i]
     end
-    if hpPool[1] then ns.previewHealPredValues[hpPool[1]] = 10 + math.random(20) end
-    if hpPool[2] then ns.previewHealPredValues[hpPool[2]] = 10 + math.random(20) end
+    for i = 1, extra do
+        if hpPool[i] then ns.previewHealPredValues[hpPool[i]] = 10 + math.random(20) end
+    end
 
     -- Reduced max health: 2 random slots with 10-25% health loss
     ns.previewReducedMaxHealth = {}
-    for i = 1, 20 do ns.previewReducedMaxHealth[i] = 0 end
+    for i = 1, count do ns.previewReducedMaxHealth[i] = 0 end
     local rmhPool = {}
-    for i = 2, 20 do rmhPool[#rmhPool + 1] = i end
+    for i = 2, count do rmhPool[#rmhPool + 1] = i end
     for i = #rmhPool, 2, -1 do
         local j = math.random(i)
         rmhPool[i], rmhPool[j] = rmhPool[j], rmhPool[i]
     end
-    ns.previewReducedMaxHealth[rmhPool[1]] = 0.10 + math.random() * 0.15
-    ns.previewReducedMaxHealth[rmhPool[2]] = 0.10 + math.random() * 0.15
+    for i = 1, extra do ns.previewReducedMaxHealth[rmhPool[i]] = 0.10 + math.random() * 0.15 end
 end
 
 I.ApplyPreviewData, I.InitPreviewHealthValues = ApplyPreviewData, InitPreviewHealthValues

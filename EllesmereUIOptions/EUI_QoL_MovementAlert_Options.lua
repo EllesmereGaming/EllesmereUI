@@ -234,6 +234,7 @@ local function ShowAddSpellPopup(onAdded)
             if not popup:IsMouseOver() then self:Hide() end
         end)
 
+        EllesmereUI._ModalPopup(dimmer)
         popup._dimmer = dimmer
         addSpellPopup = popup
     end
@@ -241,6 +242,7 @@ local function ShowAddSpellPopup(onAdded)
     addSpellPopup._status:SetText("")
     addSpellPopup._sidBox:SetText("")
     addSpellPopup._onAdded = onAdded
+    EllesmereUI._MarkPanelPrompt(addSpellPopup._dimmer)
     addSpellPopup._dimmer:Show()
     addSpellPopup._sidBox:SetFocus()
 end
@@ -326,6 +328,7 @@ local function ShowCustomTextPopup(titleText, initial, onSave)
             if not popup:IsMouseOver() then self:Hide() end
         end)
 
+        EllesmereUI._ModalPopup(dimmer)
         popup._dimmer = dimmer
         customTextPopup = popup
     end
@@ -333,6 +336,7 @@ local function ShowCustomTextPopup(titleText, initial, onSave)
     customTextPopup._title:SetText(titleText or "")
     customTextPopup._box:SetText(initial or "")
     customTextPopup._onSave = onSave
+    EllesmereUI._MarkPanelPrompt(customTextPopup._dimmer)
     customTextPopup._dimmer:Show()
     customTextPopup._box:SetFocus()
 end
@@ -347,6 +351,8 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
     local ma = MA()
     if not ma then return 0 end
+    -- Compare Profiles: the getters below read the other profile while it shows.
+    EllesmereUI.CompareRebind(function() ma = MA() or ma end)
     local y = yOffset
     local _, h, hdr
 
@@ -425,26 +431,29 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
 
     -- Enabled-classes checkbox dropdown (same widget/storage convention as
     -- the Resource Bars Totem Bar): nothing checked = zero-cost disabled.
+    local classItems = {}
+    for _, cf in ipairs(CLASS_ORDER) do
+        -- WoW Forever lists only the classes it has.
+        if not EllesmereUI.IS_FOREVER or EllesmereUI.FOREVER_CLASS_SPEC[cf] then
+            local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
+            local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cf])
+                or (cf:sub(1, 1):upper() .. cf:sub(2):lower())
+            local hex = color and color.colorStr or "ffffffff"
+            classItems[#classItems + 1] = { key = cf, label = "|c" .. hex .. name .. "|r" }
+        end
+    end
+    local function ClassOn(key)
+        return ma.enabledClasses and ma.enabledClasses[key] or false
+    end
+    -- Compare Profiles reads the boxes, hidden build included.
+    EllesmereUI.CompareCheckItems(enableRow._leftRegion, "Enable Movement Alerts", classItems, ClassOn)
     if not EllesmereUI._prebuilding then
         local leftRgn = enableRow._leftRegion
-        local classItems = {}
-        for _, cf in ipairs(CLASS_ORDER) do
-            -- WoW Forever lists only the classes it has.
-            if not EllesmereUI.IS_FOREVER or EllesmereUI.FOREVER_CLASS_SPEC[cf] then
-                local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cf]
-                local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cf])
-                    or (cf:sub(1, 1):upper() .. cf:sub(2):lower())
-                local hex = color and color.colorStr or "ffffffff"
-                classItems[#classItems + 1] = { key = cf, label = "|c" .. hex .. name .. "|r" }
-            end
-        end
         local cbDD, cbDDRefresh
         cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
             leftRgn, 210, leftRgn:GetFrameLevel() + 2,
             classItems,
-            function(key)
-                return ma.enabledClasses and ma.enabledClasses[key] or false
-            end,
+            ClassOn,
             function(key, v)
                 -- Zero classes checked collapses the set back to nil, which is THE
                 -- disabled state: the backend's MovementEnabled() gate drops every
@@ -705,11 +714,19 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
         local GRID_SIDE_PAD = 20
         local playerClass = select(2, UnitClass("player"))
         if not ma.spellOverrides then ma.spellOverrides = {} end
+        -- (Compare Profiles reads a profile that may hold no list yet)
+        local function OverrideOf(id) return ma.spellOverrides and ma.spellOverrides[id] end
 
         local function GridChanged()
             if EllesmereUI._RebuildMovementSpellLookup then EllesmereUI._RebuildMovementSpellLookup() end
             if EllesmereUI._CacheMovementSpells then EllesmereUI._CacheMovementSpells() end
             Refresh()
+        end
+
+        -- One grid edit (fn writes only the saved spells) as one undo step
+        -- named label; the tracker re-reads them after an undo or redo.
+        local function SpellStep(label, fn)
+            EllesmereUI._UndoDo(parent, label, nil, MA, GridChanged, fn)
         end
 
         -- Cell list: presets (all classes), then customs, then the add cell.
@@ -745,7 +762,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                         spellId = primary,
                         ids = cellIds,
                         getVal = function()
-                            local o = ma.spellOverrides[primary]
+                            local o = OverrideOf(primary)
                             if o and o.enabled ~= nil then return o.enabled ~= false end
                             return not MOVEMENT_DEFAULT_OFF[primary]
                         end,
@@ -762,18 +779,25 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 end
             end
         end
-        local customIds = {}
-        for spellId in pairs(ma.spellOverrides) do
-            if type(spellId) == "number" and not MOVEMENT_PRESET_IDS[spellId] then
-                customIds[#customIds + 1] = spellId
+        local presetCount = #items
+        local function CustomIds()
+            local ids = {}
+            for spellId in pairs(ma.spellOverrides or {}) do
+                if type(spellId) == "number" and not MOVEMENT_PRESET_IDS[spellId] then
+                    ids[#ids + 1] = spellId
+                end
             end
+            table.sort(ids)
+            return ids
         end
-        table.sort(customIds)
-        for _, spellId in ipairs(customIds) do
-            local o = ma.spellOverrides[spellId]
+        local function CustomName(spellId)
             local info = C_Spell and C_Spell.GetSpellInfo(spellId)
+            return (info and info.name) or EllesmereUI.L("Unknown Spell")
+        end
+        for _, spellId in ipairs(CustomIds()) do
+            local o = ma.spellOverrides[spellId]
             items[#items + 1] = {
-                label = (info and info.name) or EllesmereUI.L("Unknown Spell"),
+                label = CustomName(spellId),
                 classToken = o.class,
                 spellId = spellId,
                 ids = { spellId },
@@ -793,14 +817,61 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
         local totalRows = math.ceil(#items / GRID_COLS)
         local totalW = parent:GetWidth() - GRID_PAD * 2
         local colW = math.floor(totalW / GRID_COLS)
-        -- The spell cells hold nothing the search indexes: none in the index pass.
-        local builtRows = EllesmereUI._prebuilding and 0 or totalRows
+        -- Compare Profiles: each box is a slot of its own, on its cell: a preset
+        -- with its alert text ("" = none, on every id of the cell), an added
+        -- spell as an element, which a profile has or lacks. The ones without
+        -- a cell here (only the other profile has them) sit on + Add Spell.
+        local hasCell = {}
+        for i = presetCount + 1, #items - 1 do hasCell[items[i].spellId] = true end
+        local function CompareCell(cell, item)
+            if not (item.custom or item.addButton) then
+                EllesmereUI.CompareGridCell(cell, item.label, item.getVal, function(v) item.setVal(v); GridChanged() end,
+                    { type = "dropdown", cmpPre = item.label, text = "Custom Text", values = { [""] = "None" }, order = {},
+                      getValue = function() local o = OverrideOf(item.spellId); return o and o.customText or "" end,
+                      setValue = function(txt)
+                          ma.spellOverrides = ma.spellOverrides or {}
+                          for _, id in ipairs(item.ids) do
+                              if txt ~= "" then ma.spellOverrides[id] = ma.spellOverrides[id] or {} end
+                              if ma.spellOverrides[id] then ma.spellOverrides[id].customText = txt ~= "" and txt or nil end
+                          end
+                          GridChanged()
+                      end })
+                return
+            end
+            rawset(cell, "_cmpCell", true)
+            rawset(cell, "_labelText", item.label or "TRACKED SPELLS")
+            EllesmereUI.CompareItems(cell, item.label or "TRACKED SPELLS", function()
+                local out = {}
+                for _, id in ipairs(CustomIds()) do
+                    if id == item.spellId or (item.addButton and not hasCell[id]) then
+                        local o = ma.spellOverrides[id]
+                        local on, txt = o.enabled ~= false, o.customText ~= "" and o.customText or nil
+                        local chip = EllesmereUI.L(on and "On" or "Off")
+                        out[#out + 1] = { key = id, text = CustomName(id), value = { on, txt }, copy = o,
+                            chip = txt and (chip .. ", " .. txt) or chip }
+                    end
+                end
+                return out
+            end, function(id, o)
+                ma.spellOverrides = ma.spellOverrides or {}
+                ma.spellOverrides[id] = o
+                GridChanged()
+            end, nil, nil, GridChanged)
+        end
+        -- The spell cells hold nothing the search indexes: none in the index
+        -- pass, Compare's pass reads its cells from bare tables.
+        local builtRows = totalRows
+        if EllesmereUI._prebuilding then
+            for i = 1, #items do CompareCell({}, items[i]) end
+            builtRows = 0
+        end
 
         for row = 0, builtRows - 1 do
             local rowFrame = CreateFrame("Frame", nil, parent)
             PP.Size(rowFrame, totalW, GRID_ROW_H)
             PP.Point(rowFrame, "TOPLEFT", parent, "TOPLEFT", GRID_PAD, y - row * GRID_ROW_H)
             rowFrame._skipRowDivider = true
+            rowFrame._isOptionRow, rowFrame._sectionHeader = true, parent._currentSection
             EllesmereUI.RowBg(rowFrame, parent)
 
             for d = 1, GRID_COLS - 1 do
@@ -821,6 +892,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                 local cell = CreateFrame("Frame", nil, rowFrame)
                 cell:SetSize(colW, GRID_ROW_H)
                 cell:SetPoint("TOPLEFT", rowFrame, "TOPLEFT", col * colW, 0)
+                CompareCell(cell, item)
 
                 if item.addButton then
                     -- Keybind-button style (dropdown-look bg/border with the
@@ -847,7 +919,9 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                     end)
                     addBtn:SetScript("OnClick", function()
                         ShowAddSpellPopup(function(spellId)
-                            ma.spellOverrides[spellId] = ma.spellOverrides[spellId] or { enabled = true, class = playerClass }
+                            SpellStep("Add Spell", function()
+                                ma.spellOverrides[spellId] = ma.spellOverrides[spellId] or { enabled = true, class = playerClass }
+                            end)
                             GridChanged()
                             EllesmereUI:RefreshPage(true)
                         end)
@@ -922,17 +996,22 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                         if mouseButton == "RightButton" then
                             local ov = ma.spellOverrides[item.spellId]
                             ShowCustomTextPopup(item.label, ov and ov.customText or "", function(txt)
-                                for i = 1, #item.ids do
-                                    local id = item.ids[i]
-                                    ma.spellOverrides[id] = ma.spellOverrides[id] or {}
-                                    ma.spellOverrides[id].customText = (txt ~= "") and txt or nil
-                                end
+                                SpellStep(item.label, function()
+                                    for i = 1, #item.ids do
+                                        local id = item.ids[i]
+                                        -- No text for a spell with nothing saved: nothing to write.
+                                        if txt ~= "" or ma.spellOverrides[id] then
+                                            ma.spellOverrides[id] = ma.spellOverrides[id] or {}
+                                            ma.spellOverrides[id].customText = (txt ~= "") and txt or nil
+                                        end
+                                    end
+                                end)
                                 if EllesmereUI._CacheMovementSpells then EllesmereUI._CacheMovementSpells() end
                                 Refresh()
                             end)
                             return
                         end
-                        item.setVal(not item.getVal())
+                        SpellStep(item.label, function() item.setVal(not item.getVal()) end)
                         ApplyVisual()
                         GridChanged()
                     end)
@@ -963,7 +1042,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                         delBtn:SetScript("OnEnter", function() delIcon:SetAlpha(0.9) end)
                         delBtn:SetScript("OnLeave", function() delIcon:SetAlpha(0.4) end)
                         delBtn:SetScript("OnClick", function()
-                            ma.spellOverrides[item.spellId] = nil
+                            SpellStep(item.label, function() ma.spellOverrides[item.spellId] = nil end)
                             GridChanged()
                             EllesmereUI:RefreshPage(true)
                         end)
@@ -1024,6 +1103,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                   set=function(v) ma.tsTextFormat = v; Refresh() end },
                 { type="colorpicker", label="Color",
                   disabled=function() return ma.tsColorUseClass end,
+                  cmpUsed=function() return not ma.tsColorUseClass end,
                   disabledTooltip="Disable Class Color to pick a custom color.", rawTooltip=true,
                   get=function() return ma.tsColorR or 0.53, ma.tsColorG or 1, ma.tsColorB or 0 end,
                   set=function(r, g, b) ma.tsColorR, ma.tsColorG, ma.tsColorB = r, g, b; Refresh() end },
@@ -1075,6 +1155,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                   set=function(v) ma.gwText = v; Refresh() end },
                 { type="colorpicker", label="Color",
                   disabled=function() return ma.gwColorUseClass end,
+                  cmpUsed=function() return not ma.gwColorUseClass end,
                   disabledTooltip="Disable Class Color to pick a custom color.", rawTooltip=true,
                   get=function() return ma.gwColorR or 0.7, ma.gwColorG or 0, ma.gwColorB or 1 end,
                   set=function(r, g, b) ma.gwColorR, ma.gwColorG, ma.gwColorB = r, g, b; Refresh() end },

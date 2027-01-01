@@ -153,7 +153,7 @@ EllesmereUI.RB_COLOURS       = RB_COLOURS
 -- button and btnBottom), text (already translated, so the call site keeps its
 -- literal key for the locale extractor),
 -- onOkay, arrow ("top", the default: the box sits below its target; "bottom":
--- the box sits above it; "left": the box sits right of it), arrowOffset (px
+-- the box sits above it; "left": the box sits right of it; false: no arrow), arrowOffset (px
 -- along that edge from its centre), pp (default PanelPP), strata (default FULLSCREEN_DIALOG; false
 -- keeps the parent's), level (default 200), font (a path; default the panel
 -- font), fontFlags (with font; default none), fontSize (12), textTop (17),
@@ -192,29 +192,31 @@ function EllesmereUI.BuildTipCallout(parent, opts)
     EllesmereUI.MakeRoundedBorder(tip, ar, ag, ab, 0.25, tipBg)
 
     -- The arrow: a rotated square whose inner half the box edge clips away
-    local off = opts.arrowOffset or 0
-    local clip = CreateFrame("Frame", nil, tip)
-    if strata then clip:SetFrameStrata(strata) end
-    clip:SetFrameLevel(tip:GetFrameLevel() + 10)
-    clip:SetClipsChildren(true)
-    local holder = CreateFrame("Frame", nil, clip)
-    holder:SetFrameLevel(clip:GetFrameLevel() + 1)
-    holder:SetSize(TIP_ARROW + 4, TIP_ARROW + 4)
-    if opts.arrow == "left" then
-        clip:SetSize(TIP_ARROW, TIP_ARROW * 2)
-        clip:SetPoint("RIGHT", tip, "LEFT", 1, off)
-        holder:SetPoint("CENTER", clip, "RIGHT", 0, 0)
-    elseif opts.arrow == "bottom" then
-        clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
-        clip:SetPoint("TOP", tip, "BOTTOM", off, 1)
-        holder:SetPoint("CENTER", clip, "TOP", 0, 0)
-    else
-        clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
-        clip:SetPoint("BOTTOM", tip, "TOP", off, -1)
-        holder:SetPoint("CENTER", clip, "BOTTOM", 0, 0)
+    if opts.arrow ~= false then
+        local off = opts.arrowOffset or 0
+        local clip = CreateFrame("Frame", nil, tip)
+        if strata then clip:SetFrameStrata(strata) end
+        clip:SetFrameLevel(tip:GetFrameLevel() + 10)
+        clip:SetClipsChildren(true)
+        local holder = CreateFrame("Frame", nil, clip)
+        holder:SetFrameLevel(clip:GetFrameLevel() + 1)
+        holder:SetSize(TIP_ARROW + 4, TIP_ARROW + 4)
+        if opts.arrow == "left" then
+            clip:SetSize(TIP_ARROW, TIP_ARROW * 2)
+            clip:SetPoint("RIGHT", tip, "LEFT", 1, off)
+            holder:SetPoint("CENTER", clip, "RIGHT", 0, 0)
+        elseif opts.arrow == "bottom" then
+            clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
+            clip:SetPoint("TOP", tip, "BOTTOM", off, 1)
+            holder:SetPoint("CENTER", clip, "TOP", 0, 0)
+        else
+            clip:SetSize(TIP_ARROW * 2, TIP_ARROW)
+            clip:SetPoint("BOTTOM", tip, "TOP", off, -1)
+            holder:SetPoint("CENTER", clip, "BOTTOM", 0, 0)
+        end
+        TipArrowTex(holder, "ARTWORK", 7, TIP_ARROW + 2, ar, ag, ab, 0.18)
+        TipArrowTex(holder, "OVERLAY", 6, TIP_ARROW, TIP_BG_R, TIP_BG_G, TIP_BG_B, bgA)
     end
-    TipArrowTex(holder, "ARTWORK", 7, TIP_ARROW + 2, ar, ag, ab, 0.18)
-    TipArrowTex(holder, "OVERLAY", 6, TIP_ARROW, TIP_BG_R, TIP_BG_G, TIP_BG_B, bgA)
 
     local size = opts.fontSize or 12
     local msg
@@ -440,6 +442,9 @@ local function GetTooltipFrame()
         EllesmereUI.SetFontFamily(tooltipFrame.foot, EllesmereUI.EXPRESSWAY,
             math.floor(TIP_FOOT_SIZE * scale + 0.5), "", false)
     end
+    -- Built before the client had read the panel font: it takes it on a later show.
+    local path = EllesmereUI.EXPRESSWAY
+    if EllesmereUI._fontPathPending[path] then EllesmereUI._FontRetestPending(path) end
     return tooltipFrame
 end
 
@@ -473,6 +478,8 @@ local function ShowWidgetTooltip(label, text, opts)
     end
     -- text may be a function for dynamic text; resolved after suppression checks so it isn't called when nothing will show.
     if type(text) == "function" then text = text() end
+    -- No text and no footer (a tip that applies only some of the time): no empty box.
+    if (text == nil or text == "") and not (opts and opts.footer) then return end
     local tt = GetTooltipFrame()
     tooltipOwner[1] = label
     local MAX_W = 250
@@ -826,6 +833,7 @@ end
 --    "---"               a separator line
 --    isActive = true     accent label on a highlight while not hovered
 --    checked = boolean   keeps the menu open; onClick returns the new state
+--                        and may set other items' checked (every box repaints)
 --    tooltip = "..."     widget tooltip while hovered
 --    children = { ... }  a submenu of items, opened on hover (arrow on the row)
 --    isInput = true      a number box: getValue() fills it, Enter hands
@@ -857,7 +865,11 @@ end
 --  rows act on the press, so a pick lands before a focused edit box drops its
 --  focus on the mouse down. noPoll = true leaves out the click-outside poll,
 --  for a list its owner closes itself (one under an edit box, closed by the
---  box's focus loss).
+--  box's focus loss). closeWith = frame (the window it is opened from, or the
+--  anchor in it) closes the menu once that frame is off screen: every menu
+--  opened from a window passes it. Asked by the click-outside poll, so not with
+--  noPoll. Never for a menu of an element that hides while the cursor is off it
+--  (a mouseover bar): the way to the menu would close it.
 --  Behavior: click-outside-to-dismiss (polled ~10hz unless noPoll); a second
 --  call from the same anchor while its menu is open closes it (toggle);
 --  auto-closes on combat entry so insecure clicks can't taint protected paths
@@ -985,10 +997,17 @@ local function CtxRowClick(row)
     if row._disabled or not item or item.children then return end
     if item.checked ~= nil then
         local checked = item.onClick and item.onClick()
-        if type(checked) == "boolean" then
-            item.checked = checked
-            row._check:SetShown(checked)
-            row._checkWash:SetShown(checked or row:IsMouseOver())
+        if type(checked) == "boolean" then item.checked = checked end
+        -- The onClick may also set other items' checked (a choice that clears
+        -- the rest): every shown checkbox row repaints from its item.
+        local rows = row._panel._items
+        for i = 1, #rows do
+            local r = rows[i]
+            local it = r:IsShown() and r._item
+            if it and it.checked ~= nil and r._check then
+                r._check:SetShown(it.checked)
+                r._checkWash:SetShown(it.checked or r:IsMouseOver())
+            end
         end
         return
     end
@@ -1057,6 +1076,7 @@ local function CtxPanelHidden(self)
     if self:IsShown() and self._look ~= CTX_LOOKS.default then self:Hide() end
     if not self:IsShown() then self:UnregisterEvent("PLAYER_REGEN_DISABLED") end
     self._owner = nil
+    self._closeWith = nil
     self._src = nil
     local rows = self._items
     for i = 1, #rows do
@@ -1082,6 +1102,8 @@ local function CtxPoll(self, dt)
     self._elapsed = self._elapsed + dt
     if self._elapsed < 0.1 then return end
     self._elapsed = 0
+    local with = self._closeWith
+    if with and not with:IsVisible() then self:Hide(); return end
     if self:IsMouseOver() or not IsMouseButtonDown("LeftButton") then return end
     -- A click on the owner is left to the owner: its OnClick reaches
     -- ShowContextMenu with the menu still open and toggles it closed.
@@ -1297,7 +1319,7 @@ end
 local function CtxLayout(panel, items, minW, fontKey)
     local look = panel._look
     if look.popupBorder and not panel._art and EllesmereUI._applyBlizzardConfiguredBorder
-       and C_AddOns.IsAddOnLoaded("EllesmereUIBlizzardSkin") then
+       and not EllesmereUI._FRIENDS_ONLY and C_AddOns.IsAddOnLoaded("EllesmereUIBlizzardSkin") then
         pcall(EllesmereUI._applyBlizzardConfiguredBorder, panel, "popupMenu", 1)
     end
     local L, size = EllesmereUI.L, look.size
@@ -1488,6 +1510,7 @@ local function ShowContextMenu(anchor, items, opts)
     if _ctxOpen and _ctxOpen ~= panel then _ctxOpen:Hide() end
     if panel._sub then panel._sub:Hide() end
     panel._owner = anchor
+    panel._closeWith = opts and opts.closeWith
     panel._fontKey = opts and opts.fontKey
     panel._pickOnDown = opts and opts.pickOnDown
     -- The menu takes the anchor's effective scale (scaleToAnchor) or scale 1,
@@ -1755,9 +1778,11 @@ do
             local function SetValue(v)
                 local old = get()
                 set(v)
-                if warn and v ~= "full" and v ~= old then
+                -- Not again while undo or redo replays the pick. The note writes
+                -- nothing: undoOwnStep leaves the pick its undo step.
+                if warn and v ~= "full" and v ~= old and not EllesmereUI._UndoReplaying() then
                     EllesmereUI:ShowConfirmPopup({ title = "Name Format", message = EnemyNote(),
-                        confirmText = "Okay", hideCancel = true })
+                        confirmText = "Okay", hideCancel = true, undoOwnStep = true })
                 end
             end
             local values = EllesmereUI.TextTags.MenuValues(LABELS, Edit,
@@ -2029,12 +2054,14 @@ do
 
     -- A hand-built modal popup of ours (a named dimmer over its panel) joins the
     -- controller cursor and answers controller Back from its first open with a
-    -- controller in use; until then nothing is registered or hooked. The panel
+    -- controller in use; until then it is only noted as a modal popup
+    -- (_ModalPopup, EllesmereUI_Popups.lua), nothing registered or hooked. The panel
     -- stays a blocker without being a cursor stop, closeBtn is what the
     -- controller's cancel button presses, and onEscape (nil = hide the dimmer) is
     -- what Back runs. Call it just before the dimmer's Show (the Cooldown
     -- Manager's popups, the Talent Conditions picker).
     function EllesmereUI.PadPopupOpen(dimmer, panel, closeBtn, onEscape)
+        EllesmereUI._ModalPopup(dimmer)
         if dimmer._padReg or not EllesmereUI.PadInUse() then return end
         dimmer._padReg = true
         EllesmereUI.PadHint(panel, "nodepass")

@@ -188,8 +188,10 @@ end
 --- The currently-ACTIVE conditional group per the ladder, or nil. Second
 --- return: the id of the condition that made it active (an EllesmereUI.CONDITIONS
 --- id: the Buff and Debuff Manager lock tooltip names what to leave).
-function EllesmereUI.Conditions_ActiveGroup()
-    local groups = EllesmereUI.Conditions_GetGroups()
+--- groups (optional): another profile's group list (Compare Profiles); the
+--- ladder is the same, the Dark Mode tier reads whatever db.profile holds.
+function EllesmereUI.Conditions_ActiveGroup(groups)
+    groups = groups or EllesmereUI.Conditions_GetGroups()
     if not groups or #groups == 0 then return nil end
     -- Tier 1: keybind toggles (explicit user action).
     for _, g in ipairs(groups) do
@@ -306,6 +308,18 @@ function EllesmereUI.Conditions_EstablishPending()
     return _establish
 end
 
+-- Told after each transition the applied conditional takes (a flip or an establish),
+-- with the new applied id. A listener registers only while its window shows.
+local _appliedListeners = {}
+
+--- Adds (on = true) or removes fn from the applied-conditional listeners.
+function EllesmereUI.Conditions_ListenApplied(fn, on)
+    for i = #_appliedListeners, 1, -1 do
+        if _appliedListeners[i] == fn then table.remove(_appliedListeners, i) end
+    end
+    if on then _appliedListeners[#_appliedListeners + 1] = fn end
+end
+
 function EllesmereUI.Conditions_Recheck()
     if InCombatLockdown() then
         _flipPending = true
@@ -382,6 +396,13 @@ function EllesmereUI.Conditions_Recheck()
     -- would bank them into the outgoing group's maps.
     if resumeView and not failed and EllesmereUI.SpecOverrides_ResumeDefaultView then
         EllesmereUI.SpecOverrides_ResumeDefaultView()
+    end
+    if ok then
+        -- Backwards: a listener may remove itself (its window closing).
+        for i = #_appliedListeners, 1, -1 do
+            local fn = _appliedListeners[i]
+            if fn then fn(gid) end
+        end
     end
 end
 

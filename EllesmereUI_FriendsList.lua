@@ -244,7 +244,7 @@ local function CleanGroupName(text)
     if type(text) ~= "string" then return nil end
     local name = strtrim(text)
     if name == "" or name == FAV or name == UNGROUPED then return nil end
-    if #name > GROUP_NAME_MAX then name = name:sub(1, GROUP_NAME_MAX) end
+    if #name > GROUP_NAME_MAX then name = EllesmereUI.Utf8Prefix(name, GROUP_NAME_MAX) end
     return name
 end
 
@@ -352,7 +352,13 @@ local function MigrateNoteTags(g)
                 done[key] = true
                 if not g.friendGroupsByTag[key] then
                     if not FindGroup(g, name) then
-                        g.friendGroups[#g.friendGroups + 1] = { name = name, collapsed = false }
+                        -- The tag's group may be stored under its first 32 bytes
+                        local cut = name:sub(1, GROUP_NAME_MAX)
+                        if FindGroup(g, cut) then
+                            name = cut
+                        else
+                            g.friendGroups[#g.friendGroups + 1] = { name = name, collapsed = false }
+                        end
                     end
                     g.friendGroupsByTag[key] = name
                 end
@@ -658,6 +664,7 @@ local function PromptNewGroup(assignKey)
         confirmText = "Create",
         cancelText  = "Cancel",
         maxLetters  = GROUP_NAME_MAX,
+        outsidePanel = true,
         onConfirm   = function(text) CreateGroup(text, assignKey) end,
     })
 end
@@ -668,6 +675,7 @@ local function PromptDeleteGroup(name)
         message     = EllesmereUI.Lf("Delete the group %1$s? Its friends go back to Favorites or the Friends section.", name),
         confirmText = "Delete",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function() DeleteGroup(name) end,
     })
 end
@@ -675,50 +683,109 @@ end
 -------------------------------------------------------------------------------
 --  Tooltips (ours: never the game tooltip)
 -------------------------------------------------------------------------------
-local tipBuf = {}
-local function FriendTooltip(rec)
-    local info = rec.info
-    local gi = info.gameAccountInfo
-    local U = FriendsListUtil
-    wipe(tipBuf)
-    local n = 1
-    tipBuf[1] = T.Name(info)
-    if rec.online and gi then
-        if rec.priority == 1 and gi.characterName then
-            local realm = T.Ruleset(info) or gi.realmDisplayName or gi.realmName
-            n = n + 1
-            tipBuf[n] = (realm and realm ~= "") and (gi.characterName .. "-" .. realm) or gi.characterName
-            if gi.characterLevel and gi.className and FRIENDS_LEVEL_TEMPLATE then
-                n = n + 1
-                tipBuf[n] = FRIENDS_LEVEL_TEMPLATE:format(gi.characterLevel, gi.className)
+-- The tooltip's buffer and helper live in this block: the file sits near
+-- Lua's 200 main-chunk locals.
+local FriendTooltip
+do
+    local tipBuf = {}
+
+    -- The friend's other online game accounts, as Blizzard's tooltips list
+    -- them under "Also playing" (four, then "and N more"), after the note and
+    -- broadcast; the focused one is already at the top. This game's characters
+    -- by the same test as the focused line (Priority 1).
+    local function OtherGameAccounts(index, n)
+        local total = index and C_BattleNet.GetFriendNumGameAccounts(index) or 0
+        if total < 2 then return n end
+        local shown, extra = 0, 0
+        for i = 1, total do
+            local gi = C_BattleNet.GetFriendGameAccountInfo(index, i)
+            local cp = gi and gi.clientProgram
+            if gi and gi.isOnline and not gi.hasFocus and cp ~= BNET_CLIENT_APP and cp ~= BNET_CLIENT_CLNT then
+                if shown >= 4 then
+                    extra = extra + 1
+                else
+                    if shown == 0 then
+                        n = n + 1
+                        tipBuf[n] = " "
+                        if FRIENDS_LIST_PLAYING then
+                            n = n + 1
+                            tipBuf[n] = FRIENDS_LIST_PLAYING
+                        end
+                    end
+                    shown = shown + 1
+                    local line, sub
+                    if Priority(gi) == 1 and gi.characterName and FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE then
+                        line = FRIENDS_TOOLTIP_WOW_TOON_TEMPLATE:format(gi.characterName,
+                            gi.characterLevel or 0, gi.raceName or UNKNOWN, gi.className or UNKNOWN)
+                        sub = gi.areaName
+                    else
+                        line = gi.characterName
+                        sub = gi.richPresence
+                    end
+                    if line and line ~= "" then
+                        n = n + 1
+                        tipBuf[n] = EllesmereUI.COLOR_CODES.WHITE .. line .. "|r"
+                    end
+                    if sub and sub ~= "" then
+                        n = n + 1
+                        tipBuf[n] = sub
+                    end
+                end
             end
-            if gi.raceName and gi.raceName ~= "" then
-                n = n + 1
-                tipBuf[n] = gi.raceName
-            end
-            if gi.areaName and gi.areaName ~= "" then
-                n = n + 1
-                tipBuf[n] = gi.areaName
-            end
-        elseif gi.richPresence and gi.richPresence ~= "" then
-            n = n + 1
-            tipBuf[n] = gi.richPresence
         end
-    elseif U and U.GetLastOnlineText then
-        n = n + 1
-        tipBuf[n] = U.GetLastOnlineText(info)
+        if extra > 0 and FRIENDS_TOOLTIP_TOO_MANY_CHARACTERS then
+            n = n + 1
+            tipBuf[n] = FRIENDS_TOOLTIP_TOO_MANY_CHARACTERS:format(extra)
+        end
+        return n
     end
-    local note = EllesmereUI.StripFriendNoteTag(info.note)
-    if note then
-        n = n + 1
-        tipBuf[n] = EllesmereUI.COLOR_CODES.DIM .. note .. "|r"
+
+    FriendTooltip = function(rec)
+        local info = rec.info
+        local gi = info.gameAccountInfo
+        local U = FriendsListUtil
+        wipe(tipBuf)
+        local n = 1
+        tipBuf[1] = T.Name(info)
+        local online = rec.online and gi
+        if online then
+            if rec.priority == 1 and gi.characterName then
+                local realm = T.Ruleset(info) or gi.realmDisplayName or gi.realmName
+                n = n + 1
+                tipBuf[n] = (realm and realm ~= "") and (gi.characterName .. "-" .. realm) or gi.characterName
+                if gi.characterLevel and gi.className and FRIENDS_LEVEL_TEMPLATE then
+                    n = n + 1
+                    tipBuf[n] = FRIENDS_LEVEL_TEMPLATE:format(gi.characterLevel, gi.className)
+                end
+                if gi.raceName and gi.raceName ~= "" then
+                    n = n + 1
+                    tipBuf[n] = gi.raceName
+                end
+                if gi.areaName and gi.areaName ~= "" then
+                    n = n + 1
+                    tipBuf[n] = gi.areaName
+                end
+            elseif gi.richPresence and gi.richPresence ~= "" then
+                n = n + 1
+                tipBuf[n] = gi.richPresence
+            end
+        elseif U and U.GetLastOnlineText then
+            n = n + 1
+            tipBuf[n] = U.GetLastOnlineText(info)
+        end
+        local note = EllesmereUI.StripFriendNoteTag(info.note)
+        if note then
+            n = n + 1
+            tipBuf[n] = EllesmereUI.COLOR_CODES.DIM .. note .. "|r"
+        end
+        local broadcast = U and U.BuildTooltipBroadcastText and U.BuildTooltipBroadcastText(info)
+        if broadcast then
+            n = n + 1
+            tipBuf[n] = broadcast
+        end
+        if online then n = OtherGameAccounts(rec.index, n) end
+        return table.concat(tipBuf, "\n", 1, n)
     end
-    local broadcast = U and U.BuildTooltipBroadcastText and U.BuildTooltipBroadcastText(info)
-    if broadcast then
-        n = n + 1
-        tipBuf[n] = broadcast
-    end
-    return table.concat(tipBuf, "\n", 1, n)
 end
 
 local TIP_OPTS = { anchor = "right", justify = "LEFT" }
@@ -894,7 +961,7 @@ local function ShowAccountMenu(btn, index)
             }
         end
     end
-    if #menu > 0 then EllesmereUI.ShowContextMenu(btn, menu) end
+    if #menu > 0 then EllesmereUI.ShowContextMenu(btn, menu, { closeWith = root }) end
 end
 
 local function InviteClick(btn)
@@ -1441,6 +1508,7 @@ local function PromptEditGroup(name)
             onClick = function(swatch, repaint) PickSectionColor(name, swatch, repaint) end,
             tooltip = "Color",
         },
+        outsidePanel = true,
         onConfirm   = function(text) RenameGroup(name, text) end,
     })
 end
@@ -1773,6 +1841,7 @@ local function PromptNote(id)
         cancelText  = "Cancel",
         maxLetters  = NOTE_MAX,
         allowEmpty  = true,     -- an empty note deletes it
+        outsidePanel = true,
         onConfirm   = function(text) BNSetFriendNote(id, text or "") end,
     })
 end
@@ -1783,6 +1852,7 @@ local function PromptRemove(id)
         message     = "Remove this friend from your friends list?",
         confirmText = "Remove",
         cancelText  = "Cancel",
+        outsidePanel = true,
         onConfirm   = function() BNRemoveFriend(id) end,
     })
 end

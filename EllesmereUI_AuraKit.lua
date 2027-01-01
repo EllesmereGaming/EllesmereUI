@@ -1299,6 +1299,34 @@ function AK.SetDurationTextSafe(button, fontString, durationOpts)
     return false, false
 end
 
+-- 12.2 CHANGE [aura application count]: given no formatter, the 12.2 engine
+-- draws an aura's count from 1 up, where live draws it only above 1 (PTR
+-- report 2026-12-14: a "1" on auras that never stack). A rule formatter that
+-- writes nothing below 2 and the count from 2 up keeps live's look. Built
+-- once; nil where the client refuses it (the bare registration then stands).
+local countFormatter
+if EllesmereUI.IS_122 == true then
+    local SU, R = C_StringUtil, Enum.NumericRuleFormatRounding
+    if SU and SU.CreateNumericRuleFormatter and R then
+        local f = SU.CreateNumericRuleFormatter()
+        if pcall(f.SetBreakpoints, f, {
+            { threshold = 0, format = "", rounding = R.Down },
+            { threshold = 2, format = "%d", step = 1, rounding = R.Down },
+        }) then countFormatter = f end
+    end
+end
+
+-- 12.2 CHANGE [aura application count]: an aura button's count text, with the
+-- formatter above. Every caller asks only on 12.2 (live keeps its bare
+-- registration). Armored like SetDurationTextSafe: a refused formatter falls
+-- back to the bare registration instead of aborting the engine batch.
+function AK.SetApplicationCountSafe(button, fontString)
+    if countFormatter and pcall(button.SetApplicationCount, button, fontString, { formatter = countFormatter }) then
+        return
+    end
+    button:SetApplicationCount(fontString, {})
+end
+
 -- Returns the initializeFrame callback for a style. It runs ONCE per created
 -- button (buttons are pre-created in engine batches of 10, so it fires at
 -- group-declare time, not per shown aura), and it receives the PUBLIC button
@@ -1405,7 +1433,8 @@ function AK.MakeInitializer(styleKey, extra, rec)
         -- the animations it runs itself (AK.KickShownAnimations).
         d.akKickIcon = d.icon
         button:SetDurationCooldown(d.cooldown)
-        button:SetApplicationCount(d.stack, {})
+        -- 12.2 CHANGE [aura application count]
+        if EllesmereUI.IS_122 == true then AK.SetApplicationCountSafe(button, d.stack) else button:SetApplicationCount(d.stack, {}) end
 
         -- style.durationFormatter: a module whose countdown must agree with a
         -- neighboring non-AuraKit display supplies its own rule formatter.

@@ -66,7 +66,7 @@ do
             local cr, cg, cb = c.r, c.g, c.b
             if p.pushedUseClassColor then
                 local _, ct = UnitClass("player")
-                if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
             end
             tex:SetTexCoord(0, 1, 0, 1)
             if p.useClassicStyle then
@@ -95,7 +95,7 @@ do
             if pType <= 3 then
                 tex:SetAtlas(nil); tex:SetTexture(AB_HIGHLIGHT[pType] or AB_HIGHLIGHT[2]); tex:SetVertexColor(cr, cg, cb, 1)
             elseif pType == 4 then
-                tex:SetColorTexture(cr, cg, cb, 0.35)
+                tex:SetVertexColor(1, 1, 1, 1); tex:SetColorTexture(cr, cg, cb, 0.35)
             end
             return true
         end
@@ -274,7 +274,8 @@ do
     ---------------------------------------------------------------------------
     local GetOverrideSpell      = C_Spell and C_Spell.GetOverrideSpell
     local GetBaseSpell          = C_Spell and C_Spell.GetBaseSpell
-    local FindSpellOverrideByID = C_SpellBook and C_SpellBook.FindSpellOverrideByID
+    local FindSpellOverrideByID = C_SpellBook.FindSpellOverrideByID
+    local FindBaseSpellByID     = C_SpellBook.FindBaseSpellByID
 
     local function safeNum(fn, arg)
         if type(fn) ~= "function" then return nil end
@@ -383,7 +384,7 @@ do
 
     local function SlotSpellID(slot)
         if not slot then return nil end
-        if HasAction and not HasAction(slot) then return nil end
+        if not C_ActionBar.HasAction(slot) then return nil end
         -- NOTE (Midnight): GetActionInfo is documented as usable only in the
         -- secure restricted environment. This runs from an insecure post-hook,
         -- so a future build could hand back nil/secret here and silently no-op
@@ -405,8 +406,10 @@ do
             elseif subType == "item" then
                 return nil
             end
-            local macroName = GetActionText(slot)
-            local macroIndex = macroName and GetMacroIndexByName(macroName)
+            local macroName = C_ActionBar.GetActionText(slot)
+            -- Same-named macros told apart by the slot's icon (EUI_CDM_Rebuild.lua,
+            -- loaded before this file; it falls back to GetMacroIndexByName).
+            local macroIndex = macroName and ns.ResolveMacroIndexForSlot(slot, macroName)
             if macroIndex and macroIndex > 0 then
                 if GetMacroItem and GetMacroItem(macroIndex) then
                     return nil

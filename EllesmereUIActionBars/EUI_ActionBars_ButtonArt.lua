@@ -225,7 +225,7 @@ function ns.AB_PaintClassicButton(btn, w, h)
     if fd.classicFilled == nil then
         local a = btn.GetAttribute and btn:GetAttribute("action")
         if a then
-            fd.classicFilled = HasAction(a) and true or false
+            fd.classicFilled = C_ActionBar.HasAction(a) and true or false
         else
             fd.classicFilled = ButtonHasAction(btn) and true or false
         end
@@ -292,7 +292,7 @@ _quickKeybindState.art.ApplyButtonHighlight = function(btn)
     if useCC then
         local _, ct = UnitClass("player")
         if ct then
-            local cc = RAID_CLASS_COLORS[ct]
+            local cc = EllesmereUI.GetOwnClassColor(ct)
             if cc then
                 cr, cg, cb = cc.r, cc.g, cc.b
             end
@@ -610,7 +610,35 @@ local function MakeButtonSquare(btn)
         end)
         fd.artHooked = true
     end
+<<<<<<< HEAD
     EAB_VTABLE.SetupAssistRotationSuppression(btn)
+=======
+    -- Hook UpdateAssistedCombatRotationFrame to scale the rotation frame
+    -- when Blizzard creates it lazily (default 45x45, needs our button size).
+    if not fd.rotHooked and btn.UpdateAssistedCombatRotationFrame then
+        hooksecurefunc(btn, "UpdateAssistedCombatRotationFrame", function(self)
+            -- Fires at Blizzard's combat cadence while a rotation action is on
+            -- a bar: change-guard so steady-state fires cost only the reads.
+            local rtf = self.AssistedCombatRotationFrame
+            if rtf and EFD(self).squared then
+                local s = (self:GetWidth() or 45) / 45
+                if rtf:GetScale() ~= s then rtf:SetScale(s) end
+            end
+            -- Blizzard's swirl frame stays permanently hidden (its Lua OnUpdate polls
+            -- every render frame while shown); our script-free spinner clone replaces
+            -- it. UpdateState (the caller we hook behind) re-Shows it every call and
+            -- this hook runs right after, synchronously, so it never renders.
+            -- A button whose ring came with a drop has no Blizzard frame yet.
+            if rtf and rtf:IsShown() then rtf:Hide() end
+            local sfd = ns._eabFD[self]
+            if rtf or (sfd and sfd.assistSpin) then
+                local action = self.GetAttribute and self:GetAttribute("action") or self.action
+                ns.AB_SyncAssistRing(self, action and C_ActionBar.IsAssistedCombatAction(action))
+            end
+        end)
+        fd.rotHooked = true
+    end
+>>>>>>> main
     SetSquareTexture(btn.HighlightTexture, HIGHLIGHT_TEXTURES[1])
     SetSquareTexture(btn.NewActionTexture, HIGHLIGHT_TEXTURES[1])
     SetSquareTexture(btn.PushedTexture, HIGHLIGHT_TEXTURES[2])
@@ -737,7 +765,7 @@ function ns.AB_PaintBorderGradient(btn, s, solid)
     local r, g, b = c and c.r or 0, c and c.g or 0, c and c.b or 0
     if s.borderClassColor then
         local _, ct = UnitClass("player")
-        local cc = ct and RAID_CLASS_COLORS[ct]
+        local cc = ct and EllesmereUI.GetOwnClassColor(ct)
         if cc then r, g, b = cc.r, cc.g, cc.b end
     end
     local gc = s.borderGradientColor
@@ -812,6 +840,10 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
     local fd = EFD(btn)
     if not on then
         if fd.borders then
+            -- Transparent as well as hidden: the slot passes show this frame
+            -- again (it also carries the flyout arrow). The next border on
+            -- writes its own color back.
+            PP.SetBorderColor(btn, 0, 0, 0, 0)
             PP.HideBorder(btn)
         end
         -- Also hide textured border if present
@@ -852,15 +884,11 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
         if texKey == "solid" then
             EnsureBorders(btn)
         elseif fd.borders then
-            -- Switching from solid to textured: hide existing PP borders
+            -- Switching from solid to textured: hide existing PP borders,
+            -- transparent through their kept color, which a UI scale change
+            -- paints on the strips again.
+            PP.SetBorderColor(btn, 0, 0, 0, 0)
             PP.HideBorder(btn)
-            local ppC = PP.GetBorders(btn)
-            if ppC then
-                if ppC._top then ppC._top:SetAlpha(0) end
-                if ppC._bottom then ppC._bottom:SetAlpha(0) end
-                if ppC._left then ppC._left:SetAlpha(0) end
-                if ppC._right then ppC._right:SetAlpha(0) end
-            end
         end
         EllesmereUI.ApplyBorderStyle(btn, sz, cr, cg, cb, ca, textureKey, texOffset, texOffsetY, shiftX, shiftY, addonKey, sizeKey, nil, edgePx)
         -- "Show Behind": textured border frame is a child of btn; equal level draws
@@ -880,7 +908,7 @@ local function ApplyButtonBorders(btn, on, cr, cg, cb, ca, sz, zoom, textureKey,
         -- The Border Gradient over the flat color just written (the border is
         -- shown here; a custom shape hides it below with its gradient kept).
         if gs then ns.AB_PaintBorderGradient(btn, gs) end
-        if fd.borders and fd.shapeMask and fd.shapeMask:IsShown() then
+        if fd.shapeMask and fd.shapeMask:IsShown() then
             PP.HideBorder(btn)
             if EllesmereUI._bdBorderData then
                 local bdFrame = EllesmereUI._bdBorderData[btn]
@@ -1029,17 +1057,24 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
                 end
             end
         end
-        -- Show square borders only if border is enabled
-        if fd.borders and brdOn then
+        -- Show square borders only if border is enabled. A button that was only
+        -- ever textured has no strips: its backdrop is restored once a custom
+        -- shape has hidden it.
+        local backdrop = EllesmereUI._bdBorderData and EllesmereUI._bdBorderData[btn]
+        if brdOn and (fd.borders or (backdrop and not backdrop:IsShown())) then
             -- Re-apply border style to restore correct type (PP or textured)
             local barKey = fd.barKey
             local texKey = barKey and EAB.db and EAB.db.profile.bars[barKey] and EAB.db.profile.bars[barKey].borderTexture or "solid"
             if texKey ~= "solid" then
                 local s = EAB.db.profile.bars[barKey]
                 local c = s and s.borderColor or { r=0, g=0, b=0, a=1 }
+                local cr, cg, cb = c.r, c.g, c.b
+                -- brdR/G/B hold the class color while Class Colored is on, else
+                -- the shape's own color.
+                if s.borderClassColor then cr, cg, cb = brdR, brdG, brdB end
                 local sz, px = ResolveBorderThickness(s)
                 local thKey = s.borderThickness or "thin"
-                EllesmereUI.ApplyBorderStyle(btn, sz, c.r, c.g, c.b, c.a or 1, texKey, s.borderTextureOffset, s.borderTextureOffsetY, s.borderTextureShiftX, s.borderTextureShiftY, "actionbars", thKey, nil, px)
+                EllesmereUI.ApplyBorderStyle(btn, sz, cr, cg, cb, c.a or 1, texKey, s.borderTextureOffset, s.borderTextureOffsetY, s.borderTextureShiftX, s.borderTextureShiftY, "actionbars", thKey, nil, px)
                 if EllesmereUI._bdBorderData then
                     local bdFrame = EllesmereUI._bdBorderData[btn]
                     if bdFrame then
@@ -1208,12 +1243,10 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
     if icon then icon:SetTexCoord(-expand, 1 + expand, -expand, 1 + expand) end
 
     -- Hide square borders (both PP and textured)
-    if fd.borders then
-        PP.HideBorder(btn)
-        if EllesmereUI._bdBorderData then
-            local bdFrame = EllesmereUI._bdBorderData[btn]
-            if bdFrame then bdFrame:Hide() end
-        end
+    PP.HideBorder(btn)
+    if EllesmereUI._bdBorderData then
+        local bdFrame = EllesmereUI._bdBorderData[btn]
+        if bdFrame then bdFrame:Hide() end
     end
 
     -- Shape border texture
@@ -1284,7 +1317,7 @@ local function ApplyShapeToButton(btn, shape, brdOn, brdR, brdG, brdB, brdA, brd
         if p then
             if p.cooldownEdgeUseClassColor then
                 local _, cls = UnitClass("player")
-                local cc = RAID_CLASS_COLORS[cls]
+                local cc = EllesmereUI.GetOwnClassColor(cls)
                 if cc then cr, cg, cb = cc.r, cc.g, cc.b end
                 ca = (p.cooldownEdgeColor and p.cooldownEdgeColor.a) or 1
             elseif p.cooldownEdgeColor then

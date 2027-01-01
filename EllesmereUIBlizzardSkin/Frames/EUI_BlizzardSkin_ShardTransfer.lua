@@ -76,6 +76,10 @@ local function SkinToast(f)
     -- The art is a backdrop (BACKDROP_TOAST_12_12) laid out as regions on the
     -- frame, which the shell fades; no top bar, there is no title row.
     WSkin.Shell("shardtransfer", f, { noTopBar = true })
+    -- The shell's fade does not hold on the backdrop's pieces: a toast up at
+    -- login has them back at full alpha by the time the world loads (seen in
+    -- game; a backdrop recolor is the likely cause), so they are hidden too.
+    WSkin.HideBackdrop(f)
     ClearGlow(f)
     -- The house font only: the color is Blizzard's, set once in its XML.
     if f.Text then WSkin.Font(f.Text) end
@@ -84,10 +88,16 @@ end
 local function SkinButton(b)
     if not b or b:IsForbidden() then return end
     WSkin.Shell("shardtransfer", b, { noTopBar = true })
+    WSkin.HideBackdrop(b)
     ClearGlow(b)
-    -- Blizzard's red expand art, faded; an icon of ours on a frame of ours.
+    -- Blizzard's red expand art, cleared (its alpha comes back the same way
+    -- as the backdrop's, and the button shows its own normal texture by
+    -- state); an icon of ours on a frame of ours.
     local nt = b.GetNormalTexture and b:GetNormalTexture()
-    if nt then nt:SetAlpha(0) end
+    if nt then
+        nt:SetTexture("")
+        nt:SetAlpha(0)
+    end
     local d = GetFD(b)
     if d.icon then return end
     local host = CreateFrame("Frame", nil, b)
@@ -107,14 +117,31 @@ WSkin.RegisterWindow({
     key = "shardtransfer",
     apply = function()
         -- Blizzard repaints nothing on these between toasts; one debounced
-        -- pass per show keeps a later template change covered.
+        -- pass per show keeps a later template change covered. A frame
+        -- already up at login (Blizzard shows it from its OnLoad) is
+        -- repainted as the world loads: one more pass a frame after each
+        -- loading screen, for a frame that is shown (a hidden one gets its
+        -- show pass).
+        local passes = {}
         WhenExists(TOAST, function(f)
-            WSkin.HookShow(f, WSkin.Debounce(function() SkinToast(f) end))
+            local skin = WSkin.Debounce(function() SkinToast(f) end)
+            passes[#passes + 1] = { f, skin }
+            WSkin.HookShow(f, skin)
             SkinToast(f)
         end)
         WhenExists(BUTTON, function(b)
-            WSkin.HookShow(b, WSkin.Debounce(function() SkinButton(b) end))
+            local skin = WSkin.Debounce(function() SkinButton(b) end)
+            passes[#passes + 1] = { b, skin }
+            WSkin.HookShow(b, skin)
             SkinButton(b)
+        end)
+        local world = CreateFrame("Frame")
+        world:RegisterEvent("PLAYER_ENTERING_WORLD")
+        world:SetScript("OnEvent", function()
+            for i = 1, #passes do
+                local p = passes[i]
+                if p[1]:IsShown() then p[2]() end
+            end
         end)
     end,
 })
@@ -148,13 +175,9 @@ local function OnScreen(cx, cy)
     return cx, cy
 end
 
--- One time per profile: where Blizzard puts the toast (above ChatAlertFrame,
--- read only), pulled onto the screen. Taken at the first toast or the first
--- Unlock Mode open, after the chat has its spot; retried until that frame
--- has a rect. A saved spot (seeded or dragged) is never overwritten.
-local function EnsureSeeded()
-    local prof = Profile()
-    if not prof or prof.shardTransferPos then return end
+-- Where Blizzard puts the toast (above ChatAlertFrame, read only), pulled onto
+-- the screen; nil until that frame has a rect.
+local function BlizzardSpot()
     local alert = _G.ChatAlertFrame
     if not (alert and alert.GetLeft) then return end
     local l, t = alert:GetLeft(), alert:GetTop()
@@ -166,7 +189,16 @@ local function EnsureSeeded()
     local cx = left + BOX_W / 2 - UIParent:GetWidth() / 2
     local cy = bottom + BOX_H / 2 - UIParent:GetHeight() / 2
     cx, cy = OnScreen(cx, cy)
-    prof.shardTransferPos = { centerX = cx, centerY = cy }
+    return { centerX = cx, centerY = cy }
+end
+
+-- One time per profile: that spot, taken at the first toast or the first
+-- Unlock Mode open, after the chat has its own; retried until there is one.
+-- A saved spot (seeded or dragged) is never overwritten.
+local function EnsureSeeded()
+    local prof = Profile()
+    if not prof or prof.shardTransferPos then return end
+    prof.shardTransferPos = BlizzardSpot()
 end
 
 -- The box at the active profile's spot (read live, so a profile switch
@@ -223,6 +255,17 @@ end
 local function Apply()
     PositionFromSaved(true)
     TakeToast()
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the box of the profile in use,
+-- read only. A profile without a spot shows the one it would be seeded with.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.ShardTransfer = function()
+    local prof = EllesmereUI.CompareProfileRoot()
+    local pos = prof and (prof.shardTransferPos or BlizzardSpot())
+    local placed = pos and pos.centerX and pos.centerY
+    return { { key = "EBS_ShardTransfer", label = "World Refresh Timer", own = true, w = BOX_W, h = BOX_H,
+        point = placed and "CENTER" or nil, x = placed and pos.centerX, y = placed and pos.centerY } }
 end
 
 local function RegisterUnlock()

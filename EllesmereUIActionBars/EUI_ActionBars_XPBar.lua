@@ -92,9 +92,10 @@ ns._XPArtFit = {
 -- The fit (and frame atlas) of the XP bar's art style, or nil while it shows
 -- the EllesmereUI bar or the style's art is missing on this client. A frame
 -- style is horizontal art (nil on a vertical bar); the Forever border frames
--- either orientation.
-function ns.XPArtFit(s)
-    local art = s and s.xpArt
+-- either orientation. art: the style to read instead of s.xpArt (the
+-- Reputation Bar's, ns.RepBarArt; false for none).
+function ns.XPArtFit(s, art)
+    if art == nil then art = s and s.xpArt end
     if not art then return nil end
     if art == "forever" then
         return EllesmereUI.ForeverBorderOK() and ns._XPArtFit.forever or nil
@@ -366,8 +367,8 @@ end
 -- already restored the fill and rested textures), and back on the EllesmereUI
 -- bar the insets and the plain border return unless Custom Border owns the
 -- edge.
-local function ApplyXPArt(frame, s)
-    local fit, atlas = ns.XPArtFit(s)
+local function ApplyXPArt(frame, s, art)
+    local fit, atlas = ns.XPArtFit(s, art)
     local bar, bg, rb = frame._bar, frame._bg, frame._restedBar
     local line = frame._border and frame._border._frame
     local kind = fit and (fit.ring and "ring" or "frame") or nil
@@ -440,19 +441,19 @@ end
 -- 0-100) and its color (s.barBgColor). Unset keeps each style's own: the
 -- dark EllesmereUI body at 85%, the Professions trough untinted at 100%.
 -- Returns r, g, b and the opacity (0-100).
-function ns.XPBarBackground(s)
-    local fit = ns.XPArtFit(s)
-    local art = fit and not fit.ring
+function ns.XPBarBackground(s, art)
+    local fit = ns.XPArtFit(s, art)
+    local trough = fit and not fit.ring
     local c = s.barBgColor
     local r, g, b
     if c then
         r, g, b = c.r or 0, c.g or 0, c.b or 0
-    elseif art then
+    elseif trough then
         r, g, b = 1, 1, 1
     else
         r, g, b = 0.06, 0.06, 0.08
     end
-    return r, g, b, s.barBgOpacity or (art and 100 or 85)
+    return r, g, b, s.barBgOpacity or (trough and 100 or 85)
 end
 
 -- The Professions trough is art, so it is tinted and faded; every other
@@ -462,9 +463,9 @@ end
 -- through EllesmereUI.Gradient: Solid on the flat color, the tint on the
 -- trough art. The one painter of the background besides the style switch
 -- in ApplyXPArt, which goes through Solid too.
-local function PaintXPBackground(frame, s)
+local function PaintXPBackground(frame, s, art)
     local bg = frame._bg
-    local r, g, b, op = ns.XPBarBackground(s)
+    local r, g, b, op = ns.XPBarBackground(s, art)
     local a = op / 100
     local dir, er, eg, eb
     if s.barBgGradientEnabled then
@@ -496,11 +497,24 @@ function ns.ApplyXPBarStyle(frame, s)
     ns.ApplyXPQuestOverlay(frame, s)
 end
 
+-- The same art style on the Reputation Bar (WoW Forever).
+function ns.ApplyDataBarArt(frame, s, art)
+    art = art or false
+    ApplyXPArt(frame, s, art)
+    PaintXPBackground(frame, s, art)
+end
+
 -- Quest XP Overlay (s.questOverlay): two bars over the fill's own rect,
 -- between the rested bar (ARTWORK 1) and the fill (4): incomplete quests
--- (s.questOverlayColor, gold; ARTWORK 2) under completed ones
--- (s.questOverlayDoneColor, green; ARTWORK 3). Built on first enable; off,
--- built ones hide.
+-- (s.questOverlayColor, gold; ARTWORK 2) and completed ones
+-- (s.questOverlayDoneColor, green; ARTWORK 3). Both fill from the bar's
+-- start, so their texture lines up with the bar's, and a mask shows each
+-- only past the one before it: completed quests from the fill's edge,
+-- incomplete ones from the completed bar's edge. Neither lies under the fill
+-- or under the other, so a see-through fill keeps its own color and each
+-- part shows its own. Overlay Texture (s.questOverlayTexture; unset: the
+-- bar's texture) gives both bars a texture of their own. Built on first
+-- enable; off, built ones hide.
 -- A color, its unset fields at the default (green / gold at 60%); the
 -- options swatches read it too.
 local QUEST_DONE = { r = 0, g = 127/255, b = 0, a = 0.6 }
@@ -516,33 +530,109 @@ function ns.XPQuestColor(s, done)
     return c.r or d.r, c.g or d.g, c.b or d.b, c.a or d.a
 end
 
+-- A quest bar, hidden until painted, with the mask that cuts off its start.
+-- NEAREST, as the profession fill's reveal: the mask ends on a pixel edge.
+local function NewQuestBar(frame)
+    local qb = CreateFrame("StatusBar", nil, frame)
+    qb:SetAllPoints(frame._bar)
+    qb:Hide()
+    local mask = qb:CreateMaskTexture()
+    mask:SetTexture("Interface\\Buttons\\WHITE8x8",
+        "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE", "NEAREST")
+    qb._mask = mask
+    return qb
+end
+
 local function StyleQuestBar(qb, s, tex, sub, done)
     local orient = s.orientation or "HORIZONTAL"
     qb:SetStatusBarTexture(tex)
-    qb:GetStatusBarTexture():SetDrawLayer("ARTWORK", sub)
+    local fill = qb:GetStatusBarTexture()
+    fill:SetDrawLayer("ARTWORK", sub)
+    -- The mask goes on the fill object the bar holds now.
+    if qb._masked ~= fill then
+        qb._masked = fill
+        fill:AddMaskTexture(qb._mask)
+    end
     qb:SetOrientation(orient)
     qb:SetRotatesTexture(orient ~= "HORIZONTAL")
     qb:SetStatusBarColor(ns.XPQuestColor(s, done))
-    qb:Show()
+end
+
+-- A quest bar's mask from `edge` (the leading edge of the fill before it;
+-- nil: the bar's start) to the bar's end. A fill spans the bar across, so
+-- its far corner places the mask on both axes.
+local function SeatQuestMask(qb, edge, vertical)
+    local mask = qb._mask
+    mask:ClearAllPoints()
+    if not edge then
+        mask:SetAllPoints(qb)
+    elseif vertical then
+        mask:SetPoint("BOTTOMLEFT", edge, "TOPLEFT")
+        mask:SetPoint("TOPRIGHT", qb, "TOPRIGHT")
+    else
+        mask:SetPoint("TOPLEFT", edge, "TOPRIGHT")
+        mask:SetPoint("BOTTOMRIGHT", qb, "BOTTOMRIGHT")
+    end
+end
+
+-- The overlay at these values (frame._xpQuestDone / _xpQuestInc): completed
+-- quest XP ahead of the fill, incomplete quest XP past it. A part with no XP,
+-- or with no room left in the bar, hides: its mask would have no size, and a
+-- bar at the fill's own value would show ahead of a fill that is still
+-- easing up to it. Each mask is seated after its bar's value is set and
+-- again on every paint, on a fill that has a size (at no XP the bar's start
+-- stands in for the fill's edge).
+local function XPPaintQuestOverlay(frame, cur, mx)
+    if not frame._questOn then return end
+    frame._questCur, frame._questMax = cur, mx
+    local qb, db = frame._questBar, frame._questDoneBar
+    local done, inc = frame._xpQuestDone or 0, frame._xpQuestInc or 0
+    local vertical = frame._questVertical
+    local fill = cur > 0 and frame._bar:GetStatusBarTexture() or nil
+    local doneEnd = min(cur + done, mx)
+    if done > 0 and cur < mx then
+        db:SetMinMaxValues(0, mx)
+        db:SetValue(doneEnd)
+        db:Show()
+        SeatQuestMask(db, fill, vertical)
+    else
+        done = 0
+        db:Hide()
+    end
+    if inc > 0 and doneEnd < mx then
+        qb:SetMinMaxValues(0, mx)
+        qb:SetValue(min(doneEnd + inc, mx))
+        qb:Show()
+        SeatQuestMask(qb, done > 0 and db:GetStatusBarTexture() or fill, vertical)
+    else
+        qb:Hide()
+    end
 end
 
 function ns.ApplyXPQuestOverlay(frame, s)
     local qb, db = frame._questBar, frame._questDoneBar
+    frame._questOn = s.questOverlay and true or nil
     if not s.questOverlay then
         if qb then qb:Hide(); db:Hide() end
         return
     end
     if not qb then
-        local bar = frame._bar
-        qb = CreateFrame("StatusBar", nil, frame)
-        qb:SetAllPoints(bar)
-        db = CreateFrame("StatusBar", nil, frame)
-        db:SetAllPoints(bar)
+        qb, db = NewQuestBar(frame), NewQuestBar(frame)
         frame._questBar, frame._questDoneBar = qb, db
     end
-    local tex = frame._xpArtOn == "frame" and "Interface\\BUTTONS\\WHITE8X8" or ns.ResolveDataBarTexture(s.barTexture)
+    -- A frame art style's fill is flat: so is an overlay that follows the bar.
+    local tex
+    if frame._xpArtOn == "frame" and not s.questOverlayTexture then
+        tex = "Interface\\BUTTONS\\WHITE8X8"
+    else
+        tex = ns.ResolveDataBarTexture(s.questOverlayTexture or s.barTexture)
+    end
     StyleQuestBar(qb, s, tex, 2, false)
     StyleQuestBar(db, s, tex, 3, true)
+    frame._questVertical = (s.orientation or "HORIZONTAL") ~= "HORIZONTAL"
+    -- Seated again at the last painted values: the style pass can change the
+    -- orientation and the fill objects, and a hidden live bar runs no update.
+    if frame._questMax then XPPaintQuestOverlay(frame, frame._questCur, frame._questMax) end
 end
 
 -------------------------------------------------------------------------------
@@ -781,6 +871,10 @@ function EllesmereUI._SetXPBarStyle(style)
         reload = ns.SetUseBlizzardDataBars(wantBlizz)
     end
     if not wantBlizz and dataBarFrames.XPBar then ApplyDataBarLayout("XPBar") end
+    -- The Reputation Bar may wear the XP bar's style (ns.RepBarArt, WoW Forever).
+    if EllesmereUI.IS_FOREVER == true and not wantBlizz and dataBarFrames.RepBar then
+        ApplyDataBarLayout("RepBar")
+    end
     return reload or (not wantBlizz and not dataBarFrames.XPBar)
 end
 
@@ -973,6 +1067,28 @@ local function FmtPct(v)
     return format("%.1f%%", t / 10)
 end
 
+-- The value items the XP and Reputation bars share; nil for any other id.
+local function ValueText(id, cur, mx)
+    if id == "pct" then
+        return FmtPct(cur / mx * 100)
+    elseif id == "cur" then
+        return FmtNum(cur)
+    elseif id == "curMax" then
+        return FmtNum(cur) .. " / " .. FmtNum(mx)
+    elseif id == "curMaxRem" then
+        return format("%s / %s (%s)", FmtNum(cur), FmtNum(mx), format(EllesmereUI.L("Remaining: %s"), FmtNum(mx - cur)))
+    end
+end
+ns.DataBarValueText = ValueText
+-- Their ids and option labels, in list order: the XP Bar's text items and the
+-- Reputation Bar's Bar Text list both offer them.
+ns.DATA_VALUE_ITEMS = {
+    { key = "pct",       label = "Current %" },
+    { key = "cur",       label = "Current" },
+    { key = "curMax",    label = "Current / Max" },
+    { key = "curMaxRem", label = "Current / Max (Remaining)" },
+}
+
 -- A duration: 3d 4h, 1h 24m, 22m.
 local FmtDur = EllesmereUI.FormatDuration
 
@@ -1055,20 +1171,13 @@ end
 -- One item's string; rest: the rested XP after it (Show Rested, while there
 -- is some). Rested and remaining XP always carry their label.
 local function XPItemText(frame, id, cur, mx, rested, level, now, rest)
-    if id == "pct" then
-        local t = FmtPct(cur / mx * 100)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtPct(rested / mx * 100)) end
+    local t = ValueText(id, cur, mx)
+    if t then
+        if rest then
+            t = t .. format(EllesmereUI.L(" (Rested: %s)"),
+                id == "pct" and FmtPct(rested / mx * 100) or FmtNum(rested))
+        end
         return t
-    elseif id == "cur" then
-        local t = FmtNum(cur)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtNum(rested)) end
-        return t
-    elseif id == "curMax" then
-        local t = FmtNum(cur) .. " / " .. FmtNum(mx)
-        if rest then t = t .. format(EllesmereUI.L(" (Rested: %s)"), FmtNum(rested)) end
-        return t
-    elseif id == "curMaxRem" then
-        return format("%s / %s (%s)", FmtNum(cur), FmtNum(mx), format(EllesmereUI.L("Remaining: %s"), FmtNum(mx - cur)))
     elseif id == "restVal" then
         return format(EllesmereUI.L("Rested: %s"), FmtNum(rested))
     elseif id == "restPct" then
@@ -1340,19 +1449,6 @@ local function XPQuestXP(s)
         end
     end
     return total, done, inc
-end
-
--- The Quest XP Overlay: completed quest XP ahead of the fill, incomplete
--- quest XP past it (built on first enable, ns.ApplyXPQuestOverlay).
-local function XPPaintQuestOverlay(frame, cur, mx)
-    local qb = frame._questBar
-    if not (qb and qb:IsShown()) then return end
-    local done = cur + (frame._xpQuestDone or 0)
-    qb:SetMinMaxValues(0, mx)
-    qb:SetValue(min(done + (frame._xpQuestInc or 0), mx))
-    local db = frame._questDoneBar
-    db:SetMinMaxValues(0, mx)
-    db:SetValue(min(done, mx))
 end
 
 -- QUEST_LOG_UPDATE only shows the hidden scan frame; its one-shot OnUpdate

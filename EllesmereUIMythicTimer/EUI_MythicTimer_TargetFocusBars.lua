@@ -554,7 +554,12 @@ end
 --  not reliably fire an event naming the spell).
 --------------------------------------------------------------------------------
 local kickWatcher = CreateFrame("Frame")
-kickWatcher:SetScript("OnEvent", function()
+kickWatcher:Hide()
+-- Both events can fire several times in one frame: each only shows the frame,
+-- and its next OnUpdate makes ONE pass for them all.
+kickWatcher:SetScript("OnEvent", function(self) self:Show() end)
+kickWatcher:SetScript("OnUpdate", function(self)
+    self:Hide()
     for _, bar in pairs(bars) do
         if bar.isCasting and type(bar._kickProtected) ~= "nil" then
             ApplyCastColor(bar, bar._kickProtected)
@@ -592,6 +597,7 @@ local function NotifyCastEnded()
         activeCastCount = 0
         kickWatcher:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
         kickWatcher:UnregisterEvent("SPELL_UPDATE_USABLE")
+        kickWatcher:Hide()
         if castColorTicker then
             castColorTicker:Cancel()
             castColorTicker = nil
@@ -752,7 +758,11 @@ local function UpdateCast(bar)
                 bar.icon:SetTexture(texture)
             elseif type(castSpellID) ~= "nil" then
                 local okInfo, info = pcall(C_Spell.GetSpellInfo, castSpellID)
-                if okInfo and type(info) == "table" then
+                -- 12.2 CHANGE [SetTexture asks for the Asset capability]: the spell's
+                -- texture carries it, the info table's icon does not.
+                if EllesmereUI.IS_122 == true then
+                    bar.icon:SetTexture((C_Spell.GetSpellTexture(castSpellID)))
+                elseif okInfo and type(info) == "table" then
                     bar.icon:SetTexture(info.iconID)
                 else
                     bar.icon:SetTexture(nil)
@@ -993,7 +1003,6 @@ local function ShowPreview(which)
     local bar = bars[which] or BuildBar(which)
     StyleBar(bar)
     PaintSampleCast(bar, which, TF())
-    ApplyBarPosition(bar)
     bar.frame:Show()
 end
 
@@ -1034,6 +1043,7 @@ function ns.TFB_SetPreview(which, on)
         if bar then
             bar.frame:Hide()
             bar.sb:SetValue(0)
+            bar._castDirtyFull = true -- the sample is painted over the last cast
             if active then UpdateCast(bar) end
         end
     end
@@ -1122,6 +1132,7 @@ local function MakeBarUnlockElement(which, label, order)
             cfg.height = math.floor(h + 0.5)
             ns.TFB_Refresh()
         end,
+        sizeStore = function() return BarCfg(which), { "width", "height" }, ns.TFB_Refresh end,
         savePos = function(_, _, _, x, y)
             -- Unlock mode hands over CENTER/CENTER coords; on Cancel the frame
             -- still sits at the dragged spot, so never read the live position.
@@ -1166,6 +1177,9 @@ local function RegisterUnlock()
                     local bar = bars[which]
                     if bar then ApplyBarPosition(bar) end
                 end
+            end, function(on)
+                local cfg = BarCfg(which)
+                if cfg and cfg.enabled == true then ns.TFB_SetPreview(which, on) end
             end
         end
         EllesmereUI:RegisterUnlockModeListener("EMT_TargetCastBar", Listener("target", "EMT_TargetCastBar"))

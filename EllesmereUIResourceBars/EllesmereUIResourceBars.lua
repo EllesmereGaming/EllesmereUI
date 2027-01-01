@@ -6,7 +6,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  animations, combat fade, low-resource alerts, class-colored bars
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.FormatFullValue and EllesmereUI.PadModeOn and EllesmereUI.TalentConditionsHold and EllesmereUI.CastChromeGeom and EllesmereUI.TextTags and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Call Totem Bar scales its Edit Mode system through the parent's SetFrameScale, the health bar's absorb glow line is the parent's AbsorbGlow, every player cast start runs the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health text formats through the parent's AbbreviateValue, the full-number tags format through its FormatFullValue, and the gamepad cast bar hide follows its PadModeOn, and the WoW Forever swing timer's talent conditions read its TalentConditionsHold, and the stock cast bar art seats from its CastChromeGeom, and the Health and Power Text Custom templates bind its TextTags, and Relaxed Animations eases the bars and flashes the pips and the cast bar through its Motion; the bar gradients and flat fills paint through its Gradient, a gradient's End mode (class, power or accent) resolves through its GradientEndColor; the border Gradient of the health, power, class resource, cast and GCD bars paints through its GetBorderGradientPainter, and the totem buttons and a floating cast icon round through its RoundAuraCorners, and a rounded cast icon is marked as game icon art through its RoundedIcon)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.FormatFullValue and EllesmereUI.PadModeOn and EllesmereUI.TalentConditionsHold and EllesmereUI.CastChromeGeom and EllesmereUI.TextTags and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.GetBorderGradientPainter and EllesmereUI.RoundAuraCorners and EllesmereUI.RoundedIcon and EllesmereUI.ShapeshiftFormID and EllesmereUI.AuraKit and _G._EWC and _G._EWC.SetBuffStacks) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard:a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Call Totem Bar scales its Edit Mode system through the parent's SetFrameScale, the health bar's absorb glow line is the parent's AbsorbGlow, every player cast start runs the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health text formats through the parent's AbbreviateValue, the full-number tags format through its FormatFullValue, and the gamepad cast bar hide follows its PadModeOn, and the WoW Forever swing timer's talent conditions read its TalentConditionsHold, and the stock cast bar art seats from its CastChromeGeom, and the Health and Power Text Custom templates bind its TextTags, and Relaxed Animations eases the bars and flashes the pips and the cast bar through its Motion; the bar gradients and flat fills paint through its Gradient, a gradient's End mode (class, power or accent) resolves through its GradientEndColor; the border Gradient of the health, power, class resource, cast and GCD bars paints through its GetBorderGradientPainter, and the totem buttons and a floating cast icon round through its RoundAuraCorners, and a rounded cast icon is marked as game icon art through its RoundedIcon, and a WoW Forever druid's Cat Form after a powershift macro reads through its ShapeshiftFormID, and WoW Forever's Red When Out of Range on the totem bar builds its combat display through its AuraKit, and WoW Forever's Buff Stack Bar sets its buff through the engine slot module's _EWC.SetBuffStacks)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 local ERB = EllesmereUI.Lite.NewAddon(ADDON_NAME)
 ns.ERB = ERB
@@ -36,16 +36,17 @@ end
 local UnitHealthMax = UnitHealthMax
 local UnitPowerMax = UnitPowerMax
 local UnitClass = UnitClass
--- Vanilla-based clients (WoW Forever) have no specialization API: every
--- reader then sees "no spec", the state a fresh character is in anyway.
-local GetSpecialization = GetSpecialization or function() return nil end
+-- WoW Forever has no specs: every reader there sees "no spec", the state a
+-- fresh character is in anyway.
+local GetSpecialization = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization
+    or function() return nil end
 local GetShapeshiftFormID = GetShapeshiftFormID
 
 -------------------------------------------------------------------------------
 --  Constants
 -------------------------------------------------------------------------------
 local function GetRBFont(key)
-    if key and key ~= "__global" and EllesmereUI.ResolveFontName then
+    if key and key ~= "__global" then
         local path = EllesmereUI.ResolveFontName(key)
         if path then return path end
     end
@@ -315,10 +316,12 @@ local POWER_COLORS = setmetatable({}, { __index = function(t, powerKey)
 end })
 -- ApplyColorsToOUF is the parent's universal "colors changed" entry point (swatch
 -- edits, resets, global-mode toggle, Pull Colors From, profile switches), so wiping
--- the memo there covers every palette edge; bars simply recolor next tick.
+-- the memo there covers every palette edge; the paint stamps name the config
+-- generation, so it moves too (EUI_ResourceBars_Update.lua's hook repaints).
 if EllesmereUI and hooksecurefunc then
     hooksecurefunc(EllesmereUI, "ApplyColorsToOUF", function()
         table.wipe(POWER_COLORS)
+        ns.CfgGen = (ns.CfgGen or 0) + 1
     end)
 end
 
@@ -566,10 +569,18 @@ end
 local function GetSecondaryResource()
     local _, classFile = UnitClass("player")
     local spec = GetSpecialization()
-    local form = GetShapeshiftFormID()
+    -- (WoW Forever: Cat Form also after a /cancelform + Cat Form macro)
+    local form = EllesmereUI.ShapeshiftFormID()
     -- WoW Forever: combo points are the only class resource there (Rogue, and
-    -- Druid in Cat Form); every other class has none.
-    if EllesmereUI.IS_FOREVER == true and classFile ~= "ROGUE" and not (classFile == "DRUID" and form == 1) then return nil end
+    -- Druid in Cat Form); every other class has none, so the opt-in Buff Stack
+    -- Bar may take the empty slot (engine-fed, EllesmereUI_WarriorCharges.lua).
+    if EllesmereUI.IS_FOREVER == true and classFile ~= "ROGUE" and not (classFile == "DRUID" and form == 1) then
+        local bs = ERB.db and ERB.db.profile and ERB.db.profile.secondary
+        if bs and bs.buffStacksBar and (bs.buffStacksSpellID or 0) > 0 then
+            return { power = "BUFF_STACKS", max = bs.buffStacksMax or 5, type = "custom" }
+        end
+        return nil
+    end
 
     if classFile == "PALADIN" then
         local mx = UnitPowerMax("player", PT.HOLY_POWER)

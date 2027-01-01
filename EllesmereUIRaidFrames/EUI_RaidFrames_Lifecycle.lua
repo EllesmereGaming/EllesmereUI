@@ -35,6 +35,10 @@ I.containerFrameSetters[#I.containerFrameSetters + 1] = function(v) containerFra
 local framesVisible = false
 I.framesVisibleSetters[#I.framesVisibleSetters + 1] = function(v) framesVisible = v end
 
+-- Where the party container stands while the profile holds no position. Never
+-- saved: a frame with no point is not drawn, nor is the header anchored to it.
+local PARTY_DEFAULT_POS = { point = "LEFT", relPoint = "LEFT", x = 400, y = 0 }
+
 -------------------------------------------------------------------------------
 --  Lifecycle: OnInitialize (ADDON_LOADED - SavedVariables available)
 -------------------------------------------------------------------------------
@@ -141,13 +145,13 @@ function ERF:OnEnable()
         local s = db.profile
         local pw, ph, pcs = ns.RF_PartyDims(s)
         ns._SizePartyContainer(PixelSnap(pw), PixelSnap(ph), PixelSnap(pcs) + ns.PT_AlongPitch(s), ns._PartyGrowth(s))
-        local pos = s.partyUnlockPos
+        local pos = s.partyUnlockPos or PARTY_DEFAULT_POS
         -- Skip the saved-pos SetPoint when element-anchored with resolved
         -- geometry: the unlock anchor system owns the position.
         local anchored = EllesmereUI.IsUnlockAnchored
             and EllesmereUI.IsUnlockAnchored("RF_PartyFrames")
             and ns._partyContainerFrame:GetLeft()
-        if pos and not anchored then
+        if not anchored then
             ns._partyContainerFrame:ClearAllPoints()
             ns._partyContainerFrame:SetPoint(pos.point, UIParent, pos.relPoint, pos.x, pos.y)
         end
@@ -240,13 +244,13 @@ function ERF:OnEnable()
         local s = ns.db.profile
         local pw, ph, pcs = ns.RF_PartyDims(s)
         ns._SizePartyContainer(PixelSnap(pw), PixelSnap(ph), PixelSnap(pcs) + ns.PT_AlongPitch(s), ns._PartyGrowth(s))
-        local pos = s.partyUnlockPos
+        local pos = s.partyUnlockPos or PARTY_DEFAULT_POS
         -- Skip the saved-pos SetPoint when element-anchored with resolved
         -- geometry: the unlock anchor system owns the position.
         local anchored = EllesmereUI.IsUnlockAnchored
             and EllesmereUI.IsUnlockAnchored("RF_PartyFrames")
             and c:GetLeft()
-        if pos and not anchored then
+        if not anchored then
             c:ClearAllPoints()
             c:SetPoint(pos.point, UIParent, pos.relPoint, pos.x, pos.y)
         end
@@ -257,6 +261,7 @@ function ERF:OnEnable()
     -- instead of staying stale until /reload. Mirrors the reload sequence above.
     _G._ERF_RefreshAll = function()
         if not ns.db then return end
+        if ns.BM2_SyncRankProfile then ns.BM2_SyncRankProfile() end
         -- Profile/view swaps break the same-frame paint-stamp window: the
         -- repaint of the new profile must never dedupe against a paint made
         -- under the old one earlier this frame.
@@ -284,6 +289,8 @@ function ERF:OnEnable()
         if ns.UpdatePowerEventRegistration then ns.UpdatePowerEventRegistration() end
         -- Re-apply click-cast / hovercast bindings for the new profile.
         if ns.CC_ApplyBindings then ns.CC_ApplyBindings() end
+        -- Right Mouse Camera Unlock listens to the mouse only while the new profile has it on.
+        ns.FRCM_Refresh()
         -- Friendly Boss Frames and Extra Frames re-read the swapped profile (the pet frames did at
         -- the tails of the raid and party reloads above).
         if ns.FB_Apply then ns.FB_Apply() end
@@ -293,6 +300,9 @@ function ERF:OnEnable()
         -- corrected in the SAME frame -- the shared tickers never render a stale
         -- overlay across a flip. Near-zero cost when the overlay gate is inactive.
         if ns._RebuildPvOverlay then ns._RebuildPvOverlay() end
+        -- UNIT_HEAL_PREDICTION follows the swapped-in Heal Prediction setting. After the
+        -- overlay rebuild above: only then do the proxies it reads hold the final values.
+        ns._RFSyncPredRegistration()
         -- Solo-visibility recompute: override/profile transitions can flip showWhenSolo
         -- (e.g. a healer solo-frames spec override), and the DB restore alone never
         -- re-derives container visibility or the secure showSolo header attributes, so
@@ -365,7 +375,7 @@ function ERF:OnEnable()
             or ns._scaledPartyProxy.healPrediction
             or ns._scaledExtraProxy.healPrediction) and true or false
     end
-    -- Idempotent toggle sync, called from the _BumpAbsorbGen options funnel.
+    -- Idempotent toggle sync, called from the _BumpAbsorbGen options funnel and _ERF_RefreshAll.
     function ns._RFSyncPredRegistration()
         local want = ns._RFPredWanted()
         for unit, tracker in pairs(unitTrackers) do
@@ -389,7 +399,7 @@ function ERF:OnEnable()
         -- UNIT_HEAL_PREDICTION absent: it feeds ONLY the incoming-heal
         -- display (never absorbs) and fires on every healer cast at every
         -- target -- registered conditionally in MakeUnitTracker, synced by
-        -- ns._RFSyncPredRegistration on options writes.
+        -- ns._RFSyncPredRegistration on options writes and profile / override swaps.
         "UNIT_HEALTH", "UNIT_MAXHEALTH",
         "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_HEAL_ABSORB_AMOUNT_CHANGED",
         "UNIT_MAX_HEALTH_MODIFIERS_CHANGED",
@@ -476,8 +486,10 @@ function ERF:OnEnable()
     end
     ns._RFSyncCustomRegistration()
 
-    -- UNIT_FLAGS is opt-in: only registered while the combat icon is enabled.
-    if ns.UpdateCombatEventRegistration then ns.UpdateCombatEventRegistration() end
+    -- UNIT_FLAGS, UNIT_DISTANCE_CHECK_UPDATE and UNIT_OTHER_PARTY_CHANGED are opt-in: only
+    -- registered while the combat icon / In Other Phase / In Other Party is enabled.
+    ns.UpdateCombatEventRegistration()
+    ns.UpdatePhasePartyEventRegistration()
 
     -- Dynamically register/unregister UNIT_POWER_UPDATE per unit based on
     -- role and power display settings. Called after roster changes and
@@ -486,7 +498,9 @@ function ERF:OnEnable()
     -- buttons, whose Power Bar section can be unsynced from raid -- those
     -- must consult the party proxy too, or raid-off/party-on would strip
     -- their events and freeze the party power bars mid-combat.
-    local function UpdatePowerEventRegistration()
+    -- keepTracked (the roster pass in combat): only adds events. A power bar's hide
+    -- waits for combat end, so a bar still up keeps following its unit until then.
+    local function UpdatePowerEventRegistration(keepTracked)
         local rs = db.profile
         local ps = ns._partyProxy
         local function wantsPower(s, role)
@@ -500,9 +514,10 @@ function ERF:OnEnable()
         -- whatever the power bar settings.
         local hmOn = ns._HMActive and ns._HMActive()
         for unit, tracker in pairs(unitTrackers) do
-            local wantPower = false
+            local wantPower, roleSecret = false, nil
             if UnitExists(unit) then
-                local role = ns._ResolvePowerRole(unit)
+                local role
+                role, roleSecret = ns._ResolvePowerRole(unit)
                 wantPower = (IsPowerBarEnabled(rs) and wantsPower(rs, role))
                     or (hmOn and role == "HEALER") or raidPowerWanted
                 -- player/party tokens always count as party-displayable; the
@@ -525,12 +540,14 @@ function ERF:OnEnable()
             if wantPower then
                 tracker:RegisterUnitEvent("UNIT_POWER_UPDATE", unit)
                 tracker:RegisterUnitEvent("UNIT_DISPLAYPOWER", unit)
-            else
+            elseif not (roleSecret or keepTracked) then -- a secret role keeps what the unit has
                 tracker:UnregisterEvent("UNIT_POWER_UPDATE")
                 tracker:UnregisterEvent("UNIT_DISPLAYPOWER")
             end
         end
         -- Same cadence as the registrations (roster/roles/settings changes).
+        ns.UpdateCombatEventRegistration()
+        ns.UpdatePhasePartyEventRegistration()
         if ns.HM_Rebuild then ns.HM_Rebuild() end
     end
     ns.UpdatePowerEventRegistration = UpdatePowerEventRegistration
@@ -722,6 +739,8 @@ do
                 AddShown(ns._partyHeader, partyList)
                 local sb = ns._partySelfButton
                 if sb and sb:IsVisible() then partyList[#partyList + 1] = sb end
+                local rs = ns._partyRaidSelfButton
+                if rs and rs:IsVisible() then partyList[#partyList + 1] = rs end
                 partyGroup.pivot = box
                 partyGroups[1] = partyGroup
             end

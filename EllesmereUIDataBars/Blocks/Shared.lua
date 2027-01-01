@@ -9,6 +9,8 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --   inst:Refresh()        re-read settings+state, repaint, re-measure; re-layouts
 --                         when the measured auto extent changed
 --   inst:Enable()/Disable()  register/unregister events+heartbeat (idempotent)
+--   inst:Rebind(blockCfg) take another settings table for the same block (a
+--                         profile switch); the engine calls Refresh after it
 --   inst:GetAutoLength()  content extent along the bar axis (px); 0 = COLLAPSED
 --                         (solver drops it: content gaps in auto, share in even mode)
 --   inst:Destroy()        full teardown; secure frames park OOC
@@ -96,8 +98,13 @@ local function ContentScaleOf(inst)
 end
 
 -- Horizontal text budget: every block fits into its solver-assigned slot width (sizing is share-based for auto and fixed blocks alike).
+-- The solver's seg.room (inst._edbRoom) stands in for the slot width where a slot is measured at its scaled size.
+-- _edbCut tells it this content is cut to its slot, and is the least GetAutoLength then reports: 24 or CUT_MIN's. Clock and XPRep,
+-- which report more than the cut width, set it there with _edbCutAdd, the px they add.
+local CUT_MIN = { gold = 40, spec = 40, travel = 40 }
 local function HBudget(inst, fallback)
-    local w = inst.slot and inst.slot:GetWidth()
+    inst._edbCut = inst._edbCut or CUT_MIN[inst.cfg.type] or 24
+    local w = inst._edbRoom or (inst.slot and inst.slot:GetWidth())
     if w and w > 8 then return w / ContentScaleOf(inst) end
     return fallback
 end
@@ -111,7 +118,8 @@ end
 
 -- Re-layout only when the measured auto extent actually changed (breaks the
 -- Refresh -> layout -> Refresh loop). Only auto-mode bars size from content --
--- the fill block's px is the remainder, so its content never drives layout.
+-- the fill block's px is the remainder, so its content drives layout only while
+-- scaled blocks measured at their scaled size share its room (inst._edbRoom).
 local function MaybeRelayout(inst)
     local b = inst.cfg
     local barCfg = inst.ctx and inst.ctx.cfg
@@ -128,8 +136,14 @@ local function MaybeRelayout(inst)
         end
         return
     end
-    if barCfg.fillBlockId == b.id then return end
-    if inst._lastAuto == nil or abs(w - inst._lastAuto) > 0.5 then
+    if barCfg.fillBlockId == b.id and not inst._edbRoom then return end
+    -- Around a Force Centered block, whole px rounding moves a room by 1 px when the content cut to it changes, and back: such
+    -- content counts as changed only past what that moves on screen.
+    local least = 0.5
+    if barCfg.centerBlockId and (inst._edbRoom or (b.slotScale and b.slotScale == b.scale)) then
+        least = 1.5 / ContentScaleOf(inst)
+    end
+    if inst._lastAuto == nil or abs(w - inst._lastAuto) > least then
         inst._lastAuto = w
         inst.ctx.RequestLayout()
     end
@@ -167,7 +181,7 @@ local function BlockColorOf(b)
     end
     if b.useClassColor then
         local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
     elseif b.useAccentColor then
         return ns.GetAccent()
@@ -232,6 +246,7 @@ K.lastAvgIlvl = nil
 local ICON_DEFAULTS = {
     gold        = { 0.886, 0.675, 0.478 },  -- E2AC7A
     bags        = { 0.886, 0.675, 0.478 },  -- E2AC7A, same bag art as gold
+    lootmethod  = { 0.886, 0.675, 0.478 },  -- E2AC7A, same bag art as gold
     travel      = { 0.596, 0.804, 0.961 },  -- 98CDF5
     currency    = { 0.886, 0.675, 0.478 },  -- E2AC7A
     greatvault  = { 0.569, 0.502, 1 },  -- 9180FF
@@ -257,6 +272,7 @@ local ICON_ART = {
     audio      = { custom = MEDIA .. "audio.png",           wow = "Interface\\Common\\VoiceChat-Speaker" },
     bags       = { custom = MM .. "menu-bags.png",          wow = "Interface\\Buttons\\Button-Backpack-Up" },
     gold       = { custom = MM .. "menu-bags.png",          wow = "Interface\\MoneyFrame\\UI-GoldIcon" },
+    lootmethod = { custom = MM .. "menu-bags.png",          wow = "Interface\\GroupFrame\\UI-Group-MasterLooter" },
     ilvl       = { custom = MM .. "menu-character.png",     wow = "Interface\\Icons\\INV_Chest_Chain" },
     location   = { custom = MM .. "menu-map.png",           wow = "Interface\\Icons\\INV_Misc_Map09" },
     coords     = { custom = MEDIA .. "coordinates.png",     wow = "Interface\\Icons\\INV_Misc_Spyglass_02" },
@@ -307,7 +323,7 @@ function ns.BlockIconDefault(bType, settings)
     if settings and settings.iconStyle == "wow" and bType ~= "durability" and ns.BlockHasIconStyle(bType) then return 1, 1, 1 end
     if bType == "spec" then
         local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
         return 1, 1, 1
     end
@@ -363,7 +379,7 @@ local function IconColorOf(b)
     end
     if b.useIconClassColor then
         local _, classFile = UnitClass("player")
-        local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
+        local cc = classFile and EllesmereUI.GetOwnClassColor(classFile)
         if cc then return cc.r, cc.g, cc.b end
     elseif b.useIconAccentColor then
         return ns.GetAccent()
@@ -553,6 +569,41 @@ function K.CountPaint(r, key, final, fmt)
         -- Ends on its last write: the text just painted.
         M.Settle(fs)
     end
+end
+
+-- The context menu's side for a block on barCtx's bar (ShowContextMenu opts):
+-- below a bar in the top half of the screen, above one in the bottom half, at
+-- the cursor on a vertical bar.
+local MENU_BELOW, MENU_ABOVE = { below = true }, { above = true }
+function K.MenuOpts(barCtx)
+    if barCtx.IsVertical() then return nil end
+    return barCtx.IsBarAtTop() and MENU_BELOW or MENU_ABOVE
+end
+
+-- Hide When Solo (settings.hideSolo): outside a group the block's content
+-- hides, so GetAutoLength reports 0 and the solver drops the slot. Show and
+-- Hide wait out lockdown (refresh runs once combat ends). Returns collapsed
+-- (the caller stops painting: here the tooltip hides and the bar relays out)
+-- and hid (the content hid just now).
+function K.SoloCollapse(inst, s, deferKey, refresh, owner)
+    local content = inst.content
+    local collapsed = s.hideSolo == true and not IsInGroup()
+    local hid = false
+    if content:IsShown() == collapsed then
+        if InCombatLockdown() then
+            ns.DeferUntilOOC(deferKey, refresh)
+        elseif collapsed then
+            content:Hide()
+            hid = true
+        else
+            content:Show()
+        end
+    end
+    if collapsed then
+        ns.Tip_Hide(owner)
+        MaybeRelayout(inst)
+    end
+    return collapsed, hid
 end
 
 K.ICON_GAP             = ICON_GAP

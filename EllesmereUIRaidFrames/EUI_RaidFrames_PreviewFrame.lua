@@ -34,7 +34,7 @@ RF.containerFrameSetters[#RF.containerFrameSetters + 1] = function(v) containerF
 -- Preview frames: standalone frames NOT managed by SecureGroupHeaderTemplate.
 -- Header-managed buttons can't be shown without real units, so we create
 -- our own lightweight frames that look identical for the options preview.
-local previewGroupLabels = {}  -- [1..4] FontStrings showing group numbers
+local previewGroupLabels = {}  -- [group] FontStrings showing group numbers
 local previewContainer = nil   -- standalone anchor frame for preview (doesn't move with containerFrame)
 I.previewContainerSetters[#I.previewContainerSetters + 1] = function(v) previewContainer = v end
 

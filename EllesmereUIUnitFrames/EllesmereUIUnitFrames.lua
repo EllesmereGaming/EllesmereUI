@@ -1,7 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
-local GetSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+local GetSpecialization = C_SpecializationInfo.GetSpecialization
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"] and EllesmereUI.TextTags.UNIT.keys["hp:missing:abr"] and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.CropFactor and EllesmereUI.CropPercent and EllesmereUI.CropHeight and EllesmereUI.RoundedAttach and EllesmereUI.RoundedIcon) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] and [hp:missing] tags bind its TextTags schema keys, and a gradient frame border takes its painter from its GetBorderGradientPainter, and the bars, cast bars and class resource pips register for Relaxed Animations with its Motion; the bar, background, absorb, class resource, cast bar and shape border gradients paint through its Gradient, a gradient's End mode resolves through its GradientEndColor, and the aura Adjust Crop sizes its icons through its CropFactor and CropHeight, and the dispel overlay joins a rounded frame through its RoundedAttach, and a rounded cast icon is marked as game icon art through its RoundedIcon)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.AbsorbGlow and EllesmereUI.SetCraftBatch and EllesmereUI.FitCastName and EllesmereUI.CleanCastName and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.PadGamepadUI and EllesmereUI.SetEditModeChildInert and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.PadModeOn and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.CastChromeGeom and EllesmereUI.SetLeftClickTarget and EllesmereUI.ForeverDruidLacksCat and EllesmereUI.FitFactionArt and EllesmereUI.FactionBoxCenter and EllesmereUI.RoundAuraOverlay and EllesmereUI.AuraKit and EllesmereUI.AuraKit.DurationFmtStamp and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["classification:abbr"] and EllesmereUI.TextTags.ClassificationAbbr and EllesmereUI.TextTags.UNIT.keys["hp:missing:abr"] and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.CropFactor and EllesmereUI.CropPercent and EllesmereUI.CropHeight and EllesmereUI.RoundedAttach and EllesmereUI.RoundedIcon and EllesmereUI.PortraitVeilSplit and EllesmereUI.UnitShownLevel and EllesmereUI.ShapeshiftFormID and EllesmereUI.WaitForPopups and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.GetCustomColorsDB and EllesmereUI.GetClassResourceColor) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard frame suppression hides through the parent's HideFrame, the player absorb glow line is the parent's AbsorbGlow, the player cast bar's Full Craft Time is the parent's SetCraftBatch, Show Full Spell Name is the parent's FitCastName, the cast name drops the quest-object " - No Text" through its CleanCastName, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, and the Name Format asks its UnitNameFormat, the [name:last] and [target:last] tags its OwnSurnameHidden, and the WoW Forever gamepad target menu keeps Blizzard's TargetFrame live through its PadGamepadUI and SetEditModeChildInert, and the frame texts take their font family through its ApplyModuleFontFamily, and the gamepad cast bar hide follows its PadModeOn, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the stock cast bar art seats from its CastChromeGeom, and the unit buttons' left-click target comes from its SetLeftClickTarget, and a WoW Forever druid without Cat Form gets no combo point row through its ForeverDruidLacksCat, and the Faction/PvP Indicator sizes and centres its art through its FitFactionArt and FactionBoxCenter, and Player Aura Bars round a rounded icon's filter border through its RoundAuraOverlay, and the [classification] and [hp:missing] tags bind its TextTags schema keys, and a gradient frame border takes its painter from its GetBorderGradientPainter, and the bars, cast bars and class resource pips register for Relaxed Animations with its Motion; the bar, background, absorb, class resource, cast bar and shape border gradients paint through its Gradient, a gradient's End mode resolves through its GradientEndColor, and the aura Adjust Crop sizes its icons through its CropFactor and CropHeight, and the dispel overlay joins a rounded frame through its RoundedAttach, and a rounded cast icon is marked as game icon art through its RoundedIcon, and a Health Bar Overlay portrait splits the Fill Opacity through its PortraitVeilSplit, and the [level] tag reads the shown level through its UnitShownLevel, and a WoW Forever druid's Cat Form after a powershift macro reads through its ShapeshiftFormID, and the boss frames reload prompt waits for an open popup through its WaitForPopups, and a linked cast bar asks UnlockAnchorPlaces whether its link gives it its place, and a Dynamic Colored class resource takes a picked Class Resource Color through its GetCustomColorsDB and GetClassResourceColor)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 
 local math_floor, math_ceil, math_max, math_min, math_abs =
@@ -170,6 +170,12 @@ do
                 HandleFrame(BossTargetFrameContainer)
                 for i = 1, (_G.MAX_BOSS_FRAMES or 5) do
                     HandleFrame("Boss" .. i .. "TargetFrame", true)
+                end
+                -- 12.2 CHANGE [BossFrameContainer]: the compact-frame boss container (an Edit Mode system of its
+                -- own, shown instead of the frames above unless the
+                -- useLegacyBossFrames CVar is set).
+                if EllesmereUI.IS_122 == true then
+                    HandleFrame("BossFrameContainer")
                 end
             end
         end
@@ -889,6 +895,20 @@ local defaults = {
             borderColor = { r = 0, g = 0, b = 0 },
             borderTexture = "solid",
             highlightColor = { r = 1, g = 1, b = 1 },
+            -- Buffs and Debuffs (opt-in, as on the pet frame below).
+            showBuffs = false,
+            buffAnchor = "topleft",
+            buffGrowth = "auto",
+            maxBuffs = 4,
+            buffSize = 22,
+            buffOffsetX = 0,
+            buffOffsetY = 0,
+            debuffAnchor = "none",
+            debuffGrowth = "auto",
+            maxDebuffs = 10,
+            debuffSize = 22,
+            debuffOffsetX = 0,
+            debuffOffsetY = 0,
             powerPosition = "none",
             powerHeight = 6,
             powerWidth = 0,
@@ -941,6 +961,20 @@ local defaults = {
             borderColor = { r = 0, g = 0, b = 0 },
             borderTexture = "solid",
             highlightColor = { r = 1, g = 1, b = 1 },
+            -- Buffs and Debuffs (opt-in, as on the pet frame below).
+            showBuffs = false,
+            buffAnchor = "topleft",
+            buffGrowth = "auto",
+            maxBuffs = 4,
+            buffSize = 22,
+            buffOffsetX = 0,
+            buffOffsetY = 0,
+            debuffAnchor = "none",
+            debuffGrowth = "auto",
+            maxDebuffs = 10,
+            debuffSize = 22,
+            debuffOffsetX = 0,
+            debuffOffsetY = 0,
             powerPosition = "none",
             powerHeight = 6,
             powerWidth = 0,
@@ -2077,17 +2111,10 @@ do
         end
     end
 
-    -- Fill Opacity fA split between the veil and the fill under it, so the two
-    -- together give exactly fA at any Overlay Opacity: veil v = (1 - overlay) * fA,
-    -- fill f with v + f * (1 - v) = fA. Returns the veil's alpha and the fill
-    -- region's alpha (divided by fA when a Gradient carries fA in its endpoints).
-    -- Shared by the live veil and the options preview.
-    function ns.UF_PortraitVeilSplit(fA, overlay, baked)
-        local v = (1 - overlay) * fA
-        local f = (v < 1) and (1 - (1 - fA) / (1 - v)) or 1
-        if baked then f = (fA > 0) and f / fA or 0 end
-        return v, f
-    end
+    -- Fill Opacity split between the veil and the fill under it (the parent's,
+    -- shared with Raid & Party Frames); baked = a Gradient carries the alpha in
+    -- its endpoints. Read by the live veil and the options preview.
+    ns.UF_PortraitVeilSplit = EllesmereUI.PortraitVeilSplit
 
     -- 2D health-bar veil drawn above the 3D model over the filled portion
     -- (alpha from UF_PortraitVeilSplit) so the face blends into the bar fill.
@@ -2119,8 +2146,19 @@ do
         end
         if r == nil then
             r, g, b = health:GetStatusBarColor()
+            -- 12.2 CHANGE [a color read back from a bar carries no capability]: a
+            -- secret one is the color the hook below last handed the veil, or
+            -- before its first, the Health Color mode's own (asked for again).
+            if EllesmereUI.IS_122 == true and issecretvalue(r) then
+                r, g, b = veil._r, veil._g, veil._b
+                if type(r) == "nil" then
+                    local owner, uKey = health:GetParent(), health._euiUnitKey
+                    local ok, dr, dg, db3 = ns.UF_DynamicHealthColor(owner and owner._euiUnit, uKey and db.profile[uKey])
+                    if ok then r, g, b = dr, dg, db3 end
+                end
+            end
         end
-        if r ~= nil then
+        if type(r) ~= "nil" then
             vtex:SetVertexColor(r, g, b, 1)
         end
         -- The fill's Gradient as last painted (UF_SyncPortraitVeilGradient):
@@ -2298,6 +2336,8 @@ do
                 health._portraitVeilHooked = true
                 hooksecurefunc(health, "SetStatusBarColor", function(self, r, g, b)
                     local v = self._portraitVeil
+                    -- 12.2 CHANGE [a color read back from a bar carries no capability]
+                    if v and EllesmereUI.IS_122 == true then v._r, v._g, v._b = r, g, b end
                     if v and v._active then
                         -- A flat fill write; PostUpdateColor's Gradient branch
                         -- sets the veil's Gradient again right after.
@@ -2597,7 +2637,14 @@ do
         else
             return false
         end
-        local color = UnitHealthPercent(unit, true, curve)
+        -- 12.2 CHANGE [UnitHealthPercent grants no Color]: the curve is read
+        -- with the plain percent, the same input the call gives it on live.
+        local color
+        if EllesmereUI.IS_122 == true then
+            color = curve:Evaluate(UnitHealthPercent(unit, true))
+        else
+            color = UnitHealthPercent(unit, true, curve)
+        end
         if not (color and color.GetRGB) then return false end
         local r, g, b = color:GetRGB()
         return true, r, g, b, issecretvalue(r)
@@ -3047,14 +3094,16 @@ function ns.VisUnitDisabled(profile, unitKey)
     return (ef and ef[unitKey] == false) or false
 end
 
-function ns.GetUnitFrameSource(unit)
-    if not db or not db.profile then return "eui" end
-    if ns.VisUnitDisabled(db.profile, unit) then return "hidden" end
-    local fs = db.profile.frameSource and db.profile.frameSource[unit]
+-- p: the profile to read, the active one when not given.
+function ns.GetUnitFrameSource(unit, p)
+    p = p or (db and db.profile)
+    if not p then return "eui" end
+    if ns.VisUnitDisabled(p, unit) then return "hidden" end
+    local fs = p.frameSource and p.frameSource[unit]
     if fs == "blizzard" then
         -- Visibility "never" over Blizzard's frame: we spawn nothing of our own to
         -- hide, so suppressing Blizzard's is the only way to honor it.
-        if ns.VisEffective(db.profile[unit]) == "never" then return "hidden" end
+        if ns.VisEffective(p[unit]) == "never" then return "hidden" end
         -- ToT/focus-target have no standalone Blizzard frame (native one is a child
         -- of TargetFrame/FocusFrame, lives only while that parent does), so
         -- "blizzard" is honored for them ONLY when the parent is itself on
@@ -3062,11 +3111,11 @@ function ns.GetUnitFrameSource(unit)
         -- The pet likewise: Blizzard's PetFrame is a child of PlayerFrame (its XML
         -- parent), so it is hidden with the player frame we take over.
         if unit == "targettarget" then
-            return ns.GetUnitFrameSource("target") == "blizzard" and "blizzard" or "eui"
+            return ns.GetUnitFrameSource("target", p) == "blizzard" and "blizzard" or "eui"
         elseif unit == "focustarget" then
-            return ns.GetUnitFrameSource("focus") == "blizzard" and "blizzard" or "eui"
+            return ns.GetUnitFrameSource("focus", p) == "blizzard" and "blizzard" or "eui"
         elseif unit == "pet" then
-            return ns.GetUnitFrameSource("player") == "blizzard" and "blizzard" or "eui"
+            return ns.GetUnitFrameSource("player", p) == "blizzard" and "blizzard" or "eui"
         end
         return "blizzard"
     end
@@ -3100,6 +3149,7 @@ function ns.SetUnitFrameSource(unit, source)
     db.profile.frameSource = db.profile.frameSource or {}
     db.profile.frameSource[unit] = source
     db.profile.enabledFrames[unit] = (source ~= "hidden")
+    if unit == "boss" then ns.UF_AskBossFramesReload(true) end
 end
 
 -------------------------------------------------------------------------------
@@ -3163,7 +3213,8 @@ end
 
 -- Blizzard defines DRUID_CAT_FORM on every flavour; the literal is the fallback.
 local function InCatForm()
-    local form = GetShapeshiftFormID and GetShapeshiftFormID() or 0
+    -- (WoW Forever: Cat Form also after a /cancelform + Cat Form macro)
+    local form = EllesmereUI.ShapeshiftFormID() or 0
     return form == (DRUID_CAT_FORM or 1)
 end
 
@@ -3177,6 +3228,68 @@ SpecHasClassPower = function()
     local spec = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization()
     local specID = spec and C_SpecializationInfo.GetSpecializationInfo(spec)
     return specID and entry[specID] ~= nil
+end
+
+-- The player's class resource in the current spec: power type (nil = none), count, mode.
+local function OwnClassPower()
+    local _, playerClass = UnitClass("player")
+    local entry = ClassPowerEntry(playerClass)
+    if type(entry) == "table" then
+        local spec = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization()
+        local specID = spec and C_SpecializationInfo.GetSpecializationInfo(spec)
+        entry = specID and entry[specID]
+    end
+    if type(entry) == "table" then return entry[1], entry[2], entry[3] end
+    return entry
+end
+
+do
+    -- Power type -> its key under Colors > Class Resource Colors.
+    local PT = Enum.PowerType
+    local PALETTE_KEY = {
+        [PT.ComboPoints] = "ComboPoints", [PT.Runes] = "Runes", [PT.HolyPower] = "HolyPower",
+        [PT.Chi] = "Chi", [PT.SoulShards] = "SoulShards", [PT.ArcaneCharges] = "ArcaneCharges",
+        [PT.Essence] = "Essence", ICICLES = "Icicles",
+        SOUL_FRAGMENTS_VENGEANCE = "SoulFragments", SOUL_FRAGMENTS_DEVOURER = "SoulFragments",
+        MAELSTROM_WEAPON = "MaelstromWeapon", TIP_OF_THE_SPEAR = "TipOfTheSpear",
+        WHIRLWIND_STACKS = "WhirlwindStacks", SWEEPING_STRIKES = "SweepingStrikes",
+    }
+    -- A stored color at its default is no pick: the color picker and Undo can put one there.
+    local function Picked(key)
+        local own, def = EllesmereUI.GetCustomColorsDB().classResource[key], EllesmereUI.DEFAULT_CLASS_RESOURCE_COLORS[key]
+        return own and (math.abs(own.r - def.r) > 0.002 or math.abs(own.g - def.g) > 0.002
+            or math.abs(own.b - def.b) > 0.002)
+    end
+    -- The Dynamic Colored class resource color: the resource's own color once the player has
+    -- picked one there, else the class's fixed one. Returns r, g, b, picked.
+    function ns.UF_ClassResourceColor()
+        local key = PALETTE_KEY[OwnClassPower() or ""]
+        if key and Picked(key) then
+            local c = EllesmereUI.GetClassResourceColor(key)
+            return c.r, c.g, c.b, true
+        end
+        local _, class = UnitClass("player")
+        local c = EllesmereUI.GetResourceColor(class) or EllesmereUI.GetClassColor(class)
+        return c.r, c.g, c.b, false
+    end
+end
+
+-- How many pips CreateCustomClassPower (EUI_UnitFrames_ClassPower.lua) builds
+-- for the player's class and spec, whatever the style, for the options preview:
+-- 0 = no class resource; 1, true = one continuous bar instead of pips.
+function ns.UF_ClassPowerCount()
+    local powerType, count, mode = OwnClassPower()
+    if not powerType then return 0 end
+    if mode == "bar" then return 1, true end
+    local live
+    if type(powerType) ~= "string" then
+        live, count = UnitPowerMax("player", powerType), 5
+    elseif powerType == "MAELSTROM_WEAPON" then
+        live = select(2, EllesmereUI.GetMaelstromWeapon())
+    elseif powerType == "WHIRLWIND_STACKS" or powerType == "SWEEPING_STRIKES" then
+        live = _G._EWC and _G._EWC.MaxApps(powerType)
+    end
+    return (live and live > 0) and live or count
 end
 
 -- Main-chunk locals the other EUI_UnitFrames_*.lua files re-import by name.

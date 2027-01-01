@@ -133,6 +133,22 @@ local function BuffIconAlpha(frame, barData, container)
     end
 end
 
+-- Whether an icon a bar just took is to have a Buff Glow and has none yet. The
+-- buff ticker starts it, on the icons it finds on a bar, and it can have made
+-- its last pass before this one placed the icon. barGlow: the bar's Buff Glow
+-- (0 off a buff bar). Glow at Stacks asks for the ticker itself.
+local function GlowOwed(icons, count, barGlow)
+    for i = 1, count do
+        local icon = icons[i]
+        local fd = hookFrameData[icon]
+        if fd and fd.buffGlowActive ~= true and not fd._bgThreshold and icon:IsShown()
+           and (fd._bgVisible or ((fd._bgT or barGlow or 0) > 0 and not icon._isPlaceholderFrame)) then
+            return true
+        end
+    end
+    return false
+end
+
 -- Bars whose Show When Missing icon flipped this pass without their icon list
 -- changing: Phase 2 lays them out in the same pass (the end of the pass
 -- queues any it did not reach).
@@ -199,8 +215,8 @@ local function CollectAndReanchor()
     ---------------------------------------------------------------------------
     for viewerName, defaultBarKey in pairs(VIEWER_TO_BAR) do
         local viewer = _G[viewerName]
+        local isBuff = (defaultBarKey == "buffs")
         if viewer and viewer.itemFramePool and viewer.itemFramePool.EnumerateActive then
-            local isBuff = (defaultBarKey == "buffs")
             for frame in viewer.itemFramePool:EnumerateActive() do
                 if IsFrameIncluded(frame) then
                     allActiveFrames[frame] = true
@@ -290,8 +306,8 @@ local function CollectAndReanchor()
                                         -- cleanup clears that one on frames with no armed
                                         -- cd-state effect, which would ping-pong a relayout
                                         -- every refresh. Skipped under Keep Buffs in Same Place
-                                        -- (every slot reserved; the options row is disabled
-                                        -- there too).
+                                        -- (every slot reserved; the options row stays open
+                                        -- there only to take it off).
                                         local missingMode, belowSec = false, nil
                                         if tbd and not tbd.hidePlaceholderIcon then
                                             local sdMV = ns.GetBarSpellData(targetBar)
@@ -300,6 +316,9 @@ local function CollectAndReanchor()
                                             belowSec = missingMode and tonumber(ssMV.missingShowBelow) or nil
                                         end
                                         local fcMV = FC(frame)
+                                        -- Shown as itself here, not standing in for a cooldown:
+                                        -- the buff bar's own settings reach it again.
+                                        fcMV.replacesCd = nil
                                         -- Also Show Below N Seconds: the buff comes back for its last
                                         -- seconds (ns.MissingShowBelow arms the timer that re-checks it).
                                         local showLow = false
@@ -768,7 +787,8 @@ local function CollectAndReanchor()
                                     AcquireEntry(ph, sid, sid, ph.layoutIndex)
                             end
                         elseif keeps and type(sid) == "number" and sid > 0 and tags[sid]
-                           and not ns._cdmSpecRebuildStale then
+                           and not ns._cdmSpecRebuildStale
+                           and not ns.SpecShowHiddenID(sid, sdInj, injKey) then
                             -- Kept slot: a placeholder of the custom's own (greyed
                             -- or drawn invisible by the existing passes, like an
                             -- inactive Blizzard buff's), keyed "s"..sid by the sort,
@@ -879,6 +899,9 @@ local function CollectAndReanchor()
     local RefreshCDMIconAppearance = ns.RefreshCDMIconAppearance
     local ApplyCDMTooltipState = ns.ApplyCDMTooltipState
 
+    -- Dual Spec: buffs set to the other spec group leave their bar here.
+    if ns._cdmAnyShowSpec then ns.BuffSpecFilterPass(barLists, ReleaseEntries) end
+
     ---------------------------------------------------------------------------
     --  PHASE 2: Process BUFF bars (existing flow, plus injected custom frames)
     ---------------------------------------------------------------------------
@@ -889,6 +912,7 @@ local function CollectAndReanchor()
         ns._cdmBuffOrderDirty = nil
         ns.ReconcileBuffDisplayOrder()
     end
+    local glowOwed = false
     for barKey, list in pairs(barLists) do
         local barData = barDataByKey[barKey]
         if barData and barData.enabled and barData.barType ~= "custom_buff" then
@@ -1106,9 +1130,10 @@ local function CollectAndReanchor()
                     icons[i] = nil
                 end
 
-                -- Conditional layout for buffs (existing iconsChanged detection)
-                local prevCount = container._prevVisibleCount or 0
-                local iconsChanged = count ~= prevCount
+                -- Conditional layout for buffs (existing iconsChanged detection).
+                -- A cleared count (nil) asks for a layout, at 0 icons too: the
+                -- empty layout is what hides the bar's background.
+                local iconsChanged = count ~= container._prevVisibleCount
                 if not iconsChanged and container._prevIconRefs then
                     for idx = 1, count do
                         if container._prevIconRefs[idx] ~= icons[idx] then
@@ -1127,6 +1152,7 @@ local function CollectAndReanchor()
                     if RefreshCDMIconAppearance then RefreshCDMIconAppearance(barKey) end
                     if LayoutCDMBar then LayoutCDMBar(barKey) end
                     if ApplyCDMTooltipState then ApplyCDMTooltipState(barKey) end
+                    glowOwed = glowOwed or GlowOwed(icons, count, barData.buffGlowType)
                     if not container._prevIconRefs then container._prevIconRefs = {} end
                     for idx = 1, count do container._prevIconRefs[idx] = icons[idx] end
                     for idx = count + 1, #container._prevIconRefs do container._prevIconRefs[idx] = nil end
@@ -1235,9 +1261,9 @@ local function CollectAndReanchor()
 
     -- Talent Conditions: a cooldown whose per-spell conditions do not hold this pass is
     -- dropped like an unlearned spell (EllesmereUICdmTalentConditions.lua). A replacement
-    -- buff follows its cooldown's conditions. Session-gated: skipped entirely until some
-    -- spell has a condition.
-    if ns._cdmAnyTalentCond then ns.TalentCondFilterPass(cdFrames) end
+    -- buff follows its cooldown's conditions. Dual Spec's choice is checked in the same
+    -- pass. Session-gated: skipped entirely until some spell has either.
+    if ns._cdmAnyTalentCond or ns._cdmAnyShowSpec then ns.TalentCondFilterPass(cdFrames) end
 
     -- Pre-build claim set for racial/custom spell checks: collect all spellIDs already
     -- claimed by Blizzard frames across all bars. This replaces the O(frames *
@@ -1593,6 +1619,10 @@ local function CollectAndReanchor()
                                 -- reanchor sweep hides the then-stale injected frame.
                                 if not isRacial and not isCustomSpell then
                                     -- Unknown spell, skip
+                                elseif isRacial and not (sd and sd.customSpellIDs and sd.customSpellIDs[sid])
+                                    and ns.IsNativeRacial and ns.IsNativeRacial(sid) then
+                                    -- Blizzard's slot: with its frame gone it shows nothing, never ours.
+                                    -- A racial typed as a Custom Spell ID stays ours.
                                 else
                                     local fkey = barKey .. ":" .. (isRacial and "racial" or "custom") .. ":" .. sid
                                     local f = _presetFrames[fkey]
@@ -1970,7 +2000,9 @@ local function CollectAndReanchor()
     --  this pass. Identity (fc.barKey) stays on the source bar, so per-spell
     --  settings, menus and assignedSpells are untouched. Plan-then-apply from
     --  a pre-move snapshot: diverted frames never re-divert and a bar's cap
-    --  counts only its native frames, independent of bar order.
+    --  counts only its native frames, independent of bar order. An icon a
+    --  Stance Bar hide has taken out of the layout is not counted and stays on
+    --  its own bar.
     ---------------------------------------------------------------------------
     do
         local tagged = ns._cdmOverflowTagged
@@ -1981,6 +2013,9 @@ local function CollectAndReanchor()
                 tagged[f] = nil
             end
         end
+        -- Bars whose overflow is running: an icon of theirs joining or leaving
+        -- the layout queues another pass (ns.SetCdStateShiftHidden).
+        if ns._cdmOverflowBars then wipe(ns._cdmOverflowBars) end
         if ns._cdmAnyOverflowCfg then
             local moves  -- flat pairs: frame, targetKey, frame, targetKey, ...
             for _, bd in ipairs(p.cdmBars.bars) do
@@ -2003,7 +2038,9 @@ local function CollectAndReanchor()
                         -- No-op rule: never divert while any member of this bar has a
                         -- Shift Icons cooldown-state effect (the shift filter changes
                         -- the effective count on a faster, independent cadence than
-                        -- this pass). Two stages: the frame-less assignedSpells scan,
+                        -- this pass). A Stance Bar hide with Shift Icons turns only
+                        -- with the form or stance, so it does not count here. Two
+                        -- stages: the frame-less assignedSpells scan,
                         -- then a frame-scoped walk of the live list -- spillover frames
                         -- (not in assignedSpells) and alias-keyed settings are only
                         -- visible to the same resolution the live shift driver uses, so
@@ -2014,21 +2051,34 @@ local function CollectAndReanchor()
                             for i = 1, #srcList do
                                 local fcS = _ecmeFC[srcList[i]]
                                 if fcS then
-                                    if fcS._cdStateShiftHidden then blocked = true; break end
                                     local ssS = ResolveSpellSettings(srcList[i], fcS.spellID, sdS, bd.key)
-                                    if ns.CdStateShifts(ns.CdStateHideOf(ssS, srcList[i])) then
+                                    if ns.CdStateShifts(ns.CdStateHideOf(ssS, srcList[i]))
+                                       or (ns.PresetHasCdState(srcList[i]) and ns.CdStateShifts(
+                                           ns.CdStateHideOf(ns.GetEffectiveCustomActiveState(fcS.spellID)))) then
                                         blocked = true; break
                                     end
                                 end
                             end
                         end
                         if tOK and not blocked then
-                            if not moves then moves = {} end
-                            for i = cap + 1, #srcList do
-                                moves[#moves + 1] = srcList[i]
-                                moves[#moves + 1] = tKey
+                            if not ns._cdmOverflowBars then ns._cdmOverflowBars = {} end
+                            ns._cdmOverflowBars[bd.key] = true
+                            local shown, kept, total = 0, 0, #srcList
+                            for i = 1, total do
+                                local fS = srcList[i]
+                                local fcS = _ecmeFC[fS]
+                                local out = fcS and fcS._cdStateShiftHidden
+                                if not out then shown = shown + 1 end
+                                if out or shown <= cap then
+                                    kept = kept + 1
+                                    srcList[kept] = fS
+                                else
+                                    if not moves then moves = {} end
+                                    moves[#moves + 1] = fS
+                                    moves[#moves + 1] = tKey
+                                end
                             end
-                            for i = #srcList, cap + 1, -1 do srcList[i] = nil end
+                            for i = total, kept + 1, -1 do srcList[i] = nil end
                         end
                     end
                 end
@@ -2099,12 +2149,13 @@ local function CollectAndReanchor()
                         local wantRev = ((fcRv and fcRv.isHostedBuff)
                             or (fdRv and fdRv._isBuffViewerFrame)
                             or frame._isPlaceholderFrame) and true or false
-                        wantRev = ns.EffectiveReverseSwipe(frame, barKey, wantRev)
+                        local setKey = ns.CdmSettingsBar(frame, barKey)
+                        wantRev = ns.EffectiveReverseSwipe(frame, setKey, wantRev)
                         if fdRv and fdRv._revKind ~= wantRev then
                             fdRv._revKind = wantRev
                             frame.Cooldown:SetReverse(wantRev)
                         end
-                        local hcd = ns.CdmDurationHideFor(frame, barKey, hideCDText)
+                        local hcd = ns.CdmDurationHideFor(frame, setKey, hideCDText)
                         if ns.CdmShouldHideCountdown then hcd = ns.CdmShouldHideCountdown(frame, hcd) end
                         frame.Cooldown:SetHideCountdownNumbers(hcd)
                     end
@@ -2129,7 +2180,9 @@ local function CollectAndReanchor()
                         -- click-through set by SetFrameClickThrough.
                         local isCursorBar = container and container._mouseTrack
                         local bdHover = barDataByKey and barDataByKey[barKey]
-                        if bdHover and bdHover.showTooltip and not isCursorBar then
+                        local shiftHiddenFC = _ecmeFC[frame]
+                        if bdHover and bdHover.showTooltip and not isCursorBar
+                           and not (shiftHiddenFC and shiftHiddenFC._cdStateShiftHidden) then
                             frame:EnableMouse(true)
                             if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
                             if frame.EnableMouseMotion then frame:EnableMouseMotion(true) end
@@ -2192,9 +2245,9 @@ local function CollectAndReanchor()
                 -- previous reanchor. During rotation spam, OnCooldownIDSet fires per
                 -- spell cast and queues a reanchor at the 0.2s throttle; the vast
                 -- majority of those reanchors produce the exact same icon list and
-                -- don't need the full layout pipeline re-run.
-                local prevCount = container._prevVisibleCount or 0
-                local iconsChanged = newCount ~= prevCount
+                -- don't need the full layout pipeline re-run. A cleared count
+                -- (nil) asks for a layout, at 0 icons too, as in Phase 2.
+                local iconsChanged = newCount ~= container._prevVisibleCount
                 if not iconsChanged and container._prevIconRefs then
                     for idx = 1, newCount do
                         if container._prevIconRefs[idx] ~= icons[idx] then
@@ -2208,6 +2261,7 @@ local function CollectAndReanchor()
                     RefreshCDMIconAppearance(barKey)
                     LayoutCDMBar(barKey)
                     ApplyCDMTooltipState(barKey)
+                    glowOwed = glowOwed or GlowOwed(icons, newCount, 0)
                     if not container._prevIconRefs then container._prevIconRefs = {} end
                     for idx = 1, newCount do container._prevIconRefs[idx] = icons[idx] end
                     for idx = newCount + 1, #container._prevIconRefs do
@@ -2317,7 +2371,10 @@ local function CollectAndReanchor()
         else
             local efd = hookFrameData[frame]
             if efd then efd._cdmAnchor = nil end
+            -- Dual Spec: a buff hidden in this spec group is parked like any
+            -- other unclaimed icon, not left where Blizzard draws it.
             local vf = frame.viewerFrame
+            if ns._specParked and ns._specParked[frame] then vf = nil end
             if vf == barViewer then
                 -- Bar viewer frame: skip entirely when using Blizzard tracked bars
                 local pp = ECME.db and ECME.db.profile
@@ -2410,7 +2467,9 @@ local function CollectAndReanchor()
     if ns.ReapplyOverrideRanges then ns.ReapplyOverrideRanges() end
     -- A settings apply asked for one buff ticker pass after the placement it
     -- queued (_ECME_Apply): the placeholders shown here take Desaturate Off CD.
-    if ns._btDirtyOnPlace then
+    -- So does an icon placed above that is to glow.
+    local settingsPass = EllesmereUI._cdmRebuilding or ns._btDirtyOnPlace
+    if ns._btDirtyOnPlace or glowOwed then
         ns._btDirtyOnPlace = nil
         ns._btDirty = true
         if ns.ArmBuffTicker then ns.ArmBuffTicker() end
@@ -2462,7 +2521,8 @@ local function CollectAndReanchor()
             local reseedKey = specKey .. "|" .. tostring(layoutID or "?")
             if not ns._reseededSpecsSession[reseedKey] then
                 ns._reseededSpecsSession[reseedKey] = true
-                ns.ReseedAssignedSpellsFromLiveIcons(true)
+                -- No racial marks in a spec swap: the viewers can still serve the outgoing spec.
+                ns.ReseedAssignedSpellsFromLiveIcons(true, ns._cdmSpecRebuildStale)
                 -- NO drop pass here, EVER (field data loss, 8.8.7 -> fixed
                 -- 8.8.8): this tail runs synchronously inside the spec-swap
                 -- rebuild with the store key already flipped to the incoming
@@ -2493,7 +2553,9 @@ local function CollectAndReanchor()
         end
     end
 
-    if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate() end
+    -- Bar Glows follow the icons this pass placed. Lit ones keep running unless
+    -- a rebuild or a settings apply (options, spec, profile) came before it.
+    if ns.RequestBarGlowUpdate then ns.RequestBarGlowUpdate(not settingsPass) end
 
     -- Authoritative final layout pass. Set by CDMFinishSetup (login) and
     -- ProcessSpecChange (spec swap). Gated on ns._spellsReadyForApply so it only
@@ -2534,7 +2596,9 @@ local function CollectAndReanchor()
             -- A repopulate queued through EllesmereUI.RequestCDMRepopulate: this
             -- is the settled point for the live spec, and outside the reanchor,
             -- which the repopulate's own rebuild runs again.
-            if ns.RunQueuedRepopulate then ns.RunQueuedRepopulate() end
+            if ns.RunQueuedRepopulate then
+                ns.RunQueuedRepopulate()
+            end
         end)
     else
         -- Routine reanchor (icon churn, mob death, etc.) -- still clear
@@ -2587,6 +2651,11 @@ local function CollectAndReanchor()
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
     -- WoW Forever Mages: the Frigid Power Glow follows the icons this pass placed.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
+    -- WoW Forever Shamans: Fire Nova reads unusable with no Fire totem down
+    -- (EUI_CDM_ForeverFireNova.lua) on the icons this pass placed.
+    if ns.CDM_FireNovaSync then ns.CDM_FireNovaSync() end
+    -- WoW Forever: the Recently Bandaged wait is followed while a bandage icon is placed.
+    if ns.CDM_BandageSync then ns.CDM_BandageSync() end
     -- Tracking Bars: a spell change's owed re-sync, once Blizzard's viewers settled.
     if ns.TBBDecimals_PayOwed then ns.TBBDecimals_PayOwed() end
 end
@@ -2605,8 +2674,7 @@ function ns.MissingFlip(frame, fc, hide)
         local bd = barDataByKey[bk]
         if bd then BuffIconAlpha(frame, bd, cdmBarFrames[bk]) end
     end
-    ns.QueueShiftLayout(bk)
-    ns.ApplyCDMTooltipState(bk)
+    ns.QueueShiftLayout(bk)  -- also re-applies the bar's tooltip state
     ns._btDirty = true
     if ns.ArmBuffTicker then ns.ArmBuffTicker() end
 end

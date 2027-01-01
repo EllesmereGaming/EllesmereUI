@@ -1,16 +1,17 @@
-## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 16001
+## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Blizzard Skins+
 ## Category: |cff0cd29fEllesmere|rUI
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 10.0.7
+## Version: 10.2.9
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB, EllesmereUIDragonRidingDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 
 # Main Luas
 Core\EUI_BlizzardSkin_Core.lua
+Core\EUI_BlizzardSkin_Borders.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipSkin.lua
 Frames\Unmigrated\EUI_BlizzardSkin_Dialogs.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipAnchor.lua
@@ -35,7 +36,10 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_MerchantBulkBuy.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_MailAlts.lua
 # WoW Forever only: plain window treatment + stats sidebar for the character sheet
 Frames\Unmigrated\EllesmereUIBlizzardSkin_CharacterSheetForever.lua
-# WoW Forever only: the stock friends list under the standard window treatment
+# Friends List: the Social window, the card's settings, then each client's own friends window
+Frames\EUI_BlizzardSkin_SocialUI.lua
+Frames\EUI_BlizzardSkin_FriendsCard.lua
+Frames\EUI_BlizzardSkin_FriendsFrame.lua [AllowLoadGameType standard]
 Frames\Unmigrated\EllesmereUIBlizzardSkin_FriendsForever.lua
 # WoW Forever only: the vanilla Looking For Group window (LFGParentFrame)
 Frames\Unmigrated\EllesmereUIBlizzardSkin_GroupFinderForever.lua
@@ -49,6 +53,12 @@ Frames\Unmigrated\EllesmereUIBlizzardSkin_StableForever.lua
 Frames\Unmigrated\EllesmereUIBlizzardSkin_KeyringForever.lua
 # WoW Forever only: the world refresh timer toast (ShardTransferImminentFrame), its skin and Unlock Mode box
 Frames\EUI_BlizzardSkin_ShardTransfer.lua
+# Both clients: the flight master maps (TaxiFrame, FlightMapFrame)
+Frames\EUI_BlizzardSkin_FlightMap.lua
+# Both clients: Profession Tabs (profession tabs, recipe rows, Most profitable and Unlearned lists, skill-up panel) and its per-client breakpoint data
+Frames\EUI_BlizzardSkin_ProfessionTabsDataForever.lua [AllowLoadGameType camelot]
+Frames\EUI_BlizzardSkin_ProfessionTabsDataRetail.lua [AllowLoadGameType standard]
+Frames\EUI_BlizzardSkin_ProfessionTabs.lua
 Core\EUI_BlizzardSkin_SkinAPI.lua
 
 # Options

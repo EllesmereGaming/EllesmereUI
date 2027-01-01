@@ -6,7 +6,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  context menu and static popup reskinning (EUI_BlizzardSkin_*.lua).
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and EllesmereUI.FriendsList and EllesmereUI.CreateQuantityDialog and EllesmereUI.QuantityDialogHasLayoutControls and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.SetBorderPixelSampling and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.RealmRulesetSuffix and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundedStyleOK and EllesmereUI.Motion and EllesmereUI.SquareBorderStyle and EllesmereUI.AttachSmoothScrollbar) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (FriendsForever reads the parent's friends kit and starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads a WoW Forever friend's ruleset through its RealmRulesetSuffix, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField; the Skyriding bars' fills and the Timer Bars' background paint their Gradients through the parent's Gradient painter, and the popup, menu, Timer Bars and Loot Window borders theirs through its GetBorderGradientPainter, their End modes through its GradientEndColor; the window skins, the popups and game menu, the Loot Window border and the Skyriding bars round through RoundCorners on the styles RoundedStyleOK names; the window engine's shell windows fade in through the parent's Relaxed Animations engine, Motion; the window and popup buttons square their Pixels border with Rounded Buttons off through SquareBorderStyle)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.FriendsKit and (EUI_CLIENT_FOREVER ~= true or EllesmereUI.FriendsList) and EllesmereUI.CreateQuantityDialog and EllesmereUI.QuantityDialogHasLayoutControls and EllesmereUI.CreateFlatCheckboxArt and EllesmereUI.SetBorderPixelSampling and EllesmereUI.NewFrameData and EllesmereUI.GetFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.MailContacts and EllesmereUI.MailContacts.IsHidden and EllesmereUI.MailContacts.SetHidden and EllesmereUI.BorderPlacement and EllesmereUI.RoundCorners and EllesmereUI.RoundAuraCorners and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.FitFactionArt and EllesmereUI.SetFactionArt and EllesmereUI.RegisterPxReapply and EllesmereUI.MakeRoundedBorder and EllesmereUI.Chars and EllesmereUI.CharEntry and EllesmereUI.CharGUID and EllesmereUI.ForgetCharField and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundedStyleOK and EllesmereUI.Motion and EllesmereUI.SquareBorderStyle and EllesmereUI.AttachSmoothScrollbar and EllesmereUI.UnitShownLevel and EllesmereUI.RoundedResized and EllesmereUI._IsItemKnown and EllesmereUI._IsKnownItemTooltip and EllesmereUI._IsKnownItemsTintEnabled and EllesmereUI._KNOWN_ITEM_COLOR and EllesmereUI.CoinString) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the vendor's Flag/Hide Owned Items and known-item tint ask the parent's known-item lookup, EllesmereUI_KnownItems.lua): a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the friends windows read the parent's friends kit and WoW Forever's starts its custom friends list, Merchant Bulk Buy its quantity window; the tooltip lines, chat bubbles, mail alt list, the window packs' names and mail lines and the WoW Forever friends and Looking For Group texts that show other players' writing take the parent's font families, the tooltip skin sizes Blizzard's shared tooltip font objects through its SetFontObjectFace, the mail alt list reads who can be mailed and how far mail reaches them from its MailContacts and keeps its ignored characters through MailContacts.IsHidden and SetHidden, the engine aura tooltip's border takes the parent's border placement, and the Timer Bars reskin rounds its bars with the parent's rounded corners, the tooltip skin's Rounded Corners its outline through MakeRoundedBorder; its per-character data is in the parent's roster: Chars, CharEntry, CharGUID, ForgetCharField; the Skyriding bars' fills and the Timer Bars' background paint their Gradients through the parent's Gradient painter, and the popup, menu, Timer Bars and Loot Window borders theirs through its GetBorderGradientPainter, their End modes through its GradientEndColor; the window skins, the popups and game menu, the Loot Window border and the Skyriding bars round through RoundCorners on the styles RoundedStyleOK names; the window engine's shell windows fade in through the parent's Relaxed Animations engine, Motion; the window and popup buttons square their Pixels border with Rounded Buttons off through SquareBorderStyle; the tooltip level line reads the shown level through UnitShownLevel; a window or popup ring rounded before Blizzard laid it out fits again on a resize through RoundedResized; the Skyriding Whirling Surge icon rounds through RoundAuraCorners and refits after a UI scale change through RegisterPxReapply; the merchant bulk buy cost reads CoinString; the Loss of Control icon crops through CropHeight and CropTexCoords; the capture bars' crests are FitFactionArt and SetFactionArt's)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -18,8 +18,11 @@ local FFD, GetFFD = EllesmereUI.NewFrameData()
 --  the on/off source of truth (key false = "off"; a STOCK_WINDOWS key is "off"
 --  until it is true); blizzWindowSkinStyles only
 --  records WHICH style an enabled window uses (nil = "eui"). "blizzard" is the
---  Character Sheet's Blizz Default: Blizzard's own sheet with the EllesmereUI
---  stats, slot text and socket panel. Its "off" leaves the sheet untouched.
+--  Blizz Default of the cards that keep a look of their own there (STYLE_CARDS):
+--  the Character Sheet's is Blizzard's own sheet with the EllesmereUI stats, slot
+--  text and socket panel, the retail Friends List's is Blizzard's window with the
+--  class icon, class-colored name and region mark on its rows. "off" leaves
+--  either window untouched.
 -------------------------------------------------------------------------------
 local WINDOW_ENABLE_KEYS = {
     charsheet       = "themedCharacterSheet",
@@ -71,6 +74,8 @@ local WINDOW_ENABLE_KEYS = {
     playerchoice    = "reskinPlayerChoice",
     trade           = "reskinTrade",
     flagcarrier     = "reskinFlagCarriers",
+    flightmap       = "reskinFlightMap",
+    pvpscoreboard   = "reskinPVPScoreboard",
 }
 -- WoW Forever's own windows: the bag bar, Progress Legacy, Pet Stable, keyring and world refresh timer skins exist only there.
 if EllesmereUI.IS_FOREVER then
@@ -92,6 +97,10 @@ local function EnabledValue(winKey, v)
     if STOCK_WINDOWS[winKey] then return v == true end
     return v ~= false
 end
+-- The cards with a Blizz Default style of their own, and the field each one's
+-- style takes in a look's slot (SwapWindowSkinStyle).
+local STYLE_CARDS = { charsheet = "charsheetStyle" }
+if not EllesmereUI.IS_FOREVER then STYLE_CARDS.socialui = "socialuiStyle" end
 -- What "on" is stored as: nil (the install default) or, for a stock window, true.
 local function OnValue(winKey)
     if STOCK_WINDOWS[winKey] then return true end
@@ -134,13 +143,12 @@ do
         -- card follows the vote; its off stays, the card at Blizz Default.
         { marker = "gameMenuStyleSeeded", keys = { "gamemenu" },
           prep = function(db) if db.reskinGameMenu == true then db.reskinGameMenu = nil end end },
+        { marker = "flightMapStyleSeeded", keys = { "flightmap" } },
+        { marker = "pvpScoreboardStyleSeeded", keys = { "pvpscoreboard" } },
     }
-    -- Retail only: this shipment is when the Friends List card started
-    -- skinning retail's friends window. WoW Forever's card has driven its own
-    -- friends skin since that file shipped, so those accounts stay as set.
-    if not EllesmereUI.IS_FOREVER then
-        BATCHES[#BATCHES + 1] = { marker = "socialLegacySkinSeeded", keys = { "socialui" } }
-    else
+    -- (The Friends List card takes no vote: friends_list_into_window_skins_v1
+    -- in EllesmereUI_Migration.lua sets it from the old Friends List module.)
+    if EllesmereUI.IS_FOREVER then
         -- WoW Forever: the shipment where the LFG Menu card began skinning
         -- that client's Looking For Group window.
         BATCHES[#BATCHES + 1] = { marker = "foreverLfgSkinSeeded", keys = { "lfg" } }
@@ -167,7 +175,7 @@ do
             -- A window that starts at Blizz Default says nothing of the
             -- player's taste.
             if not isNew[winKey] and not STOCK_WINDOWS[winKey] then
-                -- A Blizz Default character sheet keeps Blizzard's look.
+                -- A Blizz Default style keeps Blizzard's look.
                 if EllesmereUIDB[ek] == false or (styles and styles[winKey] == "blizzard") then
                     off = off + 1
                 elseif styles and styles[winKey] == "modern" then
@@ -259,6 +267,48 @@ do
         styles.charsheet = "blizzard"
     end
 
+    -- Retail, one time (friendsListOnly, EllesmereUI_FriendsMove.lua): this
+    -- module was off on every character and is on now for its Friends List card
+    -- alone, so every other part starts off: each window, the tooltips, popups
+    -- and menus, the queue popup, the widget bars, other addons' skins, the HUD
+    -- reskins, the card extras that run without their card, the Skyriding HUD and
+    -- the chat bubbles. Detailed tooltips stay as the game has them. A whole-UI
+    -- look the player is on keeps its record; the others start from this.
+    -- Turned on by the player while the request is still "pending", it comes up whole.
+    local function KeepFriendsListAlone(db)
+        local alone = db.friendsListOnly == true
+        db.friendsListOnly = nil
+        if not alone then return end
+        local off = {}
+        for winKey, ek in pairs(WINDOW_ENABLE_KEYS) do
+            if winKey ~= "socialui" then
+                db[ek] = false
+                if winKey ~= "charsheet" and winKey ~= "inspect" then off[ek] = false end
+            end
+        end
+        db.customTooltips, db.reskinPopupsMenus = false, false
+        db.reskinQueuePopup, db.reskinWidgetBars = false, false
+        db.thirdPartySkinsOff = true
+        for _, k in ipairs({ "reskinTimerBars", "reskinExtraActionButton", "reskinVehicleLeaveButton",
+                             "reskinQueueButton", "reskinLossOfControl", "reskinGhostFrame",
+                             "reskinCaptureBars", "mailAltList", "merchantBulkBuy", "lfgRememberRoles" }) do
+            db[k] = nil
+        end
+        db.uberTooltipsManual = true
+        db.uberTooltips = C_CVar.GetCVar("UberTooltips") == "1"
+        for _, p in pairs(type(db.profiles) == "table" and db.profiles or {}) do
+            if type(p) == "table" then
+                p.disableWindowSkins = nil  -- would take the card down too
+                if type(p.chatBubbles) == "table" then p.chatBubbles.enabled = false end
+                local hud = type(p.addons) == "table" and p.addons.EllesmereUIDragonRiding
+                if type(hud) == "table" then hud.enabled = false end
+            end
+        end
+        local look = EllesmereUI.ProfileWindowSkinLook(EllesmereUI.GetActiveProfileData(), db.fonts)
+        db.windowSkinsStockSeeded = nil
+        db.windowSkinStyleSlots = look and look ~= "eui" and { active = look, eui = off } or nil
+    end
+
     local seedFrame = CreateFrame("Frame")
     seedFrame:RegisterEvent("ADDON_LOADED")
     -- Registered here, first among this addon's frames, so the login pass
@@ -274,6 +324,7 @@ do
         if name ~= ADDON_NAME then return end
         self:UnregisterEvent("ADDON_LOADED")
         if not EllesmereUIDB then EllesmereUIDB = {} end
+        KeepFriendsListAlone(EllesmereUIDB)
         for _, batch in ipairs(BATCHES) do SeedBatch(batch.marker, batch.keys, batch.prep) end
         AdoptLegacyWindowLook(EllesmereUIDB)
         AdoptCharSheetCardStyle(EllesmereUIDB)
@@ -291,7 +342,12 @@ function EllesmereUI.GetBlizzWindowStyle(winKey)
     if ek and not EnabledValue(winKey, EllesmereUIDB and EllesmereUIDB[ek]) then return "off" end
     local styles = EllesmereUIDB and EllesmereUIDB.blizzWindowSkinStyles
     local s = styles and styles[winKey]
-    if s == "blizzard" then return s end
+    if s == "blizzard" then
+        -- WoW Forever's Friends List card has no such style: a retail pick that
+        -- came with a profile string is its Blizz Default, "off".
+        if winKey == "socialui" and not STYLE_CARDS.socialui then return "off" end
+        return s
+    end
     return "eui"
 end
 
@@ -336,7 +392,7 @@ function EllesmereUI.GetThirdPartySkinStyle()
         -- The inspect sheet renders in the character sheet's style: one vote.
         if winKey ~= "inspect" then
             local s = EllesmereUI.GetBlizzWindowStyle(winKey)
-            -- A Blizz Default character sheet wears no skin: it votes like
+            -- A card on its Blizz Default style wears no skin: it votes like
             -- a window that is off.
             if s == "blizzard" then s = "off" end
             if s == "off" and not killed and euiSlot and EnabledValue(winKey, euiSlot[ek]) then
@@ -349,6 +405,24 @@ function EllesmereUI.GetThirdPartySkinStyle()
         end
     end
     return (modern > eui) and "modern" or "eui"
+end
+
+-- Windows of ours with no card of their own (Simple Loot Council's) follow the
+-- window skins as a whole: "off" under the kill switch or while more cards
+-- stand at Blizz Default or off than wear a skin (Blizzard Style and Classic
+-- WoW UI put every card there), else the shared background third-party skins
+-- take ("eui" or "modern"). A card that starts at Blizz Default casts no vote.
+-- Defined only while this module loads: callers test for it.
+function EllesmereUI.CardlessWindowStyle()
+    if EllesmereUI.BlizzWindowSkinsKilled() then return "off" end
+    local off, on = 0, 0
+    for winKey in pairs(WINDOW_ENABLE_KEYS) do
+        if winKey ~= "inspect" and not STOCK_WINDOWS[winKey] then
+            if EllesmereUI.GetBlizzWindowStyle(winKey) == "eui" then on = on + 1 else off = off + 1 end
+        end
+    end
+    if off > on then return "off" end
+    return EllesmereUI.GetThirdPartySkinStyle()
 end
 
 -- Turn off every window reskin at once (feature-intro popup's "Disable"). Writes explicit
@@ -370,22 +444,19 @@ end
 -- Blizz Default; the EllesmereUI look and WoW Forever put every one back to
 -- its default (on), the character sheet on its EllesmereUI skin -- except
 -- that WoW Forever keeps the micro menu and the bag bar at Blizz Default, and
--- no look turns on a window that starts there (STOCK_WINDOWS). The Friends List window rides them whatever the
--- Friends module's state (its pack stands down by itself under a stock
--- Friends style), so a key saved in one swap is always loaded back in the
--- next. A slot holds on/off booleans; a window a slot never recorded (one
+-- no look turns on a window that starts there (STOCK_WINDOWS). A slot holds on/off booleans; a window a slot never recorded (one
 -- added later) takes the look's first-visit value. Styles
 -- (blizzWindowSkinStyles) are never touched, so a window turned back on keeps
--- its skin -- except the character sheet's, which the slots carry as
--- `charsheetStyle`: Blizz Default is a style there (Blizzard Style's and
--- Classic WoW UI's first visit), and its Off (with the inspect sheet riding
--- its card) stays out of the slots, so a sheet turned off stays off in every
--- look. A one-way seed record from before the slots
+-- its skin -- except the character sheet's and the retail Friends List's,
+-- which the slots carry as `charsheetStyle` and `socialuiStyle`: Blizz Default
+-- is a style there (Blizzard Style's and Classic WoW UI's first visit), and
+-- their Off (with the inspect sheet riding the character sheet's) stays out of
+-- the slots, so such a window turned off stays off in every look. A one-way seed record from before the slots
 -- (windowSkinsStockSeeded) converts on the first swap: its windows were on
 -- under the EllesmereUI look, and legacyStock names the look it belongs to.
 -- dryRun: only report whether the whole UI's window look would change.
 local function WindowInSlots(winKey)
-    return winKey ~= "charsheet" and winKey ~= "inspect"
+    return not STYLE_CARDS[winKey] and winKey ~= "inspect"
 end
 -- The looks whose first visit skins the windows (winKey nil: the look as a
 -- whole). WoW Forever leaves the micro menu and the bag bar at Blizz Default,
@@ -425,7 +496,9 @@ function EllesmereUI.SwapWindowSkinStyle(to, dryRun, legacyStock)
     for winKey, ek in pairs(WINDOW_ENABLE_KEYS) do
         if WindowInSlots(winKey) then out[ek] = EnabledValue(winKey, EllesmereUIDB[ek]) end
     end
-    out.charsheetStyle = (styles and styles.charsheet) or "eui"
+    for winKey, field in pairs(STYLE_CARDS) do
+        out[field] = (styles and styles[winKey]) or "eui"
+    end
     slots[from] = out
     local saved = slots[to]
     if type(saved) ~= "table" then saved = nil end
@@ -439,36 +512,38 @@ function EllesmereUI.SwapWindowSkinStyle(to, dryRun, legacyStock)
             if v then EllesmereUIDB[ek] = OnValue(winKey) else EllesmereUIDB[ek] = false end
         end
     end
-    -- The character sheet's style. A look's first visit (or a slot saved
-    -- before the sheet rode them): Blizz Default on Blizzard Style and
-    -- Classic WoW UI; on the EllesmereUI look and WoW Forever a Blizz Default
-    -- goes back to the EllesmereUI skin and any other pick stays.
-    local cs = saved and saved.charsheetStyle
+    -- The style cards. A look's first visit (or a slot saved before the card
+    -- rode them): Blizz Default on Blizzard Style and Classic WoW UI; on the
+    -- EllesmereUI look and WoW Forever a Blizz Default goes back to the
+    -- EllesmereUI skin and any other pick stays.
     local legacy = EllesmereUIDB.blizzWindowLegacyBackgrounds
     if legacy then
         legacy.sheetLooks = legacy.sheetLooks or {}
         legacy.sheetLooks[from] = legacy.charsheet
-        if cs then
+        if saved and saved.charsheetStyle then
             legacy.charsheet = legacy.sheetLooks[to] == true
         elseif not LookSkinsWindows(to) or (styles and styles.charsheet == "blizzard") then
             legacy.charsheet = false
         end
     end
-    if cs == nil then
-        if not LookSkinsWindows(to) then
-            cs = "blizzard"
-        elseif styles and styles.charsheet == "blizzard" then
-            cs = "eui"
+    for winKey, field in pairs(STYLE_CARDS) do
+        local pick = saved and saved[field]
+        if pick == nil then
+            if not LookSkinsWindows(to) then
+                pick = "blizzard"
+            elseif styles and styles[winKey] == "blizzard" then
+                pick = "eui"
+            end
         end
-    end
-    if cs == "eui" then
-        if styles then styles.charsheet = nil end
-    elseif cs then
-        if not styles then
-            styles = {}
-            EllesmereUIDB.blizzWindowSkinStyles = styles
+        if pick == "eui" then
+            if styles then styles[winKey] = nil end
+        elseif pick then
+            if not styles then
+                styles = {}
+                EllesmereUIDB.blizzWindowSkinStyles = styles
+            end
+            styles[winKey] = pick
         end
-        styles.charsheet = cs
     end
     slots.active = to
     return true
@@ -479,14 +554,14 @@ end
 -- swapped the windows to that look). on: every window as the look's own
 -- first visit skins it -- the EllesmereUI look's, or under the WoW Forever
 -- look that look's, which leaves the micro menu and the bag bar at Blizz
--- Default (FOREVER_STOCK) -- with the character sheet and the inspect sheet
--- on their EllesmereUI skin. off: every card at Blizz Default, as a stock
--- look's first visit leaves it: the character sheet on Blizzard's own sheet
--- with the EllesmereUI stats and slot text, its own On/Off untouched. A window
+-- Default (FOREVER_STOCK) -- with the style cards (STYLE_CARDS) and the inspect
+-- sheet on their EllesmereUI skin. off: every card at Blizz Default, as a stock
+-- look's first visit leaves it: a style card on its Blizz Default style, its
+-- own On/Off untouched. A window
 -- that starts at Blizz Default (STOCK_WINDOWS: Flag Carriers) is left as it is
 -- by on and set to Blizz Default by off. A key is written only when its
--- window's on/off changes, and only the enable keys and the character sheet's
--- style are written, so the pick belongs to the look in use and banks into
+-- window's on/off changes, and only the enable keys and the style cards'
+-- styles are written, so the pick belongs to the look in use and banks into
 -- its slot at the next whole-UI switch (SwapWindowSkinStyle); nothing new is
 -- saved. Skins install at load: the caller reloads. Returns true when
 -- anything changed.
@@ -506,8 +581,8 @@ function EllesmereUI.SetAllBlizzWindowSkins(on)
     end
     for winKey, ek in pairs(WINDOW_ENABLE_KEYS) do
         if not WindowInSlots(winKey) then
-            -- The character and inspect sheets: on with every other window;
-            -- off keeps their On/Off (the sheet's Blizz Default is its style).
+            -- The style cards and the inspect sheet: on with every other window;
+            -- off keeps their On/Off (their Blizz Default is a style).
             if on then Set(winKey, ek, true) end
         elseif not (on and STOCK_WINDOWS[winKey]) then
             Set(winKey, ek, on and LookSkinsWindows(look, winKey))
@@ -515,18 +590,19 @@ function EllesmereUI.SetAllBlizzWindowSkins(on)
     end
     local styles = db.blizzWindowSkinStyles
     if type(styles) ~= "table" then styles = nil end
-    if on then
-        if styles and styles.charsheet == "blizzard" then
-            styles.charsheet = nil
+    for winKey in pairs(STYLE_CARDS) do
+        local stock = styles ~= nil and styles[winKey] == "blizzard"
+        if on and stock then
+            styles[winKey] = nil
+            changed = true
+        elseif not on and not stock then
+            if not styles then
+                styles = {}
+                db.blizzWindowSkinStyles = styles
+            end
+            styles[winKey] = "blizzard"
             changed = true
         end
-    elseif not (styles and styles.charsheet == "blizzard") then
-        if not styles then
-            styles = {}
-            db.blizzWindowSkinStyles = styles
-        end
-        styles.charsheet = "blizzard"
-        changed = true
     end
     return changed
 end
@@ -565,6 +641,18 @@ function EllesmereUI.ReconcileWindowSkinLook()
     local prof = EllesmereUI.GetActiveProfileData()
     local look = EllesmereUI.ProfileWindowSkinLook(prof, db.fonts)
     if look then EllesmereUI.SwapWindowSkinStyle(look, false, look ~= "eui" and look or nil) end
+end
+
+-- Standalone builds only: a brand-new WoW Forever account starts on the windows
+-- the setup wizard's preselected style gives that client, WoW Forever's own look:
+-- every window skinned but the micro menu and the bag bar (FOREVER_STOCK). The
+-- look is recorded in the profile, so the Style page and a switch there find it.
+if EllesmereUI._IS_STANDALONE and EllesmereUI.IS_FOREVER and not EllesmereUI._FRIENDS_ONLY then
+    EllesmereUI.OnFreshStandalone(function(Module)
+        Module(ADDON_NAME)   -- makes the active profile
+        EllesmereUI.GetActiveProfileData().windowSkinLook = "forever"
+        EllesmereUI.SwapWindowSkinStyle("forever")
+    end)
 end
 
 -- Main-chunk locals the EUI_BlizzardSkin_*.lua files re-import by name.

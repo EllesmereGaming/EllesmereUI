@@ -6,7 +6,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Secret-value-safe absorb shields matching UnitFrames visuals.
 -------------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.TextTags and EllesmereUI.TextTags.Sample and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.PREVIEW_ROSTER and EllesmereUI.SetLeftClickTarget and EllesmereUI.GetSecureTargetMacro and EllesmereUI.ForeverFamilyAura and EllesmereUI.RoundAuraOverlay and EllesmereUI.RoundedAttach and EllesmereUI.GetBorderGradientPainter and EllesmereUI.PaintBorderGradientSpan and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.Motion and EllesmereUI.SpecOverrides_OverrideTileBlock and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.CropRow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard raid and party frame suppression hides and scales through the parent's HideFrame and SetFrameScale, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, the custom text preview its TextTags.Sample, and the Name Format asks its UnitNameFormat, and the [name:last] and [target:last] tags its OwnSurnameHidden, and the texts that show names take their font family through its ApplyModuleFontFamily and SetFontFamily, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the preview names its members from its PREVIEW_ROSTER, and the unit buttons' left-click target comes from its SetLeftClickTarget, and click casting's target bindings take their macro from its GetSecureTargetMacro, and the WoW Forever Missing Buffs indicator reads a member's buffs through its ForeverFamilyAura, and the filter and pandemic borders of rounded aura icons round through its RoundAuraOverlay, and the Health Bar Color, Background Color and dispel overlay tints join a rounded frame through its RoundedAttach, and a gradient cell or Player Group Label border takes its painter from its GetBorderGradientPainter and Compact Mode's dividers their share of it through its PaintBorderGradientSpan; the health fill, background, power fill and status color Gradients paint through its Gradient, and the border, health fill, background and Player Group Label border Gradients' End modes take their color from its GradientEndColor; the Debuff Manager's and the Buff Manager's Cropped Icons take their height and texcoords from its CropFactor and CropTexCoords, and the Buff Manager's Adjust Crop row is its CropRow; the threat border and the ready check icon register for Relaxed Animations with its Motion; the Buff and Debuff Manager sidebars' Overrides tiles ask its SpecOverrides_OverrideTileBlock whether a group can apply to the current spec)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.SetFrameScale and EllesmereUI.HideFrame and EllesmereUI._Pool and EllesmereUI.NewFrameData and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.TextTags and EllesmereUI.TextTags.Sample and EllesmereUI.UnitNameFormat and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.UIScaledAlpha and EllesmereUI.OnUIAlphaChanged and EllesmereUI.PREVIEW_ROSTER and EllesmereUI.SetLeftClickTarget and EllesmereUI.GetSecureTargetMacro and EllesmereUI.ForeverFamilyAura and EllesmereUI.RoundAuraOverlay and EllesmereUI.RoundedAttach and EllesmereUI.GetBorderGradientPainter and EllesmereUI.PaintBorderGradientSpan and EllesmereUI.Gradient and EllesmereUI.GradientEndColor and EllesmereUI.Motion and EllesmereUI.SpecOverrides_OverrideTileBlock and EllesmereUI.CropFactor and EllesmereUI.CropTexCoords and EllesmereUI.CropRow and EllesmereUI.PortraitVeilSplit and EllesmereUI.MacroUsableHere and EllesmereUI.UnitShownLevel and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.AuraKit and EllesmereUI.AuraKit.SetApplicationCountSafe) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Blizzard raid and party frame suppression hides and scales through the parent's HideFrame and SetFrameScale, and the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, the custom text preview its TextTags.Sample, and the Name Format asks its UnitNameFormat, and the [name:last] and [target:last] tags its OwnSurnameHidden, and the texts that show names take their font family through its ApplyModuleFontFamily and SetFontFamily, and the 3D portraits follow a faded UI through its UIScaledAlpha and OnUIAlphaChanged, and the preview names its members from its PREVIEW_ROSTER, and the unit buttons' left-click target comes from its SetLeftClickTarget, and click casting's target bindings take their macro from its GetSecureTargetMacro, and the WoW Forever Missing Buffs indicator reads a member's buffs through its ForeverFamilyAura, and the filter and pandemic borders of rounded aura icons round through its RoundAuraOverlay, and the Health Bar Color, Background Color and dispel overlay tints join a rounded frame through its RoundedAttach, and a gradient cell or Player Group Label border takes its painter from its GetBorderGradientPainter and Compact Mode's dividers their share of it through its PaintBorderGradientSpan; the health fill, background, power fill and status color Gradients paint through its Gradient, and the border, health fill, background and Player Group Label border Gradients' End modes take their color from its GradientEndColor; the Debuff Manager's and the Buff Manager's Cropped Icons take their height and texcoords from its CropFactor and CropTexCoords, and the Buff Manager's Adjust Crop row is its CropRow; the threat border and the ready check icon register for Relaxed Animations with its Motion; the Buff and Debuff Manager sidebars' Overrides tiles ask its SpecOverrides_OverrideTileBlock whether a group can apply to the current spec; the party Health Bar Overlay splits the Fill Opacity through its PortraitVeilSplit; the Click Casting macro lists leave out the macros this character cannot cast through its MacroUsableHere; the level text reads the shown level through its UnitShownLevel; on 12.2 a Buff or Debuff Manager icon's count registers through its AuraKit.SetApplicationCountSafe; the raid frames whose Unlock Mode anchor target is away stand at their saved spot through its UnlockAnchorPlaces)
 EllesmereUI._ModuleNS[ADDON_NAME] = ns  -- LOD options files read this module ns via the registry
 
 local ERF = EllesmereUI.Lite.NewAddon(ADDON_NAME)
@@ -170,7 +170,8 @@ local ABSORB_STYLE_ALPHA = {
 
 -- Role icon definitions per style. _isTexture = true -> values are file paths
 -- (SetTexture); otherwise atlas names (SetAtlas).
-local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUIRaidFrames\\Media\\"
+-- The suite's shared role art.
+local ROLE_MEDIA = "Interface\\AddOns\\EllesmereUI\\media\\icons\\roles\\"
 local ROLE_ICON_STYLES = {
     modern = {
         _isTexture = true,
@@ -327,6 +328,15 @@ ns._COMBAT_CLASS_COORDS = EllesmereUI.CLASS_ICON_SPRITE_COORDS
 -- Level Text's default position: attached to the name on WoW Forever, None on
 -- retail (the per-client default rule; every fallback below reads it).
 ns.RF_LEVEL_DEFAULT = (EllesmereUI.IS_FOREVER == true) and "name" or "none"
+-- Show Groups' default: all eight groups on WoW Forever (its raids hold 40
+-- players), groups 1-6 on retail. A new table on every call, so the defaults
+-- and the options row's fallback never share one.
+ns.RF_DefaultVisibleGroups = function()
+    if EllesmereUI.IS_FOREVER == true then
+        return { true, true, true, true, true, true, true, true }
+    end
+    return { true, true, true, true, true, true, false, false }
+end
 local defaults = {
     profile = {
         -- Size & layout
@@ -334,6 +344,7 @@ local defaults = {
         frameHeight      = 60,
         cellSpacing      = -1,
         groupSpacing     = -1,
+        groupRowSpacing  = 0,        -- grid flows: extra vertical space between rows of groups, on top of groupSpacing
         raidCompactMode  = false,
         raidGridMode     = false,
         partyCompactMode = false,
@@ -349,7 +360,7 @@ local defaults = {
         showSelfLast     = false,
         mergeGroups      = false,
         customGroupOrder = false,
-        visibleGroups    = { true, true, true, true, true, true, false, false },
+        visibleGroups    = ns.RF_DefaultVisibleGroups(),
         hideEmptyGroups  = true,     -- collapse subgroups with no members (raid only, real frames)
         excludeHiddenGroupsFromSize = true, -- hidden Show Groups don't count toward the raid-size breakpoint
         mythicRaidHideGroups = false, -- Hide Groups 5-8 in Mythic Raid (on top of Show Groups)
@@ -632,6 +643,8 @@ local defaults = {
         showReadyCheck   = true,
         showSummonPending = true,
         showIncomingRez  = true,
+        showInOtherPhase = true,
+        showInOtherParty = false,
         readyCheckSize   = 20,
         readyCheckPosition = "center",  -- "topleft", "top", "topright", "left", "center", "right", "bottomleft", "bottom"
         readyCheckOffsetX  = 0,
@@ -808,6 +821,7 @@ local defaults = {
         partyFrameWidth   = 125,
         partyFrameHeight  = 60,
         partyShowWhenSolo = false,
+        partyShowSelfInRaid = false,  -- your own party-style frame while in a raid
         partySmallRaid    = false,  -- raid under 10 players: group 1 as party frames, others hidden
         partyShowTargets  = false,  -- opt-in secure target buttons beside party frames
         -- Party target frames (Party tab PARTY TARGETS section): party only, one value under
@@ -1410,7 +1424,22 @@ ns.RF_TintOverBarFill = function(tex, bar, r, g, b, a)
         return
     end
     tex:SetTexture(path)
-    if fill.GetTexCoord then tex:SetTexCoord(fill:GetTexCoord()) end
+    if fill.GetTexCoord then
+        -- 12.2 UNTAGGED [health fill texture coordinates]: on 12.2 SetTexCoord takes a
+        -- secret only with the Quantity tag, and a fill whose coordinates the game keeps
+        -- secret (a dungeon) hands back untagged ones, so the copy threw before the
+        -- vertex color below and left the tint the art's own white. There the tint takes
+        -- the coordinates the bar's rotation gives, as RF_TexBgLayer turns the background.
+        if EllesmereUI.IS_122 == true and issecretvalue(fill:GetTexCoord()) then
+            if bar.GetRotatesTexture and bar:GetRotatesTexture() then
+                tex:SetTexCoord(1, 0, 0, 0, 1, 1, 0, 1)
+            else
+                tex:SetTexCoord(0, 1, 0, 1)
+            end
+        else
+            tex:SetTexCoord(fill:GetTexCoord())
+        end
+    end
     tex:SetVertexColor(r, g, b, a)
 end
 
@@ -1467,6 +1496,14 @@ ns.RF_HpEdge = function(vert, invert)
     end
     if invert then return "TOPLEFT", "BOTTOMLEFT" end
     return "TOPRIGHT", "BOTTOMRIGHT"
+end
+
+-- Heal Prediction on pet frames (the Pets entry beside Players, healPredictionPets). Nothing saved
+-- reads as off, except on WoW Forever, where it follows Players (healPrediction) until it is set.
+ns.RF_HealPredPets = function(s)
+    local v = s.healPredictionPets
+    if v == nil then return EllesmereUI.IS_FOREVER == true and s.healPrediction == true end
+    return v == true
 end
 
 -- Anchors a tint or wash over the bar's CURRENT-health area: the fill texture,

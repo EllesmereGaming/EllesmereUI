@@ -99,6 +99,7 @@ function NameplateFrame:UpdateName()
     end
     -- Custom texts: name, level and target follow the unit.
     self:PaintCustomTexts()
+    self:SyncClassPowerPush()
 end
 -- Name | Level: the text again for a new name box (UpdateNameWidth), with its name cut
 -- to fit; the debuff color copy follows it.
@@ -118,7 +119,7 @@ end
 -- at Bottom.
 -- The Core Positions chain (ns.NP_CoreChain) places the first shown element of a shared
 -- slot with it too.
-local function PlaceSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
+local function PlaceNativeSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
     local cpPush = GetClassPowerTopPush(plate)
     f:ClearAllPoints()
     if pos == "top" then
@@ -140,7 +141,25 @@ local function PlaceSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
         PP.Point(f, "TOP", plate.cast, "BOTTOM", xOff, -2 + yOff)
     end
 end
-ns.NP_PlaceSlotIcon = PlaceSlotIcon
+local function PlaceIndependentSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
+    if not plate._npIndependentPositions then
+        return PlaceNativeSlotIcon(plate, f, pos, xOff, yOff, lift, sz)
+    end
+    local kind = f == plate.raidFrame and "raidMarker" or f == plate.classFrame and "rareIndicator"
+        or f == plate.questFrame and "questIndicator" or f == plate.questTextFrame and "questText"
+        or f == plate.factionFrame and "factionIndicator" or nil
+    local E, db = ns.NP_ElementPositions, ns.NP_GetProfile()
+    if not E.Anchors.PlaceRegion(plate, f, kind, db) then
+        E.PlaceCoreIndicator(plate.health, f, E.ActiveCoreSlot(db, kind) or pos, kind, db, lift)
+    end
+end
+
+local PlaceSlotIcon = PlaceNativeSlotIcon
+ns.NP_PlaceSlotIcon = PlaceNativeSlotIcon
+function ns.NP_SetIndependentSlotIcons(active)
+    PlaceSlotIcon = active and PlaceIndependentSlotIcon or PlaceNativeSlotIcon
+    ns.NP_PlaceSlotIcon = PlaceSlotIcon
+end
 -- Whether the player is in a dungeon, raid, battleground or arena: there each Core Positions
 -- quest and rare element shows only while its own Show In Instances allows it.
 local function InInstance()
@@ -527,7 +546,9 @@ function NameplateFrame:UpdateFaction(artOnly)
     -- icon's current size (the indicators are a frame level above, so they draw on
     -- top); up, or down in the Bottom slot so it clears the cast bar.
     local ride = p and p.classificationIncludeFaction and ns.NP_RideFrame(self)
-    if ride then
+    if self._npIndependentPositions then
+        PlaceSlotIcon(self, self.factionFrame, slot, fxOff, fyOff, 2, sz)
+    elseif ride then
         local step = math.floor((ride._npSz or GetRareEliteIconSize()) * 0.6 + 0.5)
         if slot == "bottom" then step = -step end
         if ns.NP_CoreChained and ns.NP_CoreChained(slot) then
@@ -771,8 +792,21 @@ function NameplateFrame:RefreshNamePosition(localOnly)
     -- push with it (a target change runs this on the target's plate).
     if ns._npTopCornerUsed then self:AnchorTopCornerTexts() end
     if localOnly then return end
+    -- The class power push this plate's elements are placed with (SyncClassPowerPush).
+    local cpPush = GetClassPowerTopPush(self)
+    if cpPush ~= (self._cpTopPush or 0) then
+        self._cpTopPush = cpPush
+        self:AnchorTopText(cpPush)
+        self:UpdateRaidIcon()
+    end
     self:UpdateClassification()
     if not (p and p.classificationIncludeFaction) then self:UpdateFaction() end
+end
+-- Class power on top: only the target's elements above the bar are raised over the pips, so
+-- a plate placed with another push (a target gained or lost, a recycled plate) places them
+-- again. Run on a target change and by UpdateName, which every new unit passes through.
+function NameplateFrame:SyncClassPowerPush()
+    if GetClassPowerTopPush(self) ~= (self._cpTopPush or 0) then self:RefreshNamePosition() end
 end
 function NameplateFrame:UpdateRaidIcon()
     if not self.unit then return end
@@ -804,6 +838,8 @@ function NameplateFrame:UpdateRaidIcon()
 end
 function NameplateFrame:ApplyTarget()
     if not self.unit then return end
+    -- A waiting minor enemy (NameplateFrame:AurasWait) binds its auras once targeted.
+    if self._aurasWait then self:CheckWaitingAuras() end
     local isTarget = UnitIsUnit(self.unit, "target")
     local flip = (self._isTarget == true) ~= (isTarget == true)
     -- The hash line is painted by the health pass from this cached flag, so a
@@ -828,6 +864,7 @@ function NameplateFrame:ApplyTarget()
     -- target Glow Color/Opacity (re-applied on show so live edits update).
     if isTarget and ns.GetTargetGlowEllesmereUI() then
         EnsureGlow(self)
+        ns.NP_FitGlow(self, ns.GetHealthBarHeight())
         if self.glowTextures then
             local gc = ns.GetTargetGlowColor()
             local ga = ns.GetTargetGlowAlpha()
@@ -853,7 +890,7 @@ function NameplateFrame:ApplyTarget()
         if ns.IsCustomBorderEnabled() then
             ns.ApplyCustomBorderStyle(self, tbsz)
         elseif PP and IsBorderEnabled() then
-            PP.SetBorderSize(self.health, tbsz)
+            ns.NP_BasicBorderSize(self, tbsz)
         end
         self._targetBorderSized = true
     elseif self._targetBorderSized then
@@ -966,6 +1003,9 @@ function ns.ApplyHoverExtras(plate)
     -- EUI Glow (shared self.glow visual).
     if ns.GetHoverGlowEllesmereUI() and not (isTarget and ns.GetTargetGlowEllesmereUI()) then
         EnsureGlow(plate)
+        -- Friendly plates take this path too: fit to the plate's own bar height
+        ns.NP_FitGlow(plate, plate.ApplyTarget == NameplateFrame.ApplyTarget
+            and ns.GetHealthBarHeight() or ns.GetFriendlyHealthBarHeight())
         if plate.glowTextures then
             local gc = ns.GetHoverGlowColor()
             local ga = ns.GetHoverGlowAlpha()
@@ -981,7 +1021,7 @@ function ns.ApplyHoverExtras(plate)
             if ns.IsCustomBorderEnabled() then
                 ns.ApplyCustomBorderStyle(plate, hbsz)
             elseif PP and IsBorderEnabled() then
-                PP.SetBorderSize(plate.health, hbsz)
+                ns.NP_BasicBorderSize(plate, hbsz)
             end
             -- The resize drew the base color (custom rebuild) or the last clean one
             -- (re-snap) over a Threat Colors tint: put it back unless a hover or target

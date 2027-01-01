@@ -37,11 +37,18 @@ ns.MEMBER_UNITS, ns.PET_UNITS = MEMBER_UNITS, PET_UNITS
 local TARGET_OF = { target = "targettarget", focus = "focustarget" }
 
 -- The mob whose threat table is shown: the tracked unit when you can attack it,
--- otherwise what it is fighting (a healer targeting the tank).
+-- otherwise what it is fighting (a healer targeting the tank). Players have no
+-- threat table.
 function ns.ResolveSource(unit)
-    if UnitExists(unit) and UnitCanAttack("player", unit) then return unit end
+    if not UnitExists(unit) then return nil end
+    if UnitCanAttack("player", unit) then
+        if not UnitIsPlayer(unit) then return unit end
+        return nil
+    end
     local mob = TARGET_OF[unit]
-    if mob and UnitExists(mob) and UnitCanAttack("player", mob) then return mob end
+    if mob and UnitExists(mob) and UnitCanAttack("player", mob) and not UnitIsPlayer(mob) then
+        return mob
+    end
 end
 
 -------------------------------------------------------------------------------

@@ -109,8 +109,7 @@ local shown = 0             -- rows in use
 local sampleRows = {}       -- the options header's sample rows, by slot: built once, never in rows
 local SAMPLE_ROWS = 3       -- sample rows painted by default (the first PREVIEW entries)
 local rowOf = {}            -- unit -> holder while its row is shown
-local markerOf = {}         -- unit -> raid marker index of the mob the member interrupted last (nil = none)
-local markerGuid = {}       -- unit -> the member's GUID at that kick: a new occupant of the slot shows no old marker
+local markerOf = {}         -- member's GUID -> raid marker index of the mob they interrupted last (nil = none)
 local curMode = MODE_OFF
 local previewOn = false
 local styleGen = 0          -- bumped by every settings write; a row restyles when its stamp differs
@@ -362,7 +361,8 @@ local function PaintCd(holder, start, dur)
         holder.timeShown = nil
         -- The kick's marker ends with its cooldown.
         holder.markerIdx = nil
-        if holder.unit then markerOf[holder.unit] = nil end
+        local m = holder.unit and KE.Member(holder.unit)
+        if m and m.guid then markerOf[m.guid] = nil end
     end
     PaintMarker(holder)
 end
@@ -703,14 +703,8 @@ local function Layout()
             local m = KE.Member(unit)
             if m and m.guid and m.kick and (includeSelf or unit ~= "player") then
                 local start, dur = KE.Cooldown(unit)
-                -- The marker belongs to the member who kicked, not the slot.
-                local marker = markerOf[unit]
-                if type(marker) == "number" and markerGuid[unit] ~= m.guid then
-                    marker = nil
-                    markerOf[unit] = nil
-                end
                 n = n + 1
-                rowOf[unit] = UseRow(n, cfg, m.class, m.kick, UnitName(unit), start, dur, unit, marker)
+                rowOf[unit] = UseRow(n, cfg, m.class, m.kick, UnitName(unit), start, dur, unit, markerOf[m.guid])
             end
         end
     end
@@ -750,9 +744,9 @@ local function OnKick(plateUnit, kicker)
     if curMode ~= MODE_LIVE or not kicker then return end
     local idx = plateUnit and GetRaidTargetIndex(plateUnit)
     if type(idx) ~= "number" then idx = nil end
+    -- The marker belongs to the member who kicked, not to their party token.
     local m = KE.Member(kicker)
-    markerOf[kicker] = idx
-    markerGuid[kicker] = m and m.guid or nil
+    if m and m.guid then markerOf[m.guid] = idx end
     local holder = rowOf[kicker]
     if holder then
         holder.markerIdx = idx
@@ -826,8 +820,7 @@ local function SetMode(mode)
     curMode = mode
     ReleaseAllLayers()
     for u in pairs(rowOf) do rowOf[u] = nil end
-    for u in pairs(markerOf) do markerOf[u] = nil end
-    for u in pairs(markerGuid) do markerGuid[u] = nil end
+    for g in pairs(markerOf) do markerOf[g] = nil end
     if mode == MODE_OFF then
         StopTicker()
         for i = 1, #rows do
@@ -885,6 +878,7 @@ local function RegisterUnlock()
     if unlockDone then return end
     unlockDone = true
     local MK = EllesmereUI.MakeUnlockElement
+    local SIZE_FIELDS = { "barWidth", "barHeight" }
     EllesmereUI:RegisterUnlockElements({
         MK({
             key   = "EMT_KickBars",
@@ -904,6 +898,9 @@ local function RegisterUnlock()
             getSize = function()
                 return GroupSize(Cfg())
             end,
+            -- The group's height adds the spacing between its rows.
+            sizeFromStore = true,
+            sizeStore = function() return Cfg(), SIZE_FIELDS, ns.KTB_Refresh end,
             setWidth = function(_, w)
                 local cfg = Cfg()
                 if not cfg then return end
@@ -950,6 +947,8 @@ local function RegisterUnlock()
         -- Sample rows while placing; back to live content on exit.
         ns.KTB_SetPreview(unlockActive == true)
         if not EllesmereUI.IsUnlockAnchored("EMT_KickBars") then ApplyContainerPosition() end
+    end, function(on)
+        if Enabled(Cfg()) then ns.KTB_SetPreview(on) end
     end)
 end
 
@@ -973,10 +972,11 @@ function ns.KTB_Refresh()
     if curMode ~= MODE_OFF then Layout() end
 end
 
--- Unlock mode's sample rows. Works only while the bars are enabled.
+-- Unlock mode's sample rows. Works only while the bars are enabled. Content
+-- only: an anchor-linked group keeps the spot its link gave it.
 function ns.KTB_SetPreview(on)
     previewOn = on == true
-    ns.KTB_Refresh()
+    SyncState()
 end
 
 function ns.KTB_IsPreview()

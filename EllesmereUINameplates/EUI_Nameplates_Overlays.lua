@@ -33,6 +33,28 @@ local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.pn
 local GLOW_MARGIN = 0.48
 local GLOW_CORNER = 12
 local GLOW_EXTEND = 6
+-- Every copy of the glow layout builds from these (the friendly plates, the preview)
+ns.NP_GLOW_CORNER, ns.NP_GLOW_EXTEND = GLOW_CORNER, GLOW_EXTEND
+-- Glow pieces for a bar of height h: corners at most half the glow's height, or the
+-- side and center pieces go negative and draw a line past the bar (every glow copy).
+-- corner / extend: the copy's own snapped sizes where it draws them snapped (the preview).
+function ns.NP_FitGlow(g, h, corner, extend)
+    local c = math.min(corner or GLOW_CORNER, (h + 2 * (extend or GLOW_EXTEND)) / 2)
+    if g._glowC == c then return end
+    g._glowC = c
+    g.glowTL:SetSize(c, c); g.glowTR:SetSize(c, c)
+    g.glowBL:SetSize(c, c); g.glowBR:SetSize(c, c)
+    g.glowTop:SetHeight(c); g.glowBottom:SetHeight(c)
+    g.glowLeft:SetWidth(c); g.glowRight:SetWidth(c)
+end
+
+-- A height setting changed: refit the glows this plate has built (one shown now keeps
+-- its fit until its next show otherwise).
+function ns.NP_FitPlateGlows(plate, h)
+    if plate.glowTL then ns.NP_FitGlow(plate, h) end
+    if plate.lowHpGlowFrame then ns.NP_FitGlow(plate.lowHpGlowFrame, h) end
+    if plate.naGlowFrame then ns.NP_FitGlow(plate.naGlowFrame, h) end
+end
 
 local function EnsureGlow(plate)
     if plate.glow then return end
@@ -224,6 +246,7 @@ function ns.EnsureLowHpGlow(plate)
     local lft = MkTex(); lft:SetWidth(GLOW_CORNER); lft:SetPoint("TOPLEFT", tl, "BOTTOMLEFT"); lft:SetPoint("BOTTOMLEFT", bl, "TOPLEFT"); lft:SetTexCoord(0, GLOW_MARGIN, GLOW_MARGIN, 1 - GLOW_MARGIN)
     local rgt = MkTex(); rgt:SetWidth(GLOW_CORNER); rgt:SetPoint("TOPRIGHT", tr, "BOTTOMRIGHT"); rgt:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT"); rgt:SetTexCoord(1 - GLOW_MARGIN, 1, GLOW_MARGIN, 1 - GLOW_MARGIN)
     local ctr = MkTex(); ctr:SetPoint("TOPLEFT", lft, "TOPRIGHT"); ctr:SetPoint("BOTTOMRIGHT", rgt, "BOTTOMLEFT"); ctr:SetTexCoord(GLOW_MARGIN, 1 - GLOW_MARGIN, GLOW_MARGIN, 1 - GLOW_MARGIN)
+    f.glowTL, f.glowTR, f.glowBL, f.glowBR, f.glowTop, f.glowBottom, f.glowLeft, f.glowRight = tl, tr, bl, br, top, bot, lft, rgt
     -- Pulse: C-side alpha loop on the frame; only advances while shown.
     local ag = f:CreateAnimationGroup()
     ag:SetLooping("BOUNCE")
@@ -249,6 +272,7 @@ function ns.ApplyLowHpGlow(plate)
         return
     end
     ns.EnsureLowHpGlow(plate)
+    ns.NP_FitGlow(plate.lowHpGlowFrame, ns.GetHealthBarHeight())
     plate.lowHpGlowFrame:Show()
     plate._lowHpGlowOn = true
     if not plate.lowHpGlowPulse:IsPlaying() then plate.lowHpGlowPulse:Play() end
@@ -284,6 +308,7 @@ function ns.EnsureNearAggroGlow(plate)
     local lft = MkTex(); lft:SetWidth(GLOW_CORNER); lft:SetPoint("TOPLEFT", tl, "BOTTOMLEFT"); lft:SetPoint("BOTTOMLEFT", bl, "TOPLEFT"); lft:SetTexCoord(0, GLOW_MARGIN, GLOW_MARGIN, 1 - GLOW_MARGIN)
     local rgt = MkTex(); rgt:SetWidth(GLOW_CORNER); rgt:SetPoint("TOPRIGHT", tr, "BOTTOMRIGHT"); rgt:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT"); rgt:SetTexCoord(1 - GLOW_MARGIN, 1, GLOW_MARGIN, 1 - GLOW_MARGIN)
     local ctr = MkTex(); ctr:SetPoint("TOPLEFT", lft, "TOPRIGHT"); ctr:SetPoint("BOTTOMRIGHT", rgt, "BOTTOMLEFT"); ctr:SetTexCoord(GLOW_MARGIN, 1 - GLOW_MARGIN, GLOW_MARGIN, 1 - GLOW_MARGIN)
+    f.glowTL, f.glowTR, f.glowBL, f.glowBR, f.glowTop, f.glowBottom, f.glowLeft, f.glowRight = tl, tr, bl, br, top, bot, lft, rgt
 end
 
 -- Highlight target style: translucent wash across the target's health bar. Lazy (only the
@@ -342,7 +367,7 @@ end
 -- Target arrow tint: the player's class color when targetArrowClassColor is on, else the custom targetArrowColor (default white).
 function ns.GetTargetArrowColor(prof)
     if prof and prof.targetArrowClassColor then
-        local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[PLAYER_CLASS]
+        local cc = EllesmereUI.GetOwnClassColor(PLAYER_CLASS)
         if cc then return cc.r, cc.g, cc.b end
         return 1, 1, 1
     end
@@ -350,6 +375,19 @@ function ns.GetTargetArrowColor(prof)
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
+
+-- Class Color target arrows on plates that have them follow a new class color.
+function ns.NP_RetintClassArrows(plates, prof)
+    if not (prof and prof.showTargetArrows and prof.targetArrowClassColor) then return end
+    local r, g, b = ns.GetTargetArrowColor(prof)
+    for _, plate in pairs(plates) do
+        if plate.leftArrow then
+            plate.leftArrow:SetVertexColor(r, g, b)
+            plate.rightArrow:SetVertexColor(r, g, b)
+        end
+    end
+end
+EllesmereUI.OnClassColorChanged(function() ns.NP_RetintClassArrows(ns.plates, p) end)
 
 local function EnsureArrows(plate)
     if plate.leftArrow then return end
@@ -442,10 +480,8 @@ end
 -- redraws it (EllesmereUI_RoundedCorners.lua): after each overlay SetTexture the pair waits
 -- unmasked until its art is in. Nothing when the image did not change.
 function ns.NP_OverlayArtChanged(fillT, bgT)
-    local changed = EllesmereUI.RoundedArtChanged
-    if not changed then return end
-    changed(fillT)
-    changed(bgT)
+    EllesmereUI.RoundedArtChanged(fillT)
+    EllesmereUI.RoundedArtChanged(bgT)
 end
 
 -- Alpha for the empty (background) portion of an overlay. The "Full alpha on empty part of
@@ -571,6 +607,7 @@ ns._npTgapOn = false
 
 function ns.NP_RefreshThreatPctFlag()
     ns._npTptOn = EllesmereUI.IS_FOREVER == true and p ~= nil and p.threatPctEnabled == true
+        and not ns.NP_InPurePvP()
     ns._npTgapOn = ns._npTptOn and p.threatPctMode == "gap"
 end
 
@@ -616,12 +653,13 @@ end
 -- the target's plate is painted once per frame by the gap flush (gapNow),
 -- the gap standing in for the percent while its values read plainly.
 function ns.NP_UpdateThreatPct(plate, unit, gapNow)
-    if ns._npTgapOn and plate._isTarget and not gapNow then
+    local blocked = not ns._npTptOn or UnitIsPlayer(unit) or UnitPlayerControlled(unit)
+    if not blocked and ns._npTgapOn and plate._isTarget and not gapNow then
         ns.NP_RequestThreatGap(plate)
         return
     end
     local show = false
-    if ns._npTptOn then
+    if not blocked then
         local isTanking, status, pct = UnitDetailedThreatSituation("player", unit)
         if type(pct) == "number" then
             ns.ApplyThreatPctPos(plate)

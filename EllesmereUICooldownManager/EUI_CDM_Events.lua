@@ -65,6 +65,7 @@ eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
 eventFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
 eventFrame:RegisterEvent("UPDATE_BINDINGS")
 eventFrame:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+eventFrame:RegisterEvent("UPDATE_MACROS")
 eventFrame:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
 eventFrame:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
 eventFrame:RegisterEvent("UPDATE_OVERRIDE_ACTIONBAR")
@@ -152,6 +153,8 @@ local function ScheduleTalentRebuild()
         -- The placeholder icon bridge reads the spellbook, and a talent swap is
         -- exactly what changes which form a name resolves to.
         if ns.WipeCdmBookNameCache then ns.WipeCdmBookNameCache() end
+        -- Custom Active States open on the cast of a spell's live override.
+        ns.FakeActive_MapOverrides()
         -- Clear cached viewer child info so the next tick re-reads from API
         -- (overrideSpellID may have changed with the new talent set)
         for _, vname in ipairs(_cdmViewerNames) do
@@ -174,6 +177,9 @@ local function ScheduleTalentRebuild()
                 end
             end
         end
+        -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a talent can change the
+        -- spells of a totem's entry (EUI_CDM_TotemSlots.lua).
+        if EllesmereUI.IS_122 == true then ns.TotemSlotsSpellsChanged() end
         ns._cdmUnresolvedRetries = 0  -- fresh window; see FullCDMRebuild
         -- Rebuild keybind cache (talent swap may change action slot contents)
         UpdateCDMKeybinds()
@@ -181,25 +187,23 @@ local function ScheduleTalentRebuild()
         -- overlays re-evaluate against the new viewer pool state.
         if ns.InvalidateTBBFrameCache then ns.InvalidateTBBFrameCache() end
         if ns.MarkCDMSpellCacheDirty then ns.MarkCDMSpellCacheDirty() end
+        -- A talent can replace a typed-in spell: its aura set follows (it compares
+        -- first). Not in combat, where a hero talent proc fires these events too and
+        -- each flip would build a container that is never freed.
+        if not InCombatLockdown() then
+            ns.UpdateCustomBuffAuraTracking()
+            -- The same for a typed-in buff with a slot of its own (kept slots, cooldown
+            -- and utility bars): read again by the reanchor below.
+            if ns.CDM_AuraIconsRanksChanged then ns.CDM_AuraIconsRanksChanged() end
+        end
         if ns.QueueReanchor then ns.QueueReanchor() end
+        -- Dual Spec: the aura-tracked custom buffs sit in an engine container the
+        -- reanchor never reaches.
+        if ns._cdmAnyShowSpec then ns.UpdateCustomBuffAuraTracking() end
     end)
 end
 
-local _rosterRebuildPending = false
 local _equipRebuildPending = false
-
-local function ScheduleRosterRebuild()
-    -- Roster changes (promote, join, leave) don't change spells or bar
-    -- routing. Only party frame anchoring needs a refresh. A full
-    -- BuildAllCDMBars was causing massive single-frame CPU spikes.
-    EllesmereUI.InvalidateFrameCache()
-    if InCombatLockdown() then
-        _rosterRebuildPending = true
-        return
-    end
-    -- Lightweight: just reanchor bars that depend on party frames
-    if ns.QueueReanchor then ns.QueueReanchor() end
-end
 
 -- Events that can move an ability to another action button (Bar Glows keyed per ability).
 local BAR_REBIND_EVENTS = {
@@ -210,6 +214,12 @@ local BAR_REBIND_EVENTS = {
 eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
     if not ECME.db then return end
     if ns._barGlowRebindOn and BAR_REBIND_EVENTS[event] then ns.QueueBarGlowRebind(event, unit) end
+    if event == "UPDATE_MACROS" then
+        -- Macro created, renamed or deleted: rebuild the name map on next use
+        -- (EUI_CDM_Rebuild.lua, loaded before this file).
+        ns.InvalidateMacroNameMap()
+        return
+    end
     if event == "PLAYER_LOGOUT" then
         ns.SaveCachedBarSizes()
         return
@@ -294,7 +304,10 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         return
     end
     if event == "GROUP_ROSTER_UPDATE" then
-        ScheduleRosterRebuild()
+        -- Roster changes (promote, join, leave) don't change spells or bar
+        -- routing, so no rebuild or reanchor: only the cached party / player
+        -- frames and the group visibility modes depend on them.
+        EllesmereUI.InvalidateFrameCache()
         _CDMApplyVisibility()
         return
     end
@@ -312,6 +325,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         return
     end
     if event == "PLAYER_EQUIPMENT_CHANGED" then
+        ns.DropTrackedEquipIDs(unit)   -- payload is (equipmentSlot, hasCurrent)
         -- One rebuild per gear swap: an equipment set fires this once per slot, and
         -- each rebuild is ~3.5 ms. Combat swaps need none (the trinket hook updates).
         if InCombatLockdown() or _equipRebuildPending then return end
@@ -363,6 +377,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
             -- touches our own overlays, so it needs nothing from the visibility
             -- pass above, and a deferral would leave the pull one frame dark.
             ns.CDMGlowCombatSync()
+            if ns.BarGlowCombatEdge then ns.BarGlowCombatEdge(true) end
         elseif event == "PLAYER_REGEN_ENABLED" then
             -- Buffer combat exit: brief out-of-combat blips (mob dies, re-aggro) shouldn't flash visibility changes.
             C_Timer.After(0.1, function()
@@ -371,6 +386,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
                     _CDMApplyVisibility()
                     ns.RefreshItemCountOOCBars()
                     ns.CDMGlowCombatSync()
+                    if ns.BarGlowCombatEdge then ns.BarGlowCombatEdge(false) end
                 end
             end)
         else
@@ -387,11 +403,6 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
             local sv = _G[BLIZZ_CDM_FRAMES_SECONDARY.buffs]
             local svc = sv and _ecmeFC[sv]
             if svc and svc.hidden then ns.ParkSecondaryBuffViewer(sv) end
-        end
-        -- Flush deferred roster reanchor that was blocked during combat
-        if event == "PLAYER_REGEN_ENABLED" and _rosterRebuildPending then
-            _rosterRebuildPending = false
-            if ns.QueueReanchor then ns.QueueReanchor() end
         end
         if event == "PLAYER_REGEN_ENABLED" and _equipRebuildPending then
             _equipRebuildPending = false
@@ -416,6 +427,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         -- is recorded yet, so only the gate read matters there.
         ns.RefreshGlowCombatGate()
         ns.CDMGlowCombatSync()
+        if ns.BarGlowCombatEdge then ns.BarGlowCombatEdge(c == true) end
         -- PvP instance transition backstop: entering or leaving a PvP instance rebuilds viewer pools (PvP talents activate/deactivate). Rebuild + reanchor so the new pool frames are claimed.
         local _, instType = IsInInstance()
         local wasPvP = ns._cdmWasInPvP

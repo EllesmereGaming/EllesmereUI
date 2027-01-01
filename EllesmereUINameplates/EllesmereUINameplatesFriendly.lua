@@ -77,12 +77,34 @@ local function IsFriendlyEnabled()
     return not ns.FriendlyNameOnlyNow(fp)
 end
 
+-- Whether friendly health bars of ours can be on screen: in instances Blizzard draws the
+-- friendly nameplates, so the nameplate frame keeps its size there.
+function ns.NP_FriendlyBarsShown()
+    return friendlyEnabled and not ns.InFriendlyInstance()
+end
+
+-- The friendly health bar's centre above the nameplate frame's centre.
+function ns.NP_FriendlyBarY()
+    local fp = FP()
+    return ((fp and fp.friendlyPlateYOffset) or 0) + ns.FRIENDLY_Y_BASE + FRIENDLY_PLATE_Y_OFFSET
+end
+
 local function IsNameOnlyMode()
     if IsInFollowerDungeon() then return false end
     local fp = FP()
     if not fp then return false end
     if fp.showFriendlyPlayers == false then return false end
     return ns.FriendlyNameOnlyNow(fp)
+end
+
+-- Player names drawn in the Name Only look: the Name Only style, and under Party
+-- & Raid Only the Nameplate style's players outside the group (Everyone Else on
+-- Name Only). The player name paths ask this, not IsNameOnlyMode.
+-- ns._partyOnly / ns._partyOnlyHide: whether the limit applies and whether the
+-- rest are hidden, worked out once per ns.UpdateFriendlyNameplateSystem pass
+-- (every toggle, profile and zone change), so the plate paths only read a flag.
+local function NameOnlyLookNow()
+    return IsNameOnlyMode() or (ns._partyOnly == true and not ns._partyOnlyHide)
 end
 
 local function IsFriendlyNPCEnabled()
@@ -93,8 +115,9 @@ end
 -- Per-unit gate for friendly NPC nameplates. Respects Blizzard's native interactable filter:
 -- important NPCs (vendors, quest givers, innkeepers, flight masters) always show;
 -- non-interactive flavor NPCs (town guards, ambient citizens) only show when clicked on (targeted)
--- or hovered over (matching default Blizzard behavior).
-local function IsFriendlyNPCShownForUnit(unit)
+-- or hovered over (matching default Blizzard behavior). noHover: the Nameplate style's bar
+-- plates, which such an NPC gets only while it is the target.
+local function IsFriendlyNPCShownForUnit(unit, noHover)
     if not IsFriendlyNPCEnabled() then return false end
     if not unit or not UnitExists(unit) then return false end
 
@@ -108,7 +131,7 @@ local function IsFriendlyNPCShownForUnit(unit)
     end
 
     -- If targeted or mouseovered, always show
-    if UnitIsUnit(unit, "target") or UnitIsUnit(unit, "mouseover") then
+    if UnitIsUnit(unit, "target") or (not noHover and UnitIsUnit(unit, "mouseover")) then
         return true
     end
 
@@ -349,7 +372,7 @@ end
 -- Blizzard's own anchor pass re-enters UpdateAnchors.
 local function _OnNameWidthChanged(self)
     if _nameFixGuard then return end
-    if not IsNameOnlyMode() then return end
+    if not NameOnlyLookNow() then return end
     _nameFixGuard = true
     self:SetWidth(0)
     self:SetHeight(0)
@@ -365,7 +388,7 @@ local _nameHeightGuard = false
 local function ApplyNameTextHeight(nameFS)
     if _nameHeightGuard then return end
     if not (nameFS and nameFS.SetTextHeight) then return end
-    if not IsNameOnlyMode() then return end
+    if not NameOnlyLookNow() then return end
     _nameHeightGuard = true
     pcall(nameFS.SetTextHeight, nameFS, GetFriendlyNameSize())
     _nameHeightGuard = false
@@ -386,7 +409,7 @@ end
 -- Re-running the override re-reads GetFriendlyNameSize and resizes the shared
 -- font object; the name FontStrings inherit it on the next render.
 function ns.RefreshFriendlyNameSize()
-    if IsNameOnlyMode() then
+    if NameOnlyLookNow() then
         ApplyFriendlyFontOverride()
         -- Blizzard's per-instance name height overrides the font object, so the
         -- visible plates need the new size stamped on directly.
@@ -409,13 +432,13 @@ local _nameSizeReapplyPending = false
 local _nameSizeReapplyForce = false
 local function ScheduleNameSizeReapply(force)
     if force then _nameSizeReapplyForce = true end
-    if _nameSizeReapplyPending or not IsNameOnlyMode() then return end
+    if _nameSizeReapplyPending or not NameOnlyLookNow() then return end
     _nameSizeReapplyPending = true
     C_Timer.After(0, function()
         _nameSizeReapplyPending = false
         local forced = _nameSizeReapplyForce
         _nameSizeReapplyForce = false
-        if not IsNameOnlyMode() then return end
+        if not NameOnlyLookNow() then return end
         ApplyFriendlyFontOverride(forced)
         -- Blizzard's own ApplyFrameOptions pass re-anchors the name (that is
         -- what fires this), so re-collapse it here rather than from a
@@ -436,6 +459,11 @@ local npcOverlays = {}        -- nameplate -> overlay frame
 local npcOverlayPool = {}     -- recycled overlay frames
 local suppressedNPCPlates = {}  -- nameplate -> true (Blizzard's UnitFrame is parked for it)
 local unitToNameplate = setmetatable({}, { __mode = "v" })
+
+-- Blizzard sub-frames reparented here become invisible and stop receiving
+-- layout updates.
+local hiddenFrame = CreateFrame("Frame")
+hiddenFrame:Hide()
 
 -- Filled further down, where the suppression and the name-only text live: the
 -- overlay here is what calls into them.
@@ -594,13 +622,16 @@ local function ApplyOverlayStyle(overlay, unit)
     end
 end
 
--- The Friendly NPC Name Format (friendlyNPCNameFormat; unset = the whole
--- name).
-local function FormatNPCName(name)
+-- The overlay's name in the Friendly NPC Name Format (friendlyNPCNameFormat;
+-- unset = the whole name). The overlay keeps the format its name shows, for
+-- ns.NP_SyncNPCNameFormat.
+local function PaintOverlayName(overlay, unit)
     local fp = FP()
     local mode = fp and fp.friendlyNPCNameFormat
-    if not mode then return name end
-    return EllesmereUI.ShortName(name, mode)
+    local name = UnitName(unit) or ""
+    if mode then name = EllesmereUI.ShortName(name, mode) end
+    overlay.nameFormat = mode
+    overlay.name:SetText(name)
 end
 
 -- The line under the overlay's name: an NPC's subtitle (Show NPC Titles) or a
@@ -618,13 +649,15 @@ local function SetOverlayTitle(overlay, unit)
     overlay.title:Hide()
 end
 
--- UNIT_NAME_UPDATE: the server sent the name after the plate came up.
+-- UNIT_NAME_UPDATE: the server sent the name after the plate came up, and the
+-- subtitle with it.
 -- UNIT_FLAGS / UNIT_FACTION: the unit changed side, so its color did.
 local function OnOverlayEvent(self, event)
     local unit = self.unit
     if not unit then return end
     if event == "UNIT_NAME_UPDATE" then
-        self.name:SetText(FormatNPCName(UnitName(unit) or ""))
+        PaintOverlayName(self, unit)
+        SetOverlayTitle(self, unit)
     elseif event == "UNIT_FLAGS" or event == "UNIT_FACTION" then
         ApplyOverlayStyle(self, unit)
     end
@@ -661,11 +694,11 @@ local function ShowNPCOverlay(nameplate, unit)
     if overlay:GetParent() ~= nameplate then
         overlay:SetParent(nameplate)
         overlay:ClearAllPoints()
-        overlay:SetPoint("CENTER", nameplate, "CENTER", 0, -NPC_OVERLAY_Y_OFFSET)
+        overlay:SetPoint("CENTER", nameplate, "CENTER", 0, ns.GetHitboxYShift() - NPC_OVERLAY_Y_OFFSET)
         overlay:SetFrameLevel(nameplate:GetFrameLevel() + 5)
     end
     overlay:Show()
-    overlay.name:SetText(FormatNPCName(UnitName(unit) or ""))
+    PaintOverlayName(overlay, unit)
     ApplyOverlayStyle(overlay, unit)
     SetOverlayTitle(overlay, unit)
     overlay:UnregisterAllEvents()
@@ -837,6 +870,16 @@ function ns.RefreshNPCOverlayStyle()
     end
 end
 
+-- A profile or override flip of the Friendly NPC Name Format repaints the names
+-- still showing another one (one compare each while it is unchanged).
+function ns.NP_SyncNPCNameFormat()
+    if not IsNameOnlyMode() then return end
+    local mode = FP().friendlyNPCNameFormat
+    for _, overlay in pairs(npcOverlays) do
+        if overlay.unit and overlay.nameFormat ~= mode then PaintOverlayName(overlay, overlay.unit) end
+    end
+end
+
 -- Refresh all visible NPC overlays (Show NPC Titles, the title color, Show
 -- Raid Marker): re-decide each plate, then re-point each overlay at the unit it
 -- already holds, which re-reads the title and re-registers the events without
@@ -985,6 +1028,15 @@ local function InMyGroup(unit)
     return UnitInParty(unit) or type(UnitInRaid(unit)) == "number"
 end
 
+-- Party & Raid Only, for one player outside the group: hidden outright, or left
+-- on Blizzard's own plate in the Name Only look (Nameplate style, Name Only fallback).
+function ns.FriendlyOutsideGroupHidden(unit)
+    return ns._partyOnlyHide == true and UnitIsPlayer(unit) and not InMyGroup(unit)
+end
+function ns.FriendlyFallbackName(unit)
+    return ns._partyOnly == true and not ns._partyOnlyHide and UnitIsPlayer(unit) and not InMyGroup(unit)
+end
+
 -------------------------------------------------------------------------------
 --  Class colors: the friendly bar, the name and the guild line
 -------------------------------------------------------------------------------
@@ -1015,10 +1067,18 @@ end
 -- UnitClass read at most. Under the WoW Forever style a member of your party or
 -- raid takes the stock plate's group tint in place of friendlyBarColor; the plate
 -- remembers it (_grpTint), so a roster change repaints only the bars it moved
--- (ns.NP_FriendlyGroupWatch).
-local function PaintFriendlyColors(plate, unit, fp)
+-- (ns.NP_FriendlyGroupWatch). A player's name takes a Nameplate Highlight
+-- (friend, group, guild, ...) over its own color, as a Name Only name does; the
+-- bar keeps its color. sample: the options page's sample is your own character,
+-- which the entries would match, so it asks for none (its eye paints its own).
+local function PaintFriendlyColors(plate, unit, fp, sample)
     if plate._grpTint then plate._grpTint = nil end
     if UnitIsPlayer(unit) then
+        local hr, hg, hb
+        if not sample and ns.Allied.HasPlayerOverride(fp) then hr, hg, hb = ns.Allied.GetOverrideColor(unit, fp) end
+        -- The highlight painted (profile numbers, nil for none): the roster pass
+        -- repaints only the plates whose highlight moved.
+        plate._hlR, plate._hlG, plate._hlB = hr, hg, hb
         local useClass = not fp or fp.classColorFriendly ~= false
         local nameClass = ns.FriendlyNameClass(fp, false)
         local ok, r, g, b
@@ -1035,12 +1095,20 @@ local function PaintFriendlyColors(plate, unit, fp)
                 local bc = (fp and fp.friendlyBarColor) or ns.defaults.friendlyBarColor
                 plate.health:SetStatusBarColor(bc.r, bc.g, bc.b)
             end
-            if nameClass and ok then
+            if hr then
+                plate.name:SetTextColor(hr, hg, hb)
+            elseif nameClass and ok then
                 plate.name:SetTextColor(r, g, b)
             else
                 local nc = (fp and fp.friendlyNameColor) or ns.defaults.friendlyNameColor
                 plate.name:SetTextColor(nc.r, nc.g, nc.b)
             end
+            return
+        end
+        if hr then
+            -- The class did not resolve: the bar takes the NPC color, the name its highlight.
+            plate.health:SetStatusBarColor(GetFriendlyNPCColor())
+            plate.name:SetTextColor(hr, hg, hb)
             return
         end
     end
@@ -1064,7 +1132,7 @@ local function GetSubTextColor(unit)
         local r, g, b = ns.Allied.GetOverrideColor(unit, fp)
         if r then return r, g, b end
         -- The name's own color, by the style in use (Class Color or Custom).
-        if ns.FriendlyNameClass(fp, IsNameOnlyMode()) then
+        if ns.FriendlyNameClass(fp, IsNameOnlyMode() or ns.FriendlyFallbackName(unit)) then
             local ok, cr, cg, cb = ClassRGB(unit, true)
             if ok then return cr, cg, cb end
         end
@@ -1285,13 +1353,11 @@ do
         titledCount[mode] = titledCount[mode] + 1
         return s
     end
-    local aFormat, aNpcFormat, aMode, aBrackets, aMatch, aLevel, aDiff, aGroupBrackets, aNameEsc, aTagAFK, aTagDND, stamped
+    local aFormat, aMode, aBrackets, aMatch, aLevel, aDiff, aGroupBrackets, aNameEsc, aTagAFK, aTagDND, stamped
     StampFriendlyNames = function()
         local fp = FP()
         if not fp then return end
         aFormat, aMode = fp.friendlyNameFormat, fp.friendlyBelowName or "none"
-        -- An NPC's name takes its own format, on the name-only overlay.
-        aNpcFormat = fp.friendlyNPCNameFormat
         aBrackets, stamped = fp.friendlyBelowNameGuildBrackets ~= false, true
         aMatch = fp.friendlyBelowNameMatchNameColor == true
         aLevel, aDiff = fp.friendlyShowLevel == true, fp.friendlyLevelDiffColor == true
@@ -1306,7 +1372,6 @@ do
         if not fp then return end
         if not stamped then StampFriendlyNames(); return end
         if fp.friendlyNameFormat == aFormat and (fp.friendlyBelowName or "none") == aMode
-            and fp.friendlyNPCNameFormat == aNpcFormat
             and (fp.friendlyBelowNameGuildBrackets ~= false) == aBrackets
             and (fp.friendlyBelowNameMatchNameColor == true) == aMatch
             and (fp.friendlyShowLevel == true) == aLevel
@@ -1684,7 +1749,7 @@ local function RefreshStatusTags(eventUnit)
             nameFSText[nameFS] = nil
             UpdateNameOnlyText(nameFS)
         end
-    elseif IsNameOnlyMode() then
+    elseif NameOnlyLookNow() then
         -- A plate we were not composing (nothing on it needed us) is attached now,
         -- because its name carries the tag: that is what makes the marker appear
         -- on an otherwise untouched plate without a reload or a target change.
@@ -1715,7 +1780,12 @@ local function RepaintUnitGuild(eventUnit)
     local np = token and ns.pendingUnits and ns.pendingUnits[token]
     if not np then return end
     local plate = friendlyPlates[token]
-    if plate then plate:UpdateName() end
+    if plate then
+        plate:UpdateName()
+        -- A Guild Members highlight reaches the name as the guild line does.
+        local fp = FP()
+        if ns.Allied.HasPlayerOverride(fp) then PaintFriendlyColors(plate, token, fp) end
+    end
     local fs = np.UnitFrame and np.UnitFrame.name
     if fs and nameFSUnits[fs] then
         nameFSText[fs] = nil
@@ -1731,7 +1801,7 @@ end
 -- same way). C_NamePlate.GetNamePlates does not return friendly player plates, so it
 -- cannot drive this sweep.
 local function SweepPlayerSubText()
-    if not IsNameOnlyMode() then return end
+    if not NameOnlyLookNow() then return end
     local pending = ns.pendingUnits
     if not pending then return end
     for unit, nameplate in pairs(pending) do
@@ -1763,13 +1833,6 @@ function ReanchorAllPlayerNames()
         end
     end
 end
-
--------------------------------------------------------------------------------
---  Hidden frame -- Blizzard sub-frames reparented here become invisible
---  and stop receiving layout updates.  This suppresses the default frames.
--------------------------------------------------------------------------------
-local hiddenFrame = CreateFrame("Frame")
-hiddenFrame:Hide()
 
 -------------------------------------------------------------------------------
 --  Blizzard UnitFrame suppression via NamePlateDriverFrame hooks
@@ -1939,7 +2002,8 @@ function ns.RemoveFriendlyNPCOverlayForUnit(unit, nameplate)
     RestoreBlizzardUF(unit, nameplate)
 end
 
--- Name-only player plate setup, run on the plate's add and again at duel end.
+-- Name-only player plate setup, run on the plate's add, again at duel end, and by
+-- the Party & Raid Only sweep that hands a plate back.
 local function SetupNameOnlyPlayer(nameplate, unit)
     if nameplate and nameplate.UnitFrame and nameplate.UnitFrame.name then
         -- Name-only player plates render ONLY the name, but Blizzard's
@@ -2019,12 +2083,24 @@ hooksecurefunc(NamePlateDriverFrame, "OnNamePlateAdded", function(_, unit)
     -- pet / NPC add must not pay it.
     ScheduleNameSizeReapply(IsInInstance() and UnitIsPlayer(unit))
 
+    -- Party & Raid Only, others Hidden: no plate at all for a player outside the group.
+    if ns.FriendlyOutsideGroupHidden(unit) then
+        if nameplate then SuppressBlizzardUF(unit, nameplate) end
+        return
+    end
+
     -- Health-bar mode: full UF suppression for players (and NPCs if enabled)
     if IsFriendlyEnabled() then
         -- Suppress Blizzard's default plate for players and ALL enabled friendly
         -- NPCs. The custom plate itself is gated per-NPC in TryAddFriendlyPlate, so
-        -- filtered NPCs end up suppressed with no plate = hidden.
+        -- filtered NPCs end up suppressed with no plate = hidden (until targeted:
+        -- ns.QueueTargetNPCPass).
         if not UnitIsPlayer(unit) and not IsFriendlyNPCEnabled() then return end
+        -- Party & Raid Only: everyone else keeps Blizzard's own plate, in the Name Only look.
+        if ns.FriendlyFallbackName(unit) then
+            SetupNameOnlyPlayer(nameplate, unit)
+            return
+        end
         if nameplate then
             SuppressBlizzardUF(unit, nameplate)
         end
@@ -2100,10 +2176,10 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
     -- renders above the mouseover highlight (OVERLAY sublevel 6) and the health fill.
     local PP = EllesmereUI and EllesmereUI.PP
     if PP and PP.CreateBorder then
-        local cr, cg, cb = ns.GetBorderColor()
+        local cr, cg, cb, ca = ns.GetBorderColor()
         -- The classic plate's fixed 1px edge, else the friendly profile's own size.
         local sz = ns.NP_Classic() and 1 or ((FP() and FP().borderSize) or ns.defaults.borderSize)
-        PP.CreateBorder(plate.health, cr, cg, cb, 1, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
+        PP.CreateBorder(plate.health, cr, cg, cb, ca, sz, "OVERLAY", 7, true)  -- scaleGuard: NP frame
         if not ns.IsBorderEnabled() or ns.NP_Classic() then PP.HideBorder(plate.health) end
     end
 
@@ -2140,15 +2216,15 @@ local friendlyFrameCache = CreateFramePool("Frame", UIParent, nil, nil, false, f
             ns.ApplyCustomBorderColor(plate)
         else
             -- The Basic border's color, or the unit's class color under Class Colored.
-            local cr, cg, cb = ns.NP_BaseBorderColor(plate)
-            ns.NP_BasicBorderColor(plate, cr, cg, cb, 1)
+            local cr, cg, cb, ca = ns.NP_BaseBorderColor(plate)
+            ns.NP_BasicBorderColor(plate, cr, cg, cb, ca)
         end
     end
 
     local GLOW_TEX = "Interface\\AddOns\\EllesmereUINameplates\\Media\\background.png"
     local GLOW_MARGIN = 0.48
-    local GLOW_CORNER = 12
-    local GLOW_EXTEND = 6
+    local GLOW_CORNER = ns.NP_GLOW_CORNER
+    local GLOW_EXTEND = ns.NP_GLOW_EXTEND
     plate.glowFrame = CreateFrame("Frame", nil, plate)
     plate.glowFrame:SetFrameStrata("BACKGROUND")
     plate.glowFrame:SetFrameLevel(1)
@@ -2310,6 +2386,9 @@ function ns.NP_PlaceFriendlyRaidMarker(marker, anchor, pos)
         marker:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", xOff, yOff)
     elseif pos == "topright" then
         marker:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", xOff, yOff)
+    elseif pos == "bottom" then
+        -- Below the bar, centered (a friendly plate has no cast bar to hang under).
+        marker:SetPoint("TOP", anchor, "BOTTOM", xOff, -2 + yOff)
     end
 end
 
@@ -2321,7 +2400,7 @@ function FriendlyFrame:SetUnit(unit, nameplate)
     -- Single center anchor to prevent pixel shimmer when nameplate bounces.
     -- Distance rides the shared friendly baseline lift so full plates and
     -- name-only names sit at the same height (see ns.FRIENDLY_Y_BASE).
-    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0)
+    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0) + ns.GetHitboxYShift()
     self:SetPoint("CENTER", nameplate, "CENTER", 0, yOff)
     self:SetSize(1, 1)
     self:SetFrameLevel(nameplate:GetFrameLevel() + 1)
@@ -2329,10 +2408,15 @@ function FriendlyFrame:SetUnit(unit, nameplate)
 
     -- (Classic WoW UI: the border art is seated by ApplyBorder below.)
     self.health:SetSize(GetFriendlyHealthBarWidth(), GetFriendlyHealthBarHeight())
+    -- A pooled plate keeps the name size it was released with. Set before the colors
+    -- below; a name already on this font is left alone.
+    SetFSFont(self.name, GetFriendlyNameTextSize(), "OUTLINE, SLUG")
 
     -- Suppress Blizzard UF via reparenting (immediate, no OnUpdate needed)
     SuppressBlizzardUF(unit, nameplate)
     ns.NP_DropNameOnlyMarker(nameplate)
+    -- After Blizzard's own hit-test points, on the tick the unit is assigned.
+    ns.NP_ApplyHitBounds(nameplate, false, unit)
 
     self:RegisterUnitEvent("UNIT_HEALTH", unit)
     self:RegisterUnitEvent("UNIT_NAME_UPDATE", unit)
@@ -2511,6 +2595,7 @@ end
 function FriendlyFrame:ApplyTarget()
     if not self.unit then return end
     local isTarget = UnitIsUnit(self.unit, "target")
+    if isTarget then ns.NP_FitGlow(self, GetFriendlyHealthBarHeight()) end
     self.glow:SetShown(isTarget)
     local fp = FP()
     local showArrows = isTarget and fp and fp.showTargetArrows
@@ -2638,10 +2723,14 @@ local function TryAddFriendlyPlate(unit)
     if UnitIsUnit(unit, "player") then return end
     -- Skip non-player units unless friendly NPC plates are enabled (and the unit
     -- isn't filtered out by Blizzard's "NPC Names" setting).
-    if not UnitIsPlayer(unit) and not IsFriendlyNPCShownForUnit(unit) then return end
+    if not UnitIsPlayer(unit) and not IsFriendlyNPCShownForUnit(unit, true) then return end
+    -- Party & Raid Only: a player outside your group gets no health bar plate.
+    if ns._partyOnly and UnitIsPlayer(unit) and not InMyGroup(unit) then return end
     local nameplate = C_NamePlate.GetNamePlateForUnit(unit)
     if not nameplate then return end
     if friendlyPlates[unit] then return end
+    -- A unit that stopped being attackable can still have its enemy plate: never two on one unit.
+    if ns.plates and ns.plates[unit] then return end
 
     local plate = friendlyFrameCache:Acquire()
     if not plate._mixedIn then
@@ -2650,6 +2739,17 @@ local function TryAddFriendlyPlate(unit)
     end
     friendlyPlates[unit] = plate
     plate:SetUnit(unit, nameplate)
+    -- No PLAYER_TARGET_CHANGED follows for a unit that is already the target, so its
+    -- plate is remembered here for the next change to repaint. The plate it replaces
+    -- is repainted now, in case this one appears ahead of the target's own event.
+    if UnitIsUnit(unit, "target") then
+        local oldTarget = _cachedFriendlyTargetPlate
+        _cachedFriendlyTargetPlate = plate
+        if oldTarget and oldTarget.unit then
+            oldTarget:ApplyTarget()
+            ns.QueueTargetNPCPass(oldTarget, plate)
+        end
+    end
 end
 ns.TryAddFriendlyPlate = TryAddFriendlyPlate
 
@@ -2699,6 +2799,42 @@ function ns.RemoveFriendlyPlateNoRestore(unit)
     friendlyPlates[unit] = nil
 end
 
+-- A friendly NPC the game filters holds a plate only while it is the target, so a
+-- target change re-decides the NPC it left (its plate goes, Blizzard's stays parked)
+-- and the one it reached. One pass on the next frame however many changes ask:
+-- Blizzard's own frame, which the NPC gate may ask, hears the change after we do.
+do
+    local left, queued = {}, false
+    local function Run()
+        queued = false
+        for unit in pairs(left) do
+            left[unit] = nil
+            local plate = friendlyPlates[unit]
+            if plate and IsFriendlyNPCEnabled() and not UnitIsPlayer(unit)
+                and not IsFriendlyNPCShownForUnit(unit, true) then
+                local nameplate = plate.nameplate
+                ns.RemoveFriendlyPlate(unit)
+                SuppressBlizzardUF(unit, nameplate)
+            end
+        end
+        local unit = GetNamePlateUnitToken(UnitExists("target") and C_NamePlate.GetNamePlateForUnit("target"))
+        if unit and not UnitIsPlayer(unit) then TryAddFriendlyPlate(unit) end
+    end
+    -- oldTarget / newTarget: the friendly plates the target was and is on, if any.
+    function ns.QueueTargetNPCPass(oldTarget, newTarget)
+        if not IsFriendlyNPCEnabled() then return end
+        local unit = oldTarget and oldTarget.unit
+        if unit and not UnitIsPlayer(unit) then
+            left[unit] = true
+        elseif newTarget or not UnitExists("target") or UnitIsPlayer("target") or UnitCanAttack("player", "target") then
+            return
+        end
+        if queued then return end
+        queued = true
+        C_Timer.After(0, Run)
+    end
+end
+
 -------------------------------------------------------------------------------
 --  Friendly event manager function definitions
 -------------------------------------------------------------------------------
@@ -2732,6 +2868,7 @@ friendlyManager:SetScript("OnEvent", function(self, event, unit)
         if _cachedFriendlyTargetPlate and _cachedFriendlyTargetPlate ~= oldTarget then
             _cachedFriendlyTargetPlate:ApplyTarget()
         end
+        ns.QueueTargetNPCPass(oldTarget, _cachedFriendlyTargetPlate)
     elseif event == "RAID_TARGET_UPDATE" then
         for _, plate in pairs(friendlyPlates) do plate:UpdateRaidIcon() end
     end
@@ -2741,13 +2878,24 @@ end)
 --  Live refresh of friendly plate Y offset
 -------------------------------------------------------------------------------
 function ns.RefreshFriendlyPlateYOffset()
+    -- The click area first: the frame can grow with the offset.
+    if ns._npFriendlyBoxes then ns.RefreshHitboxSize() end
+    ns.NP_PlaceFriendlyPlates()
+end
+
+-- Seat the live friendly plates, and the name-only overlays, on their nameplates.
+function ns.NP_PlaceFriendlyPlates()
+    local shift = ns.GetHitboxYShift()
     -- Same baseline lift as the spawn path (see ns.FRIENDLY_Y_BASE).
-    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0)
+    local yOff = ((FP() and FP().friendlyPlateYOffset) or 0) + (ns.FRIENDLY_Y_BASE or 0) + shift
     for _, plate in pairs(friendlyPlates) do
         if plate.nameplate then
             plate:ClearAllPoints()
             plate:SetPoint("CENTER", plate.nameplate, "CENTER", 0, yOff)
         end
+    end
+    for nameplate, overlay in pairs(npcOverlays) do
+        overlay:SetPoint("CENTER", nameplate, "CENTER", 0, shift - NPC_OVERLAY_Y_OFFSET)
     end
 end
 
@@ -2763,6 +2911,7 @@ function ns.RefreshFriendlyPlateSize()
     local forever = ns.NP_Forever()
     for _, plate in pairs(friendlyPlates) do
         plate.health:SetSize(w, h)
+        ns.NP_FitPlateGlows(plate, h)
         if classic then
             ns.NP_ApplyClassicHealthArt(plate, h)
             -- A side raid marker gaps off the border, which moved with it.
@@ -2772,6 +2921,7 @@ function ns.RefreshFriendlyPlateSize()
             ns.NP_ApplyForeverLevelBox(plate, h)
         end
     end
+    if ns._npFriendlyBoxes then ns.RefreshHitboxSize() end
 end
 
 -- WoW Forever's Show Level Box flipped (ns.RefreshAllSettings): each shown
@@ -2803,7 +2953,7 @@ end
 -- Repaints every live full plate's bar and name (color settings, the class
 -- palette, profile switches), the same way the spawn path paints them.
 -- paletteChanged: the class palette moved, so a Class Colored guild line
--- (either friendly mode) is repainted too.
+-- (either friendly mode) and Class Color target arrows are repainted too.
 function ns.RefreshFriendlyColors(paletteChanged)
     -- Class Colored Health Bar decides whether the group tint can show
     ns.NP_FriendlyGroupWatch()
@@ -2814,6 +2964,7 @@ function ns.RefreshFriendlyColors(paletteChanged)
     if paletteChanged and fp and fp.friendlyBelowNameClassColor then
         ns.RefreshFriendlyBelowName()
     end
+    if paletteChanged then ns.NP_RetintClassArrows(friendlyPlates, fp) end
 end
 
 -- Re-apply the full-plate friendly name text size to all live plates so the
@@ -2875,26 +3026,37 @@ end
 -- Class Colored Health Bar off, a bar's group tint. GROUP_ROSTER_UPDATE comes in
 -- bursts, so the event only shows a hidden frame; one pass on the next frame
 -- repaints the names whose bracket changed and the bars whose tint changed, and
--- leaves every other plate alone. The event is registered only while one of the
--- two can show: `armed` is 1 for the brackets plus 2 for the tint.
+-- leaves every other plate alone. The event is registered only while one of them
+-- can show: `armed` is 1 for the brackets plus 2 for the tint, plus 4 while a
+-- Nameplate Highlight that follows the roster colors the health bar plates' names
+-- (Party & Raid Members, Recently Played With), plus 8 while one that follows the
+-- PvP flag does.
 -- The tint also follows the member's PvP flag (lighter blue off, lighter green on),
 -- and the flag moves without a roster change: while the tint can show, UNIT_FACTION
--- marks the tinted plate it names, and the same next-frame pass repaints it. A pass
--- with only such marks repaints the marked plates alone; the whole roster is read
--- again only after a roster event.
+-- marks the tinted plate it names (under 8, any player's full plate), and the same
+-- next-frame pass repaints it. A pass with only such marks repaints the marked
+-- plates alone; the whole roster is read again only after a roster event.
 do
     local groupEv, armed
     local rosterDirty = false
     local factionDirty = {}
+    -- sub: a highlight may have moved, and under Match Player Name Color the
+    -- guild line follows the name.
+    local function Repaint(plate, unit, fp, sub)
+        PaintFriendlyColors(plate, unit, fp)
+        if sub and UnitIsPlayer(unit) then plate.subText1:SetTextColor(GetSubTextColor(unit)) end
+    end
     local function Flush(self)
         self:Hide()
-        local brackets, tint = armed == 1 or armed == 3, armed >= 2
-        local fp = tint and FP()
+        local brackets, tint = armed % 2 == 1, armed % 4 >= 2
+        local names, flags = armed % 8 >= 4, armed >= 8
+        local fp = armed >= 2 and FP()
+        local sub = armed >= 4 and fp and fp.friendlyBelowNameMatchNameColor == true
         if not rosterDirty then
-            if tint then
+            if tint or flags then
                 for unit in pairs(factionDirty) do
                     local plate = friendlyPlates[unit]
-                    if plate then PaintFriendlyColors(plate, unit, fp) end
+                    if plate then Repaint(plate, unit, fp, sub) end
                 end
             end
             wipe(factionDirty)
@@ -2906,7 +3068,16 @@ do
                 local kind = UnitIsPlayer(unit) and GetUnitGroupBracketKind(unit) or nil
                 if kind ~= plate._grpKind then plate:UpdateName() end
             end
-            if tint and (factionDirty[unit]
+            -- A roster highlight repaints only the plates whose color moved (the
+            -- one PaintFriendlyColors last painted is on the plate).
+            local moved = flags and factionDirty[unit]
+            if not moved and names and UnitIsPlayer(unit) then
+                local hr, hg, hb = ns.Allied.GetOverrideColor(unit, fp)
+                moved = hr ~= plate._hlR or hg ~= plate._hlG or hb ~= plate._hlB
+            end
+            if moved then
+                Repaint(plate, unit, fp, sub)
+            elseif tint and (factionDirty[unit]
                 or ((UnitIsPlayer(unit) and InMyGroup(unit)) and true or false) ~= (plate._grpTint == true)) then
                 PaintFriendlyColors(plate, unit, fp)
             end
@@ -2930,6 +3101,10 @@ do
         local want = ShowFriendlyGroupBrackets() and 1 or 0
         local fp = FP()
         if fp and fp.classColorFriendly == false and ns.NP_Forever() then want = want + 2 end
+        if fp and IsFriendlyEnabled() then
+            if ns.Allied.PlayerOverrideFollowsRoster(fp) then want = want + 4 end
+            if ns.Allied.PlayerOverrideFollowsFlag(fp) then want = want + 8 end
+        end
         local was = armed or 0
         if want == was then return end
         armed = want
@@ -2945,9 +3120,9 @@ do
             groupEv:Hide()
             groupEv:SetScript("OnEvent", function(self, event, unit)
                 if event == "UNIT_FACTION" then
-                    -- only a tinted full plate can go stale
+                    -- only a tinted full plate can go stale, or a player's name a PvP highlight colors
                     local plate = unit and friendlyPlates[unit]
-                    if not (plate and plate._grpTint) then return end
+                    if not (plate and (plate._grpTint or (armed >= 8 and UnitIsPlayer(unit)))) then return end
                     factionDirty[unit] = true
                 else
                     rosterDirty = true
@@ -2956,18 +3131,27 @@ do
             end)
             groupEv:SetScript("OnUpdate", Flush)
         end
-        -- the PvP flag event follows the tint alone, registered or dropped only when that changes
-        if (want >= 2) ~= (was >= 2) then
-            if want >= 2 then
+        -- the PvP flag event follows the tint and the PvP highlights, registered or dropped only when that changes
+        local flagWant = want % 4 >= 2 or want >= 8
+        if flagWant ~= (was % 4 >= 2 or was >= 8) then
+            if flagWant then
                 groupEv:RegisterEvent("UNIT_FACTION")
             else
                 groupEv:UnregisterEvent("UNIT_FACTION")
                 wipe(factionDirty)
             end
         end
-        -- already listening: a pass that is waiting for its frame runs with the new set
-        if was ~= 0 then return end
-        groupEv:RegisterEvent("GROUP_ROSTER_UPDATE")
+        -- the roster event follows the brackets, the tint and the roster highlights;
+        -- a pass that is waiting for its frame runs with the new set
+        local rosterWant = want % 8 ~= 0
+        if rosterWant ~= (was % 8 ~= 0) then
+            if rosterWant then
+                groupEv:RegisterEvent("GROUP_ROSTER_UPDATE")
+            else
+                groupEv:UnregisterEvent("GROUP_ROSTER_UPDATE")
+                rosterDirty = false
+            end
+        end
     end
 end
 
@@ -3071,10 +3255,16 @@ end
 
 --- Force friendly player plates visible. Also drops any pending follower
 --- dungeon capture: an explicit "show them" must not be undone later by a
---- restore that was queued before the user changed their mind.
+--- restore that was queued before the user changed their mind. The hold behind
+--- the capture ends with it, after the write: dropped first, the write would
+--- record the hold's own 0 as the value from before EllesmereUI. A refused
+--- write leaves the hold in place.
 function ns.ForceFriendlyPlayerCVarsOn()
     for i = 1, #FRIENDLY_VIS_CVARS do
-        pcall(EllesmereUI.SetCVar, FRIENDLY_VIS_CVARS[i], 1, "EllesmereUINameplates")
+        local ok, written = pcall(EllesmereUI.SetCVar, FRIENDLY_VIS_CVARS[i], 1, "EllesmereUINameplates")
+        if ok and written then
+            pcall(EllesmereUI.DropHold, FRIENDLY_VIS_CVARS[i], "EllesmereUINameplates")
+        end
     end
     if EllesmereUIDB then EllesmereUIDB.friendlyPlateVisSaved = nil end
 end
@@ -3095,13 +3285,21 @@ local function CaptureFriendlyVis()
     return true
 end
 
-local function RestoreFriendlyVis()
+--- keepShown: plates the player has shown since the capture stay shown. A hold
+--- only ever writes 0, so a live 1 over a saved 0 is the player's own choice.
+local function RestoreFriendlyVis(keepShown)
     if not EllesmereUIDB then return end
     local saved = EllesmereUIDB.friendlyPlateVisSaved
     if saved == nil then return end   -- nothing of ours to undo: leave them alone
     EllesmereUIDB.friendlyPlateVisSaved = nil
+    local cvar = keepShown and saved == 0 and LiveFriendlyVisCVar()
+    local shownSince = cvar and GetCVar(cvar) == "1"
     for i = 1, #FRIENDLY_VIS_CVARS do
-        pcall(EllesmereUI.ReleaseCVar, FRIENDLY_VIS_CVARS[i], saved, "EllesmereUINameplates")
+        if shownSince then
+            pcall(EllesmereUI.DropHold, FRIENDLY_VIS_CVARS[i], "EllesmereUINameplates")
+        else
+            pcall(EllesmereUI.ReleaseCVar, FRIENDLY_VIS_CVARS[i], saved, "EllesmereUINameplates")
+        end
     end
 end
 
@@ -3161,13 +3359,15 @@ function ns.RefreshFriendlyTagWatch()
     end
 end
 
--- What the friendly system's mode and CVars are derived from.
+-- What the friendly system's mode and CVars are derived from. The saved choices are
+-- in it beside the modes, which both read off in a delve or follower dungeon.
 local function FriendlySystemKey()
     local fp = FP()
     if not fp then return "" end
     return (IsFriendlyEnabled() and "b" or "-") .. (IsNameOnlyMode() and "n" or "-")
-        .. (fp.friendlyNameOnly ~= false and "1" or "0")
+        .. (fp.showFriendlyPlayers ~= false and "1" or "0") .. (fp.friendlyNameOnly ~= false and "1" or "0")
         .. (fp.showFriendlyNPCs == true and "1" or "0")
+        .. (fp.friendlyPlatePartyOnly == true and "1" or "0") .. (fp.friendlyOthers == "hidden" and "h" or "-")
         .. tostring(ns.FriendlyNameClassCVar(fp)) .. tostring(ns.FriendlyRealmCVar(fp))
 end
 local appliedSystemKey -- nil until the login pass
@@ -3180,10 +3380,87 @@ function ns.NP_SyncFriendlySystem()
     if FriendlySystemKey() ~= appliedSystemKey then ns.UpdateFriendlyNameplateSystem() end
 end
 
+-- Party & Raid Only: bring the visible players in line with the limit. A group
+-- member (or anyone, once the limit is off) gets the style's plate; anyone else
+-- loses it, which hands Blizzard's name-only plate back, or hides it. Plates
+-- only, never a CVar, so it is safe in combat.
+function ns.NP_SweepPartyOnlyPlates()
+    local limited, hide = ns._partyOnly == true, ns._partyOnlyHide == true
+    local bars = IsFriendlyEnabled()
+    -- The friendly registry and the client's list together, as the enable sweep
+    -- does: C_NamePlate.GetNamePlates can leave friendly player plates out.
+    local units = ns._partyOnlyUnits
+    if units then wipe(units) else units = {}; ns._partyOnlyUnits = units end
+    if ns.pendingUnits then
+        for unit, nameplate in pairs(ns.pendingUnits) do
+            if UnitExists(unit) then units[unit] = nameplate end
+        end
+    end
+    local allPlates = C_NamePlate.GetNamePlates()
+    if allPlates then
+        for _, nameplate in ipairs(allPlates) do
+            local unit = GetNamePlateUnitToken(nameplate)
+            if unit then units[unit] = nameplate end
+        end
+    end
+    for unit, nameplate in pairs(units) do
+        if UnitIsPlayer(unit) and not UnitCanAttack("player", unit) and not UnitIsUnit(unit, "player") then
+            local parked = IsParked(nameplate.UnitFrame)
+            if not limited or InMyGroup(unit) then
+                if bars then
+                    TryAddFriendlyPlate(unit)
+                elseif parked then
+                    RestoreBlizzardUF(unit, nameplate)
+                    if IsNameOnlyMode() then SetupNameOnlyPlayer(nameplate, unit) end
+                end
+            else
+                if friendlyPlates[unit] then ns.RemoveFriendlyPlate(unit) end
+                if hide then
+                    SuppressBlizzardUF(unit, nameplate)
+                else
+                    if parked and not friendlyPlates[unit] then RestoreBlizzardUF(unit, nameplate) end
+                    SetupNameOnlyPlayer(nameplate, unit)
+                end
+            end
+        end
+    end
+    ScheduleNameSizeReapply(false)
+    if ns.RefreshFriendlyNameOnlyOffset then ns.RefreshFriendlyNameOnlyOffset() end
+end
+
+-- GROUP_ROSTER_UPDATE is registered only while Party & Raid Only is in effect.
+-- A roster burst (a raid forming) settles in one sweep on the next frame: the
+-- event only shows the frame, whose OnUpdate sweeps once and hides it again.
+-- The roster frame sits on ns (200-local pressure).
+function ns.NP_WatchPartyOnly(on)
+    local ev = ns._partyOnlyEv
+    if on then
+        if not ev then
+            ev = CreateFrame("Frame")
+            ev:Hide()
+            ev:SetScript("OnEvent", function(self) self:Show() end)
+            ev:SetScript("OnUpdate", function(self)
+                self:Hide()
+                ns.NP_SweepPartyOnlyPlates()
+            end)
+            ns._partyOnlyEv = ev
+        end
+        ev:RegisterEvent("GROUP_ROSTER_UPDATE")
+    elseif ev then
+        ev:UnregisterAllEvents()
+        ev:Hide()
+    end
+end
+
 function ns.UpdateFriendlyNameplateSystem()
     appliedSystemKey = FriendlySystemKey()
     local shouldEnable = IsFriendlyEnabled()       -- health-bar mode
     local nameOnly     = IsNameOnlyMode()           -- name-only mode
+    -- Party & Raid Only's two flags, before any plate path below reads them.
+    local fpo = FP()
+    local partyOnlyWas = ns._partyOnly == true
+    ns._partyOnly = fpo ~= nil and ns.FriendlyPartyOnlyNow(fpo)
+    ns._partyOnlyHide = ns._partyOnly and ns.FriendlyOthersHiddenNow(fpo)
 
     -- Re-derive the subtitle font (login profile load, profile switches,
     -- slug toggles). Value-memoized, near-free when unchanged.
@@ -3206,6 +3483,9 @@ function ns.UpdateFriendlyNameplateSystem()
     if not InCombatLockdown() then
         local fp = FP()
         local euiManagesPlayers = fp and (fp.showFriendlyPlayers ~= false)
+        -- Under Blizzard Default a follower dungeon capture goes back at once, inside
+        -- too: from here on visibility is the player's, so nothing may stay on file.
+        if fp and not euiManagesPlayers then RestoreFriendlyVis(true) end
         local _, iType = GetInstanceInfo()
         local inInstance = (iType == "party" or iType == "raid" or iType == "scenario" or iType == "arena" or iType == "pvp")
         if IsInFollowerDungeon() then
@@ -3243,7 +3523,7 @@ function ns.UpdateFriendlyNameplateSystem()
             if fp then
                 local showNPCs = (fp.showFriendlyNPCs == true)
                 if euiManagesPlayers then
-                    local nameOnlyVal = (fp.friendlyNameOnly ~= false) and 1 or 0
+                    local nameOnlyVal = ns.FriendlyNameOnlyCVarNow(fp)
                     -- Hand back only what a follower dungeon took. Outside that
                     -- case visibility is the user's to own, so nothing is written.
                     RestoreFriendlyVis()
@@ -3368,6 +3648,20 @@ function ns.UpdateFriendlyNameplateSystem()
         ClearAllNameOnlySubs()
     end
 
+    -- Party & Raid Only: watch the roster only while it applies, and settle the
+    -- plates already up (a toggle, a zone change or a roster change since).
+    -- Once more as it turns off, to hand back what it hid.
+    local partyOnly = ns._partyOnly
+    ns.NP_WatchPartyOnly(partyOnly)
+    if partyOnly and not ns._partyOnlyHide then
+        ApplyFriendlyFontOverride()
+    elseif partyOnlyWas and shouldEnable then
+        RestoreFriendlyFontOverride()
+    end
+    if partyOnly or partyOnlyWas then ns.NP_SweepPartyOnlyPlates() end
+
+    -- Friendly health bars came or went (a style or zone change): the click area follows.
+    if ns.NP_FriendlyBarsShown() ~= (ns._npFriendlyBoxes == true) then ns.RefreshHitboxSize() end
     -- Apply friendly click-through (independent of player/NPC plate mode).
     ApplyFriendlyClickThrough()
     -- Markers In Front of Nameplates follows a style switch: Name Only plates get

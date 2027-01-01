@@ -14,6 +14,10 @@ I.broken = true
 
 local pcall = pcall
 local max = math.max
+-- 12.2 UNTAGGED [AuraData.applications]: a bar takes a secret only when it is a
+-- tagged quantity (unit health and power), and an aura's stack count is not.
+-- The one site below (FeedTBBThresholdOverlay) is tagged the same.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local _classB, _classG, _classR, SetFont = I._classB, I._classG, I._classR, I.SetFont
 local SetTBBTextColor, TBB_TEXTURES = I.SetTBBTextColor, I.TBB_TEXTURES
@@ -258,10 +262,16 @@ local function SetupTBBThresholdOverlay(bar, cfg)
     HideTBBThresholdOverlaysFrom(bar, n + 1)
 end
 
-local function FeedTBBThresholdOverlay(bar)
+-- charges: the count is a spell's charges, which the overlays take while secret.
+local function FeedTBBThresholdOverlay(bar, charges)
     local pool = bar._threshOverlays
     if not pool then return end
     local v = bar._stackCount or 0
+    -- A stack or time twin draws the colors (EllesmereUICdmTbbDecimals.lua): ours stay closed.
+    if bar._tbbStackTwin or bar._tbbTimeTwin then v = 0 end
+    -- 12.2 UNTAGGED [AuraData.applications]: a secret aura count cannot go to the
+    -- overlays: closed, as an unreadable one. Once tagged, drop this line.
+    if IS_122 and not charges and issecretvalue(v) then v = 0 end
     for i = 1, #pool do
         local overlay = pool[i]
         if overlay and overlay:IsShown() then overlay:SetValue(v) end
@@ -278,8 +288,8 @@ local function StableCooldownSpellID(cfg)
     local sid = cfg and cfg.spellID
     if type(sid) ~= "number" or sid <= 0 then return nil end
     local base = cfg.baseSpellID
-    if type(base) == "number" and base > 0 and IsPlayerSpell
-       and not IsPlayerSpell(sid) and IsPlayerSpell(base) then
+    if type(base) == "number" and base > 0
+       and not C_SpellBook.IsSpellKnown(sid) and C_SpellBook.IsSpellKnown(base) then
         return base
     end
     return sid
@@ -320,7 +330,8 @@ local function ParseTickValues(str, maxStacks)
     return #vals > 0 and vals or nil
 end
 
-local function ApplyTBBTickMarks(sb, cfg, tickCache, isVert, tickParent)
+-- w, h: the fill size when sb cannot be measured (an engine twin in combat).
+local function ApplyTBBTickMarks(sb, cfg, tickCache, isVert, tickParent, w, h)
     local maxStacks = cfg.stackThresholdMax or 10
     local vals = ParseTickValues(cfg.stackThresholdTicks, maxStacks)
     if tickCache then
@@ -348,7 +359,7 @@ local function ApplyTBBTickMarks(sb, cfg, tickCache, isVert, tickParent)
     if tickA == nil then tickA = 1 end
 
     local onePx = PP and PP.Scale(1) or 1
-    local barW, barH = sb:GetWidth(), sb:GetHeight()
+    local barW, barH = w or sb:GetWidth(), h or sb:GetHeight()
     -- Ticks measure stack fractions from the fill's ORIGIN, so they mirror when Reverse Fill moves the origin to the other end.
     local reverse = cfg.reverseFill and true or false
     for i, v in ipairs(vals) do
@@ -717,7 +728,7 @@ local function FitEndIcon(icon)
         icon._tex:SetParent(icon._outerClip)
         icon._tex:SetAllPoints(icon)
         icon._joinTex:SetTexCoord(icon._tex:GetTexCoord())
-        icon._joinTex:SetTexture(icon._tex:GetTexture())
+        icon._joinTex:SetTexture(ns.CdmArtOf(icon._tex))
         icon._outerClip:Show()
         icon._joinClip:Show()
     end
@@ -924,6 +935,62 @@ function ns.PaintTBBBackground(bg, cfg, blizzBar)
     EllesmereUI.Gradient.Solid(bg, gDir, bR, bG, bB, bA, gR, gG, gB, gA)
 end
 
+-- Places the fill beside the icon's square in a bar of w x h and returns the
+-- square's side (0 with no icon).
+local function LayoutTBBFill(bar, cfg, w, h)
+    local sb, isVert = bar._bar, cfg.verticalOrientation
+    local iconMode = cfg.iconDisplay or "none"
+    local hasIcon = iconMode ~= "none"
+    local iSize = 0
+    if hasIcon then
+        iSize = isVert and w or h
+        -- Never let the icon square consume the whole footprint
+        local long = isVert and h or w
+        if iSize > long - 1 then iSize = max(1, long - 1) end
+    end
+
+    -- Position StatusBar inside wrapFrame
+    sb:ClearAllPoints()
+    if hasIcon then
+        if isVert then
+            if iconMode == "left" then
+                -- Left = Top for vertical
+                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -iSize)
+                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+            else
+                -- Right = Bottom for vertical
+                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, iSize)
+            end
+        else
+            if iconMode == "left" then
+                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", iSize, 0)
+                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+            else
+                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -iSize, 0)
+            end
+        end
+    else
+        sb:SetAllPoints(bar)
+    end
+    return iSize
+end
+
+-- Text width + wrap mode (icon's square is not text space). Wrap on: 2 lines within
+-- the text area. Off (default): one line truncated with an ellipsis at 85% of fill width.
+local function SizeTBBName(bar, cfg, fillW)
+    if cfg.nameWrap then
+        bar._nameText:SetWordWrap(true)
+        bar._nameText:SetMaxLines(2)
+        bar._nameText:SetWidth(fillW - 12 - (cfg.showTimer and 50 or 0))
+    else
+        bar._nameText:SetWordWrap(false)
+        bar._nameText:SetMaxLines(1)
+        bar._nameText:SetWidth(fillW * 0.85)
+    end
+end
+
 local function ApplyTrackedBuffBarSettings(bar, cfg)
     if not bar or not cfg then return end
     local sb = bar._bar
@@ -1006,40 +1073,9 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
     bar._lastVertical = isVert
     local iconMode = cfg.iconDisplay or "none"
     local hasIcon = iconMode ~= "none"
-    local iSize = isVert and w or h
-    if hasIcon then
-        -- Never let the icon square consume the whole footprint
-        local long = isVert and h or w
-        if iSize > long - 1 then iSize = max(1, long - 1) end
-    end
 
     bar:SetSize(w, h)
-
-    -- Position StatusBar inside wrapFrame
-    sb:ClearAllPoints()
-    if hasIcon then
-        if isVert then
-            if iconMode == "left" then
-                -- Left = Top for vertical
-                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -iSize)
-                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
-            else
-                -- Right = Bottom for vertical
-                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, iSize)
-            end
-        else
-            if iconMode == "left" then
-                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", iSize, 0)
-                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
-            else
-                sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-                sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -iSize, 0)
-            end
-        end
-    else
-        sb:SetAllPoints(bar)
-    end
+    local iSize = LayoutTBBFill(bar, cfg, w, h)
 
     -- Orientation and fill direction
     sb:SetOrientation(isVert and "VERTICAL" or "HORIZONTAL")
@@ -1204,18 +1240,7 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
             bar._nameText:SetPoint("LEFT", sb, "LEFT", 5 + nX, nY)
             bar._nameText:SetJustifyH("LEFT")
         end
-        -- Text width + wrap mode (icon's square is not text space). Wrap on: 2 lines within
-        -- the text area. Off (default): one line truncated with an ellipsis at 85% of fill width.
-        local fillW = hasIcon and (w - iSize) or w
-        if cfg.nameWrap then
-            bar._nameText:SetWordWrap(true)
-            bar._nameText:SetMaxLines(2)
-            bar._nameText:SetWidth(fillW - 12 - (cfg.showTimer and 50 or 0))
-        else
-            bar._nameText:SetWordWrap(false)
-            bar._nameText:SetMaxLines(1)
-            bar._nameText:SetWidth(fillW * 0.85)
-        end
+        SizeTBBName(bar, cfg, w - iSize)
     else
         bar._nameText:Hide()
     end
@@ -1363,26 +1388,66 @@ end
 ns.CreateTBBBarFrame  = CreateTrackedBuffBarFrame
 ns.ApplyTBBBarSettings = ApplyTrackedBuffBarSettings
 
--- The accent changed: only the enabled bars whose border is Accent Colored,
--- or whose border Gradient ends on the accent, are restyled, and their engine
--- twins repainted (the twin draws the bar's border too), once per new accent:
--- an accent the bars already drew (the parent's login pass after a build, a
--- profile apply) does nothing.
-RestyleAccentBars = function(r, g, b)
-    if r ~= nil and r == drawnR and g == drawnG and b == drawnB then return end
+-- Sets a live bar's "width" or "height" outside a rebuild (a size match). A
+-- changed size lays out the fill, name and icon again, then the marks over the
+-- fill: they are placed for its size, and an idle bar's tick pass draws none.
+function ns.ResizeTBBBar(bar, cfg, dim, value)
+    local old
+    if dim == "width" then
+        old = bar:GetWidth()
+        bar:SetWidth(value)
+    else
+        old = bar:GetHeight()
+        bar:SetHeight(value)
+    end
+    if math.abs(old - value) < 0.01 then return end
+    local w, h = bar:GetSize()
+    local iSize = LayoutTBBFill(bar, cfg, w, h)
+    if not cfg.verticalOrientation then SizeTBBName(bar, cfg, w - iSize) end
+    if iSize > 0 then
+        local icon = bar._icon
+        icon:SetSize(iSize, iSize)
+        if ns.CdmBlizzBars() then ns.ApplyTBBBlizzIconArt(bar, iSize) end
+        -- A rounded icon's mask is shaped for the icon's size.
+        if icon._roundSide then FitEndIcon(icon) end
+    end
+    if bar._chargeHashLineCacheValid then
+        ApplyTBBChargeHashLines(bar, cfg, bar._chargeHashLineMaxCharges)
+    end
+    local sb = bar._bar
+    if sb:GetWidth() > 0 then
+        ApplyTBBTickMarks(sb, cfg, bar._threshTicks, cfg.verticalOrientation, bar._tickOverlay)
+        bar._ticksDirty = nil
+    else
+        bar._ticksDirty = true
+    end
+end
+
+-- The accent or the class color (mode) changed: only the enabled bars whose
+-- border is colored by it, or whose border Gradient ends on it, are restyled,
+-- and their engine twins repainted (the twin draws the bar's border too).
+local function RestyleBorderMode(mode)
+    local frames = I.tbbFrames
+    if not next(frames) then return end
     local tbb = ns.GetTrackedBuffBars()
     local bars = tbb and tbb.bars
     if not bars then return end
-    local frames = I.tbbFrames
     for i = 1, #bars do
         local cfg, bar = bars[i], frames[i]
-        if bar and cfg.enabled ~= false and (cfg.borderColorMode == "accent"
-            or (cfg.borderGradientEnabled and cfg.borderGradientEndMode == "accent")) then
+        if bar and cfg.enabled ~= false and (cfg.borderColorMode == mode
+            or (cfg.borderGradientEnabled and cfg.borderGradientEndMode == mode)) then
             ApplyTrackedBuffBarSettings(bar, cfg)
             ns.TBBTwin_Restyle(bar)
         end
     end
 end
+-- Once per new accent: an accent the bars already drew (the parent's login
+-- pass after a build, a profile apply) does nothing.
+RestyleAccentBars = function(r, g, b)
+    if r ~= nil and r == drawnR and g == drawnG and b == drawnB then return end
+    RestyleBorderMode("accent")
+end
+EllesmereUI.OnClassColorChanged(function() RestyleBorderMode("class") end)
 
 -- The width and height a tracking bar's textured border draws OUTSIDE the bar,
 -- in bar units, for its unlock element's getMatchPad: exactly the arguments

@@ -42,6 +42,9 @@ local defaults = {
     profile = {
         lootRolls = {
             enabled    = false,
+            autoConfirmBoP = false,
+            autoConfirmNeed = true,
+            autoConfirmGreed = true,
             width      = 400,
             iconSize   = 44,      -- also the row's height
             barHeight  = 14,      -- capped so the buttons above keep 10px
@@ -1420,10 +1423,20 @@ local function DropKey(encounterID, listID, id)
     return encounterID .. ":" .. listID .. ":" .. id
 end
 
+-- Whether a drop can be a row's own. One you already answered is an earlier
+-- roll's, whose row may be gone: it goes only to a row with that answer, or
+-- to one that closed without a pick of yours seen here.
+local function Fits(d, drop)
+    local kind = KIND_OF_STATE[Plain(drop.playerRollState, "number") or -1]
+    if not kind or kind == "waiting" or kind == d.choice then return true end
+    return d.closed and not d.choice
+end
+
 -- Binds this item's unclaimed drops in one encounter to its unclaimed rows,
--- in order: the lowest lootListID to the oldest row. The rolls start in the
--- order the drops were made, so two copies of an item keep their own results.
--- Two copies under one list key cannot be told apart: the first is bound.
+-- in order: the lowest lootListID that fits to the oldest row. The rolls start
+-- in the order the drops were made, so two copies of an item keep their own
+-- results. Two copies under one list key are told apart by your answer alone:
+-- without one the first is bound.
 -- drops: the encounter's drop list when the caller has read it already.
 local function PairItem(encounterID, id, drops)
     if not (id and C_LootHistory.GetSortedDropsForEncounter) then return end
@@ -1434,13 +1447,11 @@ local function PairItem(encounterID, id, drops)
         local listID = ListID(drop)
         if listID then
             if seen[listID] then sharedKeys[encounterID .. ":" .. listID] = true end
+            seen[listID] = true
             local dropLink = Plain(drop.itemHyperlink, "string")
-            if dropLink and seen[listID] ~= id and not dropRows[DropKey(encounterID, listID, id)]
+            if dropLink and not dropRows[DropKey(encounterID, listID, id)]
                 and not Finished(drop) and ItemID(dropLink) == id then
                 free[#free + 1] = { listID = listID, drop = drop, i = i }
-                seen[listID] = id
-            else
-                seen[listID] = seen[listID] or true
             end
         end
     end
@@ -1449,15 +1460,17 @@ local function PairItem(encounterID, id, drops)
         if a.listID ~= b.listID then return a.listID < b.listID end
         return a.i < b.i
     end)
-    local n = 1
     for _, r in ipairs(rows) do
-        local f = free[n]
-        if not f then return end
         local d = r.data
         if d and not d.dropKey and ItemID(d.link) == id then
-            BindDrop(r, DropKey(encounterID, f.listID, id))
-            ShowDrop(r, f.drop)
-            n = n + 1
+            for _, f in ipairs(free) do
+                local key = DropKey(encounterID, f.listID, id)
+                if not dropRows[key] and Fits(d, f.drop) then
+                    BindDrop(r, key)
+                    ShowDrop(r, f.drop)
+                    break
+                end
+            end
         end
     end
 end
@@ -1474,7 +1487,8 @@ local function TakeDrop(encounterID, listID, drop, drops)
         PairItem(encounterID, id, drops)
     end
     local r = dropRows[key]
-    if r then ShowDrop(r, drop) end
+    -- Under a shared key the drop can be the other copy, answered before.
+    if r and (not sharedKeys[encounterID .. ":" .. listID] or Fits(r.data, drop)) then ShowDrop(r, drop) end
 end
 
 -- A live row still waiting for its history drop.
@@ -1794,6 +1808,7 @@ local function RegisterUnlock()
                 p.iconSize = math.max(24, math.min(64, PP.Snap(h)))
                 AfterResize()
             end,
+            sizeStore = function() return P(), { "width", "iconSize" }, ApplyStyle end,
             savePos = function(_, _, _, x, y)
                 local p = P(); if not p then return end
                 p.pos = { centerX = x, centerY = y }
@@ -1841,5 +1856,6 @@ boot:SetScript("OnEvent", function(self)
     if not (EllesmereUI.Lite and EllesmereUI.Lite.NewDB) then return end
     db = EllesmereUI.Lite.NewDB("EllesmereUIQoLDB", defaults, true)
     Apply()
+    EllesmereUI._LootRolls.ApplyAutoConfirm()
     RegisterUnlock()
 end)

@@ -62,8 +62,16 @@ end
 -- mirror = true (Mirror Portrait) flips both lanes: the reset before SetAtlas
 -- is the flipped one, and the sprite cell's left/right coords swap.
 function ns.UF_PaintClassIcon(tex, unit, style, mirror)
-    local _, ct = UnitClass(unit)
+    local _, ct, classID = UnitClass(unit)
     if issecretvalue(ct) then
+        -- 12.2 CHANGE [SetAtlas asks for the Asset capability]: a joined name
+        -- carries none, but the class ID carries Index: it picks the cell of the
+        -- pack's sheet laid out in class ID order (4 by 4, never mirrored).
+        if EllesmereUI.IS_122 == true then
+            tex:SetTexture(CLASS_FULL_SPRITE_BASE .. "by-id\\" .. style .. ".png")
+            tex:SetSpriteSheetCell(classID, 4, 4)
+            return true
+        end
         if mirror then
             tex:SetTexCoord(1, 0, 0, 1)
         else
@@ -685,12 +693,17 @@ ns.UF_WINGLESS_ATLAS = {
     elite = ns.UF_WINGLESS_GOLD, worldboss = ns.UF_WINGLESS_GOLD,
     rare = ns.UF_WINGLESS_SILVER, rareelite = ns.UF_WINGLESS_SILVER,
 }
--- Atlas info per name, read once (false: not in this client).
+-- Atlas info per name, read once (false: not in this client). A stock style
+-- takes its kit's art (WoW Forever: the retail sheet under Blizzard Style and
+-- Classic WoW UI, the client's own art under the WoW Forever look), as its
+-- target frame's dragon does; the EllesmereUI style keeps the client's atlas.
+-- The style is latched for the session, so the cache holds.
 ns.UF_WinglessInfoCache = {}
 function ns.UF_WinglessInfo(atlas)
     local info = ns.UF_WinglessInfoCache[atlas]
     if info == nil then
-        info = C_Texture.GetAtlasInfo(atlas) or false
+        info = (ns.UF_Blizz() and ns.UF_StockAtlasInfo(atlas))
+            or C_Texture.GetAtlasInfo(atlas) or false
         ns.UF_WinglessInfoCache[atlas] = info
     end
     return info or nil
@@ -722,8 +735,23 @@ function ns.UF_PlaceWinglessDragon(tex, host, atlas, mirrored, classColor, scale
     local h = host:GetHeight()
     if not PP.IsNum(h) or h < 1 then h = 46 end
     local k = h / 58
+    local cx, cy
+    -- A stock style seats the dragon as its target art does: the dragon's
+    -- top-right corner at the kit's own spot on the frame (WoW Forever's art
+    -- sits differently from retail's), the portrait on the right. The
+    -- offset from the portrait's centre is the same geometry in the portrait's
+    -- terms; the art's own box and the kit's portrait size set the scale.
+    local G = ns.UF_Blizz() and ns.UF_BLIZZ.target
+    local P, B = G and G.portrait, G and G.boss
+    if P and B and P.point == "TOPRIGHT" and P.size and P.size > 0 then
+        k = h / P.size
+        local pos = B.pos.gold
+        cx = (pos[1] - info.width / 2) - (P.x - P.size / 2)
+        cy = (pos[2] - info.height / 2) - (P.y - P.size / 2)
+        cx, cy = cx * k, cy * k
+    end
     local w, th = info.width * k, info.height * k
-    local cx, cy = 44 * k - w / 2, 40 * k - th / 2
+    if not cx then cx, cy = 44 * k - w / 2, 40 * k - th / 2 end
     if mirrored then cx = -cx end
     local s = (PP.IsNum(scale) and scale or 100) / 100
     tex:SetSize(w * s, th * s)
@@ -879,17 +907,39 @@ function ns.UF_PaintPortraitDragon(holder)
     end
 end
 
+-- Whether a dragon faces mirrored (the art as drawn for a portrait on the
+-- left), before Flip Dragon: under the EllesmereUI look the player's, under
+-- a stock style the frame's Portrait Side (a left portrait takes the player
+-- art whichever frame it is). s = the unit's settings table.
+function ns.UF_DragonMirrored(unitKey, s, flip)
+    local left = unitKey == "player"
+    if ns.UF_Blizz() then
+        local native = ns.UF_BLIZZ and ns.UF_BLIZZ[ns.UF_BlizzKind(unitKey) or ""]
+        if native then left = ns.UF_BlizzSide(s, native) == "left" end
+    end
+    return left ~= (flip == true)
+end
+
 -- One live frame's dragon (uf = the player, target or focus frame, unitKey
--- its settings key): drawn while it is on, the portrait shows and no stock
--- style draws the frame, hidden otherwise; nothing is built before the first
--- enable. The holder keeps what the paint and the strata pass read. Player
--- faces mirrored unless flipped, target and focus the art's own way.
+-- its settings key): drawn while it is on and the portrait shows, hidden
+-- otherwise; nothing is built before the first enable. A stock style draws
+-- the Player Frame Dragon only. The holder keeps what the paint and the
+-- strata pass read. Player faces mirrored unless flipped, target and focus
+-- the art's own way (a stock style follows the frame's Portrait Side).
 function ns.UF_ApplyPortraitDragon(uf, unitKey)
     local bd = uf and uf.Portrait and uf.Portrait.backdrop
     if not bd then return end
-    local e = ns.UF_DragonSettings(unitKey, db.profile[unitKey])
-    local mirrored = (unitKey == "player") ~= e.flip
-    local tex = e.on and bd:IsShown() and not bd._isBarOverlay and not ns.UF_Blizz()
+    local s = db.profile[unitKey]
+    local e = ns.UF_DragonSettings(unitKey, s)
+    local mirrored = ns.UF_DragonMirrored(unitKey, s, e.flip)
+    -- A stock portrait sits two frame levels under the bar group (its art in
+    -- between), so the same Frame Level setting needs one more to clear the art.
+    if e.on and ns.UF_Blizz() then e.level = (e.level or 2) + 1 end
+    -- A stock style forces its portrait on whatever the Portrait Mode says. It
+    -- gets the Player Frame Dragon only: its target and focus frames already
+    -- wear their own art for elite and rare enemies.
+    local tex = e.on and (bd:IsShown() or ns.UF_Blizz()) and not bd._isBarOverlay
+        and (unitKey == "player" or not ns.UF_Blizz())
         and ns.UF_PortraitDragon(bd, e, mirrored)
     local holder = bd._winglessHolder
     if not tex then
@@ -1469,6 +1519,7 @@ local function CreatePortrait(frame, side, frameHeight, unit)
     local portraitStyle = ns.UF_EffectivePortraitStyle(uSettings, unit)
     local isAttached = (portraitStyle == "attached")
     local isBarOverlay = (portraitStyle == "barOverlay")
+    local isInside = (not isBarOverlay) and (side == "insideleft" or side == "insideright" or side == "insidecenter")
 
     -- Per-unit size/offset adjustments.
     local pSizeAdj = (uSettings and uSettings.portraitSize) or 0
@@ -1481,7 +1532,6 @@ local function CreatePortrait(frame, side, frameHeight, unit)
 
     -- Attached / BarOverlay: "top" and "inside*" fall back to the default side.
     local effectiveSide = side
-    local isInside = (not isBarOverlay) and (side == "insideleft" or side == "insideright" or side == "insidecenter")
     if isAttached and (side == "top" or isInside) then
         effectiveSide = (unit == "player") and "left" or "right"
         isInside = false
@@ -1757,7 +1807,15 @@ function SwapPortraitMode(frame, painting)
         if not bd._3d then return end
         -- A model ignores parent alpha: take the body's current fade until
         -- the visibility pass mirrors it.
-        ns.UF_SetModelAlpha(bd._3d, (frame._visWrap or frame):GetAlpha())
+        local fade = (frame._visWrap or frame):GetAlpha()
+        -- 12.2 CHANGE [an alpha read back from a frame carries no capability]: a
+        -- secret one is the health reveal, asked for again, or the boss range
+        -- fade, whose next tick writes the model.
+        if EllesmereUI.IS_122 == true and issecretvalue(fade) then
+            fade = ns.UF_HealthVisNow(frame)
+            if type(fade) == "nil" then fade = 1 end
+        end
+        ns.UF_SetModelAlpha(bd._3d, fade)
         bd._3d:Show()
         bd._3d.backdrop = bd
         bd._3d.is2D = false

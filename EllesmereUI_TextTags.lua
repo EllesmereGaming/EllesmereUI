@@ -2,7 +2,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --------------------------------------------------------------------------------
 --  EllesmereUI_TextTags.lua
 --  Custom text templates ("[hp:abr] | [hp:pct]%"): shared tag schema, parser,
---  preview and help text. Pure string logic (no frames, events or units), plus
+--  preview and help text. String logic and shared classification readers, plus
 --  the options glue a Custom text field shares (PopupOpts and below it).
 --  A module binds the schema keys it draws to its own pieces (Bind) and paints
 --  the parse through its own path: fmt has one %s per tag, keys names each one.
@@ -18,6 +18,27 @@ local tconcat, unpack = table.concat, unpack
 local TextTags = {}
 EllesmereUI.TextTags = TextTags
 
+-- Shared NPC tags. Unit frames can supply their cached classification.
+do
+    -- A world boss reads as an elite, as the Border Color overrides and the game's
+    -- own nameplate classification show it.
+    local CLASSIFICATION_SUFFIX = { elite = "+", worldboss = "+", rare = "R", rareelite = "R+" }
+    local CLASSIFICATION_LABEL = { elite = "Elite", worldboss = "Elite", rare = "Rare", rareelite = "Rare Elite" }
+    local function ReadClassification(unit)
+        local classification = UnitClassification(unit)
+        if issecretvalue(classification) then return "" end
+        return classification or ""
+    end
+    TextTags.Classification = function(unit, classification)
+        local label = CLASSIFICATION_LABEL[classification or ReadClassification(unit)]
+        return label and EllesmereUI.L(label) or ""
+    end
+    TextTags.ClassificationAbbr = function(unit, classification)
+        return CLASSIFICATION_SUFFIX[classification or ReadClassification(unit)] or ""
+    end
+    TextTags.ReadClassification = ReadClassification
+end
+
 -------------------------------------------------------------------------------
 --  Unit schema
 --  reads: the value a key shows -- "hp", "pp", "abs", "habs", "id" (name or
@@ -27,7 +48,7 @@ EllesmereUI.TextTags = TextTags
 --  Number Format type, else the full number with Thousands Separators).
 -------------------------------------------------------------------------------
 TextTags.UNIT = {
-    mods = { "max", "missing", "abr", "pct", "first", "last", "abbr" },  -- order of the modifiers inside a key
+    mods = { "max", "missing", "abr", "pct", "first", "last", "abbr", "diff" },  -- order of the modifiers inside a key
     modAliases = { percent = "pct" },
     tags = {  -- order of the help text
         { tag = "hp", aliases = { "health" }, keys = { "hp", "hp:abr", "hp:max", "hp:max:abr", "hp:missing", "hp:missing:abr", "hp:pct" } },
@@ -36,7 +57,7 @@ TextTags.UNIT = {
         { tag = "healabsorb", keys = { "healabsorb", "healabsorb:abr" } },
         { tag = "name", keys = { "name", "name:first", "name:last", "name:abbr" } },
         { tag = "target", keys = { "target", "target:first", "target:last", "target:abbr" } },
-        { tag = "level", keys = { "level" } },
+        { tag = "level", keys = { "level", "level:diff" } },
         { tag = "classification", keys = { "classification", "classification:abbr" } },
         { tag = "group", keys = { "group" } },
     },
@@ -66,6 +87,7 @@ TextTags.UNIT = {
         ["target:last"]    = { reads = "tgt", width = 72, sample = "Proudmoore" },
         ["target:abbr"]    = { reads = "tgt", width = 72, sample = "J. Proudmoore" },
         ["level"]          = { reads = "id", width = 24, sample = "80" },
+        ["level:diff"]     = { reads = "id", width = 24, sample = "80" },
         ["classification"] = { reads = "id", width = 58, sample = "Elite" },
         ["classification:abbr"] = { reads = "id", width = 18, sample = "+" },
         ["group"]          = { reads = "roster", width = 10, sample = "3" },
@@ -88,6 +110,7 @@ TextTags.UNIT = {
                 first = EllesmereUI.L("First word"),
                 last = EllesmereUI.L("Last word"),
                 abbr = EllesmereUI.L("Initials, last word whole (I. Stormrage)"),
+                diff = EllesmereUI.L("Difficulty color"),
             },
             -- Short, for the suggestion list.
             keys = {
@@ -106,7 +129,8 @@ TextTags.UNIT = {
                 ["target"] = EllesmereUI.L("Target's name"),
                 ["target:first"] = EllesmereUI.L("Target, first name"), ["target:last"] = EllesmereUI.L("Target, last name"),
                 ["target:abbr"] = EllesmereUI.L("Target, abbreviated"),
-                ["level"] = EllesmereUI.L("Unit level"), ["group"] = EllesmereUI.L("Raid group"),
+                ["level"] = EllesmereUI.L("Unit level"), ["level:diff"] = EllesmereUI.L("Level, difficulty color"),
+                ["group"] = EllesmereUI.L("Raid group"),
                 ["classification"] = EllesmereUI.L("Unit classification"),
                 ["classification:abbr"] = EllesmereUI.L("Unit classification, abbreviated"),
             },
@@ -366,7 +390,7 @@ end
 --- Completion for the tag being typed: text up to cursor (in bytes, as
 --- EditBox:GetCursorPosition counts) ending in "[" plus an unclosed partial
 --- tag. Returns nil, or (items, from, to): items { text = "hp:abr]", label (modifiers colored),
---- desc, detail = sample } in schema order, and the text[from..to] range an
+--- desc, detail = the preview sample, TextTags.Sample } in schema order, and the text[from..to] range an
 --- item replaces (a "]" right after the caret included). A bare tag name lists
 --- its variants, a partial name one entry per matching tag. An item with longer
 --- variants inserts without "]" (its variants are listed next), unless it is
@@ -426,7 +450,7 @@ function TextTags.Complete(cat, text, cursor)
             end
         end
         local label = sgsub(key, "^(%w+)(:.+)$", "%1" .. MOD .. "%2|r")
-        items[#items + 1] = { text = open and key or (key .. "]"), label = label, desc = descs[key], detail = defs[key].sample }
+        items[#items + 1] = { text = open and key or (key .. "]"), label = label, desc = descs[key], detail = TextTags.Sample(defs[key]) }
     end
     for i = 1, #cat.tags do
         local t = cat.tags[i]
@@ -570,10 +594,13 @@ end
 
 --- Spec Overrides' accessor for a template the popup writes directly: the capture
 --- reads and restores it as label .. " Custom Format" (get() / set(v); nil clears).
-function TextTags.AddFormatAccessor(rgn, label, get, set)
+--- shown() (optional): the text is a Custom one now. Compare Profiles reads a
+--- template that shows nowhere as not there, so an import never empties one.
+function TextTags.AddFormatAccessor(rgn, label, get, set, shown)
     EllesmereUI.AddCaptureAccessor(rgn, {
         type = "input", text = label .. " Custom Format",
         getValue = function() return get() or "" end,
         setValue = function(v) set((v ~= "" and v) or nil) end,
+        cmpShown = shown,
     })
 end

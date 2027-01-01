@@ -239,17 +239,22 @@ _CDMApplyVisibility = function()
                         local ic = icons[ii]
                         if ic then
                             local phHidden = IsPlaceholderRenderHidden(ic, barData)
+                            local icfc = _ecmeFC[ic]
                             -- EnableMouse/EnableMouseMotion are protected on Blizzard CDM frames; skip during combat to avoid ADDON_ACTION_BLOCKED when dismounting mid-combat.
                             if not icCombat2 then
                                 ic:EnableMouse(false)
                                 -- Same mouseover-stealing rule as the container above: icons may only
                                 -- capture mouse motion when this bar's tooltips are on, and never on cursor-tracked bars (those must stay fully click-AND-motion-through).
-                                -- An invisible placeholder never captures: there is nothing drawn to hover.
+                                -- An invisible placeholder, an Empty Slot and a Show When Missing icon
+                                -- hidden while active never capture: there is nothing drawn to hover.
+                                -- A shift-hidden icon never captures either: it sits at alpha 0 on the
+                                -- slot of the icon that closed the gap (see ApplyCDMTooltipState).
                                 if ic.EnableMouseMotion then
-                                    ic:EnableMouseMotion((barData.showTooltip and not frame._mouseTrack and not phHidden) and true or false)
+                                    ic:EnableMouseMotion((barData.showTooltip and not frame._mouseTrack and not phHidden
+                                        and not ic._isEmptySlotFrame
+                                        and not (icfc and (icfc._missingActiveHidden or icfc._cdStateShiftHidden))) and true or false)
                                 end
                             end
-                            local icfc = _ecmeFC[ic]
                             if phHidden then
                                 -- Hide Icon: an Always-Show placeholder keeps its reserved layout slot but stays fully invisible (icon, border, bg).
                                 ic:SetAlpha(0)
@@ -599,6 +604,56 @@ local function _RegisterLegacyMacroItem(macroIndex, formatted, rank)
     if itemID then _SetKeybind(-itemID, formatted, rank) end
 end
 
+-- GetMacroIndexByName only takes a name, so same-named macros collide onto
+-- whichever comes first; break the tie by icon instead.
+local _ResolveMacroIndexForSlot
+do
+    -- name -> index, or a list of indices when names clash. Built on first
+    -- use, dropped on UPDATE_MACROS (ns.InvalidateMacroNameMap).
+    local nameMap
+
+    local function addMacro(map, i)
+        local name = GetMacroInfo(i)
+        if not name then return end
+        local cur = map[name]
+        if not cur then
+            map[name] = i
+        elseif type(cur) == "table" then
+            cur[#cur + 1] = i
+        else
+            map[name] = { cur, i }
+        end
+    end
+
+    local function buildNameMap()
+        local map = {}
+        local numAccount, numChar = GetNumMacros()
+        local base = Constants.MacroConsts.MAX_ACCOUNT_MACROS
+        for i = 1, numAccount or 0 do addMacro(map, i) end
+        for i = base + 1, base + (numChar or 0) do addMacro(map, i) end
+        return map
+    end
+
+    _ResolveMacroIndexForSlot = function(slot, macroName)
+        if not macroName then return nil end
+        if not nameMap then nameMap = buildNameMap() end
+        local hit = nameMap[macroName]
+        if type(hit) ~= "table" then return hit or GetMacroIndexByName(macroName) end
+        -- Real clash: only these few macros compare against the slot's icon.
+        local wantIcon = C_ActionBar.GetActionTexture(slot)
+        if wantIcon then
+            for n = 1, #hit do
+                local _, icon = GetMacroInfo(hit[n])
+                if icon == wantIcon then return hit[n] end
+            end
+        end
+        return hit[1]
+    end
+
+    function ns.InvalidateMacroNameMap() nameMap = nil end
+end
+ns.ResolveMacroIndexForSlot = _ResolveMacroIndexForSlot
+
 -- Resolve one action slot under one binding key into cache entries, at the
 -- given priority tier. Pure lookups plus writes into the two cache tables.
 local function _ResolveSlotBinding(slot, key, tier)
@@ -627,8 +682,8 @@ local function _ResolveSlotBinding(slot, key, tier)
         -- For everything else `id` from GetActionInfo is NOT a reliable
         -- identifier -- resolve the real macro index via its name instead
         -- (same workaround EUI_CDM_HookPressMirror.lua's SlotSpellID already uses).
-        local macroName = GetActionText(slot)
-        local macroIndex = macroName and GetMacroIndexByName(macroName)
+        local macroName = C_ActionBar.GetActionText(slot)
+        local macroIndex = macroName and _ResolveMacroIndexForSlot(slot, macroName)
         if macroIndex and macroIndex > 0 then
             local live = GetMacroSpell(macroIndex)
             if live then _SetSpellKeybind(live, formatted, macroRank) end
@@ -656,8 +711,8 @@ local function _ActiveMainPage()
     local mbf = _G["EABBar_MainBar"]
     local pg = mbf and tonumber(mbf:GetAttribute("actionpage"))
     if pg then return pg end
-    local bonus = GetBonusBarOffset and GetBonusBarOffset() or 0
-    local page = (GetActionBarPage and GetActionBarPage()) or 1
+    local bonus = C_ActionBar.GetBonusBarOffset() or 0
+    local page = C_ActionBar.GetActionBarPage() or 1
     if bonus > 0 and page == 1 then return 6 + bonus end
     return page
 end
@@ -740,7 +795,11 @@ function ns.CDMKeybindPageSwap()
     _pageFlush:Show()
 end
 
+-- True from a binding, slot, page or bar change until the next lookup, which
+-- runs the scan: with Show Keybind off everywhere nothing ever looks a key up.
+local _keybindsStale
 local function RebuildKeybindCache()
+    _keybindsStale = false
     wipe(_cdmKeybindCache)
     wipe(_cdmKeybindRank)
     -- Latch the mode for this whole rebuild so the multi-page scan and the
@@ -781,6 +840,7 @@ end
 -- Assist Icon: the id itself, then its override, its base, then its name.
 -- The item and trinket fallbacks stay with the CDM icons below.
 local function ResolveCDMKeybind(sid)
+    if _keybindsStale then RebuildKeybindCache() end
     local key = _cdmKeybindCache[sid]
     if key then return key end
     local ovr = C_Spell.GetOverrideSpell(sid)
@@ -809,9 +869,12 @@ local function ApplyCachedKeybinds()
             local kbText = ifd and ifd.keybindText or icon._keybindText
             local ifc = _ecmeFC[icon]
             local sid = ifc and ifc.spellID
-            if ifc then ifc.keybindSid = sid end
+            if ifc then
+                ifc.keybindSid = sid
+                ifc.keybindBar = ifc._overflowLayoutBar or ifc.barKey
+            end
             if kbText then
-                if bd and bd.showKeybind and sid then
+                if bd and bd.enabled and bd.showKeybind and sid then
                     local key = ResolveCDMKeybind(sid)
                     -- Item presets: the resolved display variant first (pot presets may be showing another rank/Fleeting/the swapped-in partner pot), then the static alt ids.
                     if not key and icon._isItemPresetFrame and icon._displayItemID then
@@ -853,22 +916,40 @@ local function ApplyCachedKeybinds()
     if ns.UpdateRotationAssistIconKeybind then ns.UpdateRotationAssistIconKeybind() end
 end
 
+local function ApplyKeybindsIfShown()
+    for _, bd in pairs(barDataByKey) do
+        if bd.enabled and bd.showKeybind then
+            ApplyCachedKeybinds()
+            return
+        end
+    end
+end
+
 UpdateCDMKeybinds = function()
-    RebuildKeybindCache()
-    -- Defer apply by one frame so the Blizzard tick has populated FC(icon).spellID
-    C_Timer.After(0, ApplyCachedKeybinds)
+    -- Still stale = no key was looked up since the last change, so no label is
+    -- up that would need repainting or hiding (the Rotation Assist Icon looks
+    -- its own key up when it paints).
+    local unread = _keybindsStale
+    _keybindsStale = true
+    -- Defer apply by one frame so the Blizzard tick has populated FC(icon).spellID.
+    -- The bars are asked then, not now: on a spec swap the Spec Override values
+    -- are written after this call, and their own apply runs no rebuild.
+    C_Timer.After(0, unread and ApplyKeybindsIfShown or ApplyCachedKeybinds)
 end
 ns.UpdateCDMKeybinds = UpdateCDMKeybinds
 -- Expose apply-only for the tick loop (new spellID assigned to an icon mid-session)
 ns.ApplyCachedKeybinds = ApplyCachedKeybinds
 -- Reanchor edge: Blizzard reuses viewer frames, so an icon can come back
--- holding another spell with no binding or slot event behind it. Compare-only
--- unless an icon's spell differs from the one its text was resolved for.
+-- holding another spell with no binding or slot event behind it, or move with
+-- its spell to a bar whose Show Keybind differs. Compare-only unless an icon's
+-- spell or bar differs from the one its text was resolved for (the bar it is
+-- drawn on, so a Max Icons overflow counts as a move).
 ns.RefreshStaleCDMKeybinds = function()
     for _, icons in pairs(cdmBarIcons) do
         for i = 1, #icons do
             local ifc = _ecmeFC[icons[i]]
-            if ifc and ifc.spellID ~= ifc.keybindSid then
+            if ifc and (ifc.spellID ~= ifc.keybindSid
+                or (ifc._overflowLayoutBar or ifc.barKey) ~= ifc.keybindBar) then
                 ApplyCachedKeybinds()
                 return
             end
@@ -878,6 +959,30 @@ end
 ns.CDMKeybindCache = _cdmKeybindCache
 
 end -- keybind cache block
+
+-- One bar's glow color modes, from the keys of older builds. Also run by
+-- Compare Profiles on its copy of a profile not in use.
+function ns.MigrateGlowModes(barData)
+    -- Live migration: buffGlowMode replaced buffGlowClassColor + "buffGlowR set" nil checks
+    if not barData.buffGlowMode then
+        if barData.buffGlowClassColor then
+            barData.buffGlowMode = "class"
+        elseif barData.buffGlowR ~= nil then
+            barData.buffGlowMode = "custom"
+        else
+            barData.buffGlowMode = "default"
+        end
+    end
+    -- Live migration: pandemicGlowMode replaced pandemicGlowColor always being set
+    if not barData.pandemicGlowMode then
+        local c = barData.pandemicGlowColor
+        if c and not (c.r == 1 and c.g == 1 and c.b == 0) then
+            barData.pandemicGlowMode = "custom"
+        else
+            barData.pandemicGlowMode = "default"
+        end
+    end
+end
 
 BuildAllCDMBars = function()
     ns._spellOrderDirty = true  -- force spell order cache rebuild
@@ -898,6 +1003,7 @@ BuildAllCDMBars = function()
     -- Ensure ghost bars exist before iterating bars
     EnsureGhostBars()
     EnsureFocusKickBar()
+    ns.RearmGateScans()           -- another profile: let each scan below run once more
     ns.RescanMaxStacksGlowFlag()  -- set the Max Stacks Glow gate (once) before refresh
     ns.RescanChargeCdTextFlag()   -- set the Hide CD Text (Charges) gate (once) before refresh
     ns.RescanSpellDurationTextFlag()  -- and the per-spell Duration Text gate
@@ -914,6 +1020,7 @@ BuildAllCDMBars = function()
     ns.RescanCustomIconFlag()     -- set the per-spell Custom Icon gate (once) before refresh
     ns.RescanActiveGlowFlag()     -- set the Active State Glow gate (once) before refresh
     ns.RescanTalentCondFlag()     -- set the Talent Conditions gate (once) before refresh
+    ns.RescanShowSpecFlag()       -- same for Dual Spec (WoW Forever)
     ns.RescanStanceBarFlag()      -- set the Stance Bar gate (once) before refresh
     -- WoW Forever: the Swing Timer swipe gate (EUI_CDM_ForeverSwingSweep.lua).
     if ns.RescanSwingSweepFlag then ns.RescanSwingSweepFlag() end
@@ -966,29 +1073,12 @@ BuildAllCDMBars = function()
 
     -- Build each bar and populate fast lookup
     local hookActive = ns.IsViewerHooked and ns.IsViewerHooked()
+    if ns.RestyleBuffGlows then ns.RestyleBuffGlows(p.cdmBars.bars) end
     wipe(barDataByKey)
     ns._cdmAnyOverflowCfg = nil
     for i, barData in ipairs(p.cdmBars.bars) do
         barDataByKey[barData.key] = barData
-        -- Live migration: buffGlowMode replaced buffGlowClassColor + "buffGlowR set" nil checks
-        if not barData.buffGlowMode then
-            if barData.buffGlowClassColor then
-                barData.buffGlowMode = "class"
-            elseif barData.buffGlowR ~= nil then
-                barData.buffGlowMode = "custom"
-            else
-                barData.buffGlowMode = "default"
-            end
-        end
-        -- Live migration: pandemicGlowMode replaced pandemicGlowColor always being set
-        if not barData.pandemicGlowMode then
-            local c = barData.pandemicGlowColor
-            if c and not (c.r == 1 and c.g == 1 and c.b == 0) then
-                barData.pandemicGlowMode = "custom"
-            else
-                barData.pandemicGlowMode = "default"
-            end
-        end
+        ns.MigrateGlowModes(barData)
         -- Max Icons overflow: cheap session gate. Validity of the target is checked at reanchor time (Phase 3b); this only answers "is it worth looking" so the feature is two nil-checks when unused.
         if not ns._cdmAnyOverflowCfg and barData.enabled
            and barData.maxIcons and barData.maxIcons > 0
@@ -1015,6 +1105,10 @@ BuildAllCDMBars = function()
             ApplyCDMTooltipState(barData.key)
         end
     end
+    -- A profile switch can leave containers of bars this profile does not have.
+    for key in pairs(cdmBarFrames) do
+        if not barDataByKey[key] then ns.ParkCDMBar(key) end
+    end
     -- Resync the key-press-mirror fast enable-flag with the rebuilt bar list, so OnPress O(1)-gates instead of looping every bar per press (covers profile and spec swaps, not just the options toggle).
     if ns.RefreshCdmPressMirrorFlag then ns.RefreshCdmPressMirrorFlag() end
     -- Custom-aura containers re-evaluate here: icon size, shape, spacing and
@@ -1037,9 +1131,7 @@ BuildAllCDMBars = function()
                 local frame = cdmBarFrames[barData.key]
                 local pos = p.cdmBarPositions[barData.key]
                 if frame and pos and pos.point then
-                    local unlockKey = "CDM_" .. barData.key
-                    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
-                    if not anchored or not frame:GetLeft() then
+                    if not EllesmereUI.UnlockAnchorPlaces("CDM_" .. barData.key) then
                         ApplyBarPositionCentered(frame, pos, barData.key)
                     end
                 end
@@ -1184,6 +1276,7 @@ function ns.NormalizeRacialAssignments()
                     ns._spellOrderDirty = true
                 else
                     -- Any further racial (foreign or duplicate) is removed.
+                    if ns.SetNativeRacial then ns.SetNativeRacial(sid, false) end
                     table.remove(list, i)
                     ns._spellOrderDirty = true
                 end
@@ -1227,7 +1320,10 @@ function ns.FullCDMRebuild(reason)
     -- map and bar build read assignedSpells.
     if ns.NormalizeRacialAssignments then ns.NormalizeRacialAssignments() end
 
-    -- 3. Rebuild route maps (must happen before BuildAllCDMBars)
+    -- 3. Rebuild route maps (must happen before BuildAllCDMBars). The map reads the
+    -- Replace with Buff gate, so after a profile switch that gate is scanned here first.
+    ns.RearmGateScans()
+    ns.RescanBuffReplaceFlag()
     if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
 
     -- 4. Rebuild all bar frames

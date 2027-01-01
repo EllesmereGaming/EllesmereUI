@@ -26,6 +26,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 local ns = select(2, ...)
 
 local IsSecret = EllesmereUI.IsSecret
+-- 12.2 CHANGE [SetAlpha asks for the Color capability]: the two alphas read off a
+-- cooldown's total duration (tagged the same) take a color curve's alpha.
+local IS_122 = EllesmereUI.IS_122 == true
 
 local inCombat = false
 local playerClassToken = select(2, UnitClass("player")) -- class never changes: resolved once
@@ -219,6 +222,8 @@ local function LockoutAlpha(entry, duration)
     if not duration or not duration.EvaluateTotalDuration then return 1 end
     local base = ResolveBaseDuration(entry)
     if type(base) ~= "number" or base <= MIN_REAL_COOLDOWN then return 1 end
+    -- 12.2 CHANGE [SetAlpha asks for the Color capability]
+    if IS_122 then return EllesmereUI.StepAlpha(duration:GetTotalDuration(1), MIN_REAL_COOLDOWN) end
     local curve = GetLockoutAlphaCurve()
     if not curve then return 1 end
     return duration:EvaluateTotalDuration(curve, 1) or 1
@@ -292,8 +297,12 @@ local function MovementEnabled()
     return ec[playerClassToken] == true
 end
 _G._EUI_MovementAlert_DB = function() return db end
+-- QoL Reset: the three trackers' slice back to its defaults. Never
+-- db:ResetProfile() here: that wipes every QoL feature's slice of the store.
 EllesmereUI._ResetMovementAlert = function()
-    db:ResetProfile()
+    local prof = db.profile
+    prof.movementAlert = {}
+    EllesmereUI.Lite.DeepMergeDefaults(prof, defaults.profile)
     if EllesmereUI._RebuildMovementSpellLookup then EllesmereUI._RebuildMovementSpellLookup() end
     if EllesmereUI._CacheMovementSpells then EllesmereUI._CacheMovementSpells(true) end
     if EllesmereUI._UpdateMovementAlertEvents then EllesmereUI._UpdateMovementAlertEvents() end
@@ -302,7 +311,7 @@ EllesmereUI._ResetMovementAlert = function()
     if EllesmereUI._applyGateway then EllesmereUI._applyGateway() end
     -- Explicit self-correct: ApplyMovementFrame/CheckGatewayUsable only hide
     -- an actively-displayed frame when their own tracker is enabled, which
-    -- ResetProfile() just turned off -- without these, a frame that was
+    -- the reset just turned off -- without these, a frame that was
     -- showing at reset-time stays frozen on screen.
     if EllesmereUI._CheckMovementCooldown then EllesmereUI._CheckMovementCooldown() end
     if EllesmereUI._CheckGatewayUsable then EllesmereUI._CheckGatewayUsable() end
@@ -902,8 +911,7 @@ local function GetPlayerMovementSpells()
         if not seen[spellId] then
             local override = overrides[spellId]
             if SpellEffectivelyEnabled(override, spellId) then
-                if (IsPlayerSpell and IsPlayerSpell(spellId))
-                   or (C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(spellId)) then
+                if C_SpellBook.IsSpellKnown(spellId) then
                     local displayId = spellId
                     if C_Spell.GetOverrideSpell then
                         local okOvr, oid = pcall(C_Spell.GetOverrideSpell, spellId)
@@ -1195,7 +1203,7 @@ end
 -- buffActive engine-lane handles (declared here so HideMovementDisplay -- the
 -- universal off-path -- can park the host; defined in the lane block below).
 local buffAlertHost, buffAlertBuilt, buffAlertRegenFn, buffAlertLastCount
-local buffAlertContainer, buffAlertAssist, buffAlertVehicle
+local buffAlertContainer, buffAlertAssist, buffAlertVehicle, buffAlertRetry
 
 -- keepBuffLane: the cooldown display is going away but the buffActive lane is
 -- not. A buffActive spell takes no slot, so an empty cooldown stack is its
@@ -1507,23 +1515,15 @@ end
 local BUFF_ALERT_STYLE = "qol:movealert"
 
 local function BuffAlertApplyExtra(button, d, style)
-    local ma = MA()
-    local mode = ma.displayMode or "text"
     if not d.maText then
         d.maText = button:CreateFontString(nil, "OVERLAY")
     end
-    local entry = style.maEntry
-    local label = (entry and (entry.customText or entry.spellName)) or "Active!"
-    local r, g, b = ResolveAlertColor("textColor", "textColorUseClass")
-    -- same font, outline and size as the other alerts
-    local fp, outline = AlertFontPath(), AlertFontOutline()
-    local size = math.max(8, math.min(72, ma.textSize or 24))
-    if not d.maText:SetFont(fp, size, outline) then
-        d.maText:SetFont(FALLBACK_FONT, size, outline)
+    if not d.maText:SetFont(style.maFont, style.maSize, style.maOutline) then
+        d.maText:SetFont(FALLBACK_FONT, style.maSize, style.maOutline)
     end
-    d.maText:SetTextColor(r, g, b)
+    d.maText:SetTextColor(style.maR, style.maG, style.maB)
     d.maText:ClearAllPoints()
-    if mode == "icon" then
+    if style.maIconMode then
         if d.icon then d.icon:SetAlpha(1) end
         d.maText:Hide()
     else
@@ -1532,14 +1532,28 @@ local function BuffAlertApplyExtra(button, d, style)
         -- only restriction-safe visibility carrier either way.
         if d.icon then d.icon:SetAlpha(0) end
         d.maText:SetPoint("CENTER", button, "CENTER", 0, 0)
-        d.maText:SetText(label)
+        d.maText:SetText(style.maLabel)
         d.maText:Show()
     end
 end
 
-local function BuildBuffAlertStyle(entry)
+-- The lane's style for the current settings: cur itself while none of them
+-- moved, else a new table. Every setting BuffAlertApplyExtra draws rides the
+-- style, so a new one has to join the comparison too.
+local function ResolveBuffAlertStyle(entry, cur)
     local ma = MA()
     local px = (EllesmereUI.PP and EllesmereUI.PP.Scale and EllesmereUI.PP.Scale(ma.iconSize or 32)) or ma.iconSize or 32
+    local iconMode = ma.displayMode == "icon"
+    local label = entry.customText or entry.spellName or "Active!"
+    -- same font, outline and size as the other alerts
+    local font, outline = AlertFontPath(), AlertFontOutline()
+    local size = math.max(8, math.min(72, ma.textSize or 24))
+    local r, g, b = ResolveAlertColor("textColor", "textColorUseClass")
+    if cur and cur.width == px and cur.maIconMode == iconMode and cur.maLabel == label
+       and cur.maFont == font and cur.maOutline == outline and cur.maSize == size
+       and cur.maR == r and cur.maG == g and cur.maB == b then
+        return cur
+    end
     return {
         width = px, height = px,
         iconCrop = true,
@@ -1547,7 +1561,9 @@ local function BuildBuffAlertStyle(entry)
         hideSwipe = true,
         noTooltips = true,
         applyExtra = BuffAlertApplyExtra,
-        maEntry = entry,
+        maIconMode = iconMode, maLabel = label,
+        maFont = font, maOutline = outline, maSize = size,
+        maR = r, maG = g, maB = b,
     }
 end
 
@@ -1586,8 +1602,8 @@ local function SyncBuffAlertVehicleLatch()
 end
 
 -- Build once per session on first eligible pass (warlock + Movement Alerts on
--- + Burning Rush checked); later passes only refresh the style (mode/size/
--- color edits ride RestyleSoon) and the host's shown state. Engine frames are
+-- + Burning Rush checked); later passes only refresh the host's shown state and,
+-- when a setting moved, the style (through RestyleSoon). Engine frames are
 -- permanent, so disable parks via host:Hide() (the container is a CHILD of the
 -- host -- creation-time parenting is legal) and re-enable reuses everything.
 local function EnsureBuffAlertLane()
@@ -1624,8 +1640,15 @@ local function EnsureBuffAlertLane()
         if wasDenied and buffAlertContainer and buffAlertContainer.UpdateAllAuras then
             buffAlertContainer:UpdateAllAuras()
         end
-        AK.styles[BUFF_ALERT_STYLE] = BuildBuffAlertStyle(entry)
-        AK.RestyleSoon(BUFF_ALERT_STYLE)
+        local cur = AK.styles[BUFF_ALERT_STYLE]
+        local style = ResolveBuffAlertStyle(entry, cur)
+        -- While auras are restricted the buttons refuse the writes: a style queued
+        -- then is queued once more by the first check after the restriction.
+        if style ~= cur or (buffAlertRetry and not AK.AurasRestricted()) then
+            AK.styles[BUFF_ALERT_STYLE] = style
+            AK.RestyleSoon(BUFF_ALERT_STYLE)
+            buffAlertRetry = AK.AurasRestricted()
+        end
         return
     end
     -- Denial must not postpone the BUILD, only the display: logging in inside a
@@ -1639,14 +1662,12 @@ local function EnsureBuffAlertLane()
     -- Provisional numeric seat; RepositionBuffAlertHost follows the alert
     -- stack on every out-of-combat render pass.
     buffAlertHost:SetPoint("CENTER", UIParent, "CENTER", 0, -260)
-    AK.styles[BUFF_ALERT_STYLE] = BuildBuffAlertStyle(entry)
+    AK.styles[BUFF_ALERT_STYLE] = ResolveBuffAlertStyle(entry)
     local include = { [entry.spellId] = true }
     -- Override form too (talent variants share the alert); Burning Rush has
     -- none today, guarded for the day it grows one.
-    if FindSpellOverrideByID then
-        local ov = FindSpellOverrideByID(entry.spellId)
-        if type(ov) == "number" and ov > 0 then include[ov] = true end
-    end
+    local ov = C_SpellBook.FindSpellOverrideByID(entry.spellId)
+    if type(ov) == "number" and ov > 0 then include[ov] = true end
     AK.RequestContainer(buffAlertHost, "player", {
         point = { "CENTER", buffAlertHost, "CENTER", 0, 0 },
         layout = { anchorPoint = "CENTER", padding = { 0, 0, 0, 0 }, rowWidth = 400 },
@@ -1745,7 +1766,10 @@ local function ApplyChargeVisibility(slot, spellId, chargeInfo, entry, duration)
     -- Asking the API to skip the GCD would change that signal's class and show
     -- the alert while a charge is still banked.
     local durObj = C_Spell.GetSpellCooldownDuration and C_Spell.GetSpellCooldownDuration(spellId)
-    if curve and durObj and durObj.EvaluateTotalDuration then
+    -- 12.2 CHANGE [SetAlpha asks for the Color capability]: the curve's own step.
+    if IS_122 and durObj then
+        slot:SetAlpha(EllesmereUI.StepAlpha(durObj:GetTotalDuration(1), 1.6))
+    elseif curve and durObj and durObj.EvaluateTotalDuration then
         -- Result may be SECRET: never compare it. SetAlpha accepts secrets, and
         -- "or 1" on a secret number is safe (a secret is always truthy).
         slot:SetAlpha(durObj:EvaluateTotalDuration(curve, 1) or 1)
@@ -2042,6 +2066,8 @@ local function StartMovementPreview()
     -- The preview owns the display: stop the real poll loop (its state
     -- resumes from StopMovementPreview's CheckMovementCooldown call).
     CancelMovementCountdown()
+    -- A live pass can leave the pooled slot at alpha 0 (charge banked, lockout).
+    GetDisplaySlot(1):SetAlpha(1)
     movementPreviewTicker = C_Timer.NewTicker(0.1, PreviewTick)
     PreviewTick()
 end
@@ -2209,6 +2235,7 @@ local gatewayPollTicker = nil
 
 local function StopGatewayPolling()
     if gatewayPollTicker then gatewayPollTicker:Cancel(); gatewayPollTicker = nil end
+    gatewayFrame:UnregisterEvent("BAG_UPDATE_DELAYED")
 end
 
 local function CheckGatewayUsable()
@@ -2217,7 +2244,13 @@ local function CheckGatewayUsable()
 
     local ok, itemCount = pcall(C_Item.GetItemCount, GATEWAY_SHARD_ITEM_ID)
     itemCount = ok and itemCount or 0
-    if itemCount == 0 then gatewayFrame:Hide(); lastGatewayUsable = false; return end
+    -- No shard: wait for a bag change instead of polling the item count.
+    if itemCount == 0 then
+        gatewayFrame:Hide(); lastGatewayUsable = false
+        if gatewayPollTicker then gatewayPollTicker:Cancel(); gatewayPollTicker = nil end
+        gatewayFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+        return
+    end
 
     -- Combat Only + out of combat: the result can't change until the next
     -- combat transition (PLAYER_REGEN_DISABLED resumes polling), so pause
@@ -2227,6 +2260,12 @@ local function CheckGatewayUsable()
         gatewayFrame:Hide(); lastGatewayUsable = false
         StopGatewayPolling()
         return
+    end
+
+    -- A carried shard: poll its usability, which no bag event reports.
+    if not gatewayPollTicker then
+        gatewayFrame:UnregisterEvent("BAG_UPDATE_DELAYED")
+        gatewayPollTicker = C_Timer.NewTicker(0.1, CheckGatewayUsable)
     end
 
     local isUsable = not not C_Item.IsUsableItem(GATEWAY_SHARD_ITEM_ID)
@@ -2247,18 +2286,14 @@ local function CheckGatewayUsable()
     end
 end
 EllesmereUI._CheckGatewayUsable = CheckGatewayUsable
+gatewayFrame:SetScript("OnEvent", CheckGatewayUsable)
 
 local function StartGatewayPolling()
     StopGatewayPolling()
     local ma = MA()
     if not ma.gwEnabled then return end
+    -- Starts the ticker, or the wait for a shard, when its conditions hold.
     CheckGatewayUsable()
-    -- CheckGatewayUsable already self-pauses (via StopGatewayPolling) when
-    -- Combat Only is on and we're out of combat -- don't immediately
-    -- recreate the ticker it just stopped. PLAYER_REGEN_DISABLED calls
-    -- StartGatewayPolling() again on combat entry to resume it.
-    if ma.gwCombatOnly and not inCombat then return end
-    gatewayPollTicker = C_Timer.NewTicker(0.1, CheckGatewayUsable)
 end
 
 local function ApplyGatewayFrame()
@@ -2328,7 +2363,9 @@ local function UpdateEventRegistration()
         -- combat state) before any tracker logic runs.
         inCombat = UnitAffectingCombat("player")
         RebuildMobilitySpellLookup()
-        CacheMovementSpells(true)
+        -- In combat the spell list waits for PLAYER_REGEN_ENABLED (at a login
+        -- in combat, PLAYER_ENTERING_WORLD builds it).
+        if not InCombatLockdown() then CacheMovementSpells(true) end
         -- Register the bar-texture tables with SharedMedia (idempotent; also
         -- installs the session-long late-registration callback), matching the
         -- CDM Tracking Bars setup: a saved SM texture renders correctly
@@ -2394,6 +2431,23 @@ local function UpdateEventRegistration()
 end
 EllesmereUI._UpdateMovementAlertEvents = UpdateEventRegistration
 
+-- A profile switch: the incoming profile's events, spell caches and frames.
+-- Builds nothing while every tracker is off in both profiles.
+EllesmereUI._refreshMovementAlert = function()
+    local wasOn = baselineEventsRegistered
+    UpdateEventRegistration()
+    if not (wasOn or baselineEventsRegistered) then return end
+    -- A first enable built both caches just now. The lookup reads settings
+    -- only; the spell list waits for PLAYER_REGEN_ENABLED in combat.
+    if wasOn and baselineEventsRegistered then
+        RebuildMobilitySpellLookup()
+        if not InCombatLockdown() then CacheMovementSpells() end
+    end
+    ApplyMovementFrame(); ApplyTimeSpiralFrame(); ApplyGatewayFrame()
+    -- Takes the display down when the incoming profile has movement alerts off.
+    CheckMovementCooldown()
+end
+
 loader:SetScript("OnEvent", function(self, event, ...)
     local ma = MA()
     if not ma then return end
@@ -2448,6 +2502,7 @@ loader:SetScript("OnEvent", function(self, event, ...)
                         m[posKey].height = math.max(20, math.floor(h + 0.5))
                         applyFn()
                     end,
+                    sizeStore = function() return MA()[posKey], { "width", "height" }, applyFn end,
                     savePos = function(_, point, relPoint, x, y)
                         if not point then return end
                         local m = MA()
@@ -2472,6 +2527,12 @@ loader:SetScript("OnEvent", function(self, event, ...)
                 MakeMoverEntry("EUI_TimeSpiralAlert", "Movement Alerts - Time Spiral", 751, "tsEnabled", function() return timeSpiralFrame end, ApplyTimeSpiralFrame, "tsPos"),
                 MakeMoverEntry("EUI_GatewayShardAlert", "Movement Alerts - Gateway Shard", 752, "gwEnabled", function() return gatewayFrame end, ApplyGatewayFrame, "gwPos"),
             })
+            -- ApplyGatewayFrame leaves the alert shown and unpolled while Unlock
+            -- Mode is open; its close hands visibility back to the poll. Only the
+            -- poll: a full apply would re-place an alert anchored to an element.
+            EllesmereUI:RegisterUnlockModeListener("EUI_GatewayShardAlert", function(active)
+                if not active then StartGatewayPolling() end
+            end)
         end
         return
     end
@@ -2500,8 +2561,7 @@ loader:SetScript("OnEvent", function(self, event, ...)
         CheckMovementCooldown()
         -- Combat Only paused the ticker on the last out-of-combat check;
         -- StartGatewayPolling() resumes it now that inCombat is true.
-        -- (No-op beyond a single CheckGatewayUsable call when Combat Only
-        -- isn't set, since the ticker was never stopped in that case.)
+        -- (Without Combat Only this is just one more check.)
         if ma.gwEnabled then StartGatewayPolling() else CheckGatewayUsable() end
     elseif event == "PLAYER_REGEN_ENABLED" then
         inCombat = false
@@ -2540,7 +2600,7 @@ loader:SetScript("OnEvent", function(self, event, ...)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         local unit, _, spellId = ...
         for _, mod in ipairs(TALENT_CD_REDUCTIONS) do
-            if spellId == mod.trigger and IsPlayerSpell and IsPlayerSpell(mod.talent) then
+            if spellId == mod.trigger and C_SpellBook.IsSpellKnown(mod.talent) then
                 for _, entry in ipairs(cachedMovementSpells) do
                     if entry.spellId == mod.spell or entry.baseSpellId == mod.spell then
                         local sid = entry.spellId

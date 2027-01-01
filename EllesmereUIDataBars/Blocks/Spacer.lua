@@ -13,6 +13,7 @@ local InstKey = K.InstKey
 ns.BlockFactories.spacer = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     function inst:Refresh() end
     function inst:Enable() end
     function inst:Disable() end

@@ -237,7 +237,7 @@ end
 -- Stored on _procState rather than as a file-level local.
 _procState.GetButtonSpellID = function(btn)
     local slot = GetButtonActionSlot(btn)
-    if not slot or not HasAction or not HasAction(slot) then return nil end
+    if not slot or not C_ActionBar.HasAction(slot) then return nil end
     local actionType, id, subType = GetActionInfo(slot)
     if actionType == "spell" then
         return id
@@ -247,7 +247,7 @@ _procState.GetButtonSpellID = function(btn)
         elseif subType == "item" then
             return nil
         end
-        local macroName = GetActionText(slot)
+        local macroName = C_ActionBar.GetActionText(slot)
         local macroIndex = macroName and GetMacroIndexByName(macroName)
         if macroIndex and macroIndex > 0 then
             if GetMacroItem and GetMacroItem(macroIndex) then
@@ -1018,7 +1018,7 @@ local EDGE_TEXTURE = "Interface\\AddOns\\EllesmereUIActionBars\\Media\\edge.png"
 
 local function GetClassColor()
     local _, class = UnitClass("player")
-    local c = RAID_CLASS_COLORS[class]
+    local c = EllesmereUI.GetOwnClassColor(class)
     if c then return c.r, c.g, c.b end
     return 1, 1, 1
 end
@@ -1251,7 +1251,7 @@ function EAB:ApplyMiscTextures()
     local cr, cg, cb, ca = customC.r, customC.g, customC.b, customC.a or 1
     if useCC then
         local _, ct = UnitClass("player")
-        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+        if ct then local cc = EllesmereUI.GetOwnClassColor(ct); if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
     end
     for _, info in ipairs(BAR_CONFIG) do
         local buttons = barButtons[info.key]
@@ -1329,7 +1329,7 @@ function EAB:RefreshChargeRechargeNumbers()
                     local chargeCd = btn.chargeCooldown
                     if chargeCd then
                         local action = btn:GetAttribute("action")
-                        local ok = action and HasAction(action)
+                        local ok = action and C_ActionBar.HasAction(action)
                         ns.UpdateChargeNumbersVisibility(btn, chargeCd,
                             ok and C_ActionBar.GetActionCooldown(action) or nil,
                             ok and C_ActionBar.GetActionCharges(action) or nil)

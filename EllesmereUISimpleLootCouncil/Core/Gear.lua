@@ -445,18 +445,92 @@ end
 
 
 
-function Gear.SetProgress(setCount, replaces)
-    if setCount == nil then return nil end
-    if replaces == 1 or replaces == true then
-        return addon.Locale.Format(T["%d/4 set"], setCount), false
-    end
-    local total = setCount + 1
-    if total == 2 or total == 4 then
-        return addon.Locale.Format(T["+%dset"], total), true
-    end
-    return addon.Locale.Format(T["%d/4 set"], total), false
+local TIER_BITS = { HEAD = 1, SHOULDER = 2, CHEST = 4, HAND = 8, LEGS = 16,
+    WRIST = 32, WAIST = 64, FEET = 128, FINGER = 256 }
+Gear.TIER_BITS = TIER_BITS
+
+local function HasBit(mask, bitValue)
+    return math.floor(mask / bitValue) % 2 == 1
 end
 
+local function CountBits(mask)
+    local n = 0
+    for _, bitValue in pairs(TIER_BITS) do
+        if HasBit(mask, bitValue) then n = n + 1 end
+    end
+    return n
+end
+
+
+
+
+
+function Gear.TierMasks(tier, readers)
+    local worn, bags, inSet = 0, 0, {}
+    for _, name in ipairs(tier.kind.slots) do
+        inSet[name] = true
+        local bitValue = TIER_BITS[name]
+        for _, link in ipairs({ readers.wornFor(name) }) do
+            local cached, pieceSetID = readers.infoFor(link)
+            if not cached then return nil end
+            if pieceSetID == tier.setID and not HasBit(worn, bitValue) then
+                worn = worn + bitValue
+            end
+        end
+    end
+    for _, link in ipairs(readers.bagLinks()) do
+        local cached, pieceSetID, equipLoc = readers.infoFor(link)
+        local name = cached and pieceSetID == tier.setID and readers.slotFor(equipLoc)
+        if name and inSet[name] and not HasBit(bags, TIER_BITS[name]) then
+            bags = bags + TIER_BITS[name]
+        end
+    end
+    return worn, bags
+end
+
+
+
+
+
+
+function Gear.TierState(tier, worn, bags, setCount, setID)
+    if not tier then return nil end
+    local size, bonuses = tier.kind.full or #tier.kind.slots, tier.kind.bonuses
+    if worn == nil then
+        if not setCount or setID ~= tier.setID then return nil end
+        return setCount >= size and "full" or "unknown", setCount, 0
+    end
+    local owned = worn
+    for _, bitValue in pairs(TIER_BITS) do
+        if HasBit(bags or 0, bitValue) and not HasBit(owned, bitValue) then
+            owned = owned + bitValue
+        end
+    end
+    local ownedCount = CountBits(owned)
+    local bagCount = ownedCount - CountBits(worn)
+    if ownedCount >= size then return "full", ownedCount, bagCount end
+    local filled = tier.slots ~= nil
+    for _, name in ipairs(tier.slots or {}) do
+        if not HasBit(owned, TIER_BITS[name]) then filled = false end
+    end
+    if filled then return "filled", ownedCount, bagCount end
+    local after = ownedCount + 1
+    for i, count in ipairs(bonuses) do
+        if after == count then
+            return i == #bonuses and "top" or "bonus", ownedCount, bagCount
+        end
+    end
+    return "gain", ownedCount, bagCount
+end
+
+
+
+local TIER_RANK = { top = 1, bonus = 2, gain = 3, unknown = 4, full = 5, filled = 6 }
+function Gear.TierSortKey(state, owned)
+    local rank = state and TIER_RANK[state]
+    if not rank then return math.huge end
+    return rank * 10 + (9 - (owned or 0))
+end
 
 local function CurrentSetInfo(link)
 
@@ -538,6 +612,71 @@ function Gear.CurrentSetDiagnostic()
 end
 
 
+
+local TIER_INVSLOTS = { HEAD = { INVSLOT_HEAD }, SHOULDER = { INVSLOT_SHOULDER },
+    CHEST = { INVSLOT_CHEST }, HAND = { INVSLOT_HAND }, LEGS = { INVSLOT_LEGS },
+    WRIST = { INVSLOT_WRIST }, WAIST = { INVSLOT_WAIST }, FEET = { INVSLOT_FEET },
+    FINGER = { INVSLOT_FINGER1, INVSLOT_FINGER2 } }
+
+local function TierSlotFor(equipLoc)
+    return equipLoc and addon.Loot.TIER_EQUIP_SLOTS[equipLoc] or nil
+end
+
+local function TierBagLinks()
+    local links = {}
+    for bag = Enum.BagIndex.Backpack, NUM_TOTAL_EQUIPPED_BAG_SLOTS do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local id = C_Container.GetContainerItemID(bag, slot)
+            if id and TierSlotFor(select(4, C_Item.GetItemInfoInstant(id))) then
+                local link = C_Container.GetContainerItemLink(bag, slot)
+                if link and not IsSecret(link) then links[#links + 1] = link end
+            end
+        end
+    end
+    return links
+end
+
+local function TierPieceInfo(link)
+    local name, _, _, _, _, _, _, _, equipLoc, _, _, _, _, _, _, setID = C_Item.GetItemInfo(link)
+    if not name then return false end
+    return true, setID, equipLoc
+end
+
+local TIER_READERS = {
+    wornFor = function(name)
+        local slots = TIER_INVSLOTS[name]
+        local first = CurrentSetLink(slots[1])
+        if not slots[2] then return first end
+        local second = CurrentSetLink(slots[2])
+        if first then return first, second end
+        return second
+    end,
+    bagLinks = TierBagLinks,
+    infoFor = TierPieceInfo,
+    slotFor = TierSlotFor,
+}
+
+
+
+local function OwnTierMasks(itemLink, itemID, equipLoc)
+    if not (addon.Loot and addon.Loot.TierFor) then return nil end
+    local classFile = UnitClassBase("player")
+    if IsSecret(classFile) then return nil end
+    local setID = select(16, C_Item.GetItemInfo(itemLink))
+    local tier = addon.Loot.TierFor(itemID, classFile, setID, equipLoc, addon.IsForever)
+    if not tier then
+        if addon.IsForever and setID then
+            addon.Log:D("Gear", "tier", tostring(itemID), "set", tostring(setID), "not a tier of", classFile)
+        end
+        return nil
+    end
+    local worn, bags = Gear.TierMasks(tier, TIER_READERS)
+    addon.Log:D("Gear", "tier", tostring(itemID), "set", tostring(tier.setID),
+        "worn", tostring(worn), "bags", tostring(bags))
+    return worn, bags
+end
+
+
 function Gear:Sockets(itemString)
     if not itemString then return nil end
     local n = C_Item.GetItemNumSockets(itemString)
@@ -557,7 +696,9 @@ function Gear:BuildResponsePayload(itemLink)
 
     local tokenGear = addon.IsForever and not EQUIP_SLOTS[equipLoc or ""]
         and Gear:TokenEquipped(itemID, equipLoc)
-    if not tokenGear and (not equipLoc or equipLoc == "") then return nil end
+
+    local tierWorn, tierBags = OwnTierMasks(itemLink, itemID, equipLoc)
+    if not tokenGear and not tierWorn and (not equipLoc or equipLoc == "") then return nil end
 
     local g1, g2, diff
     if tokenGear then
@@ -575,7 +716,7 @@ function Gear:BuildResponsePayload(itemLink)
     local k2 = Gear:Sockets(g2)
 
 
-    if not (g1 or g2 or ilvl or diff or setInfo or k1 or k2) then return nil end
+    if not (g1 or g2 or ilvl or diff or setInfo or k1 or k2 or tierWorn) then return nil end
 
     return {
         g1 = g1,
@@ -586,6 +727,9 @@ function Gear:BuildResponsePayload(itemLink)
         t  = setInfo and setInfo.count or nil,
         ts = setInfo and setInfo.setID or nil,
         tr = replaces,
+
+        tm = tierWorn,
+        tb = tierBags and tierBags > 0 and tierBags or nil,
 
 
         k1 = k1,
@@ -600,11 +744,12 @@ local LINK_MAX, ITEM_MAX = 512, 255
 local RANGES = {
     diff = { -9999, 9999 }, ilvl = { 0, 9999 }, setCount = { 0, 99 },
     setID = { 0, 2 ^ 31 }, sockets1 = { 0, 9 }, sockets2 = { 0, 9 },
-    setReplaces = { 1, 1 },
+    setReplaces = { 1, 1 }, tierWorn = { 0, 511 }, tierBags = { 0, 511 },
 }
 
 local WIRE = { gear1 = "g1", gear2 = "g2", diff = "d", ilvl = "il", setCount = "t",
-    setID = "ts", sockets1 = "k1", sockets2 = "k2", setReplaces = "tr" }
+    setID = "ts", sockets1 = "k1", sockets2 = "k2", setReplaces = "tr",
+    tierWorn = "tm", tierBags = "tb" }
 
 
 

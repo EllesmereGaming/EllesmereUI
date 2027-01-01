@@ -630,6 +630,16 @@ do
         paint(bf, r, g, b, er, eg, eb, a,
             c.borderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL")
     end
+    -- Border on individual pips: one pip's, rune's or engine cell's own border
+    -- (a MakePixelBorder), with the color mode and the whole Gradient.
+    function ns.ERB_StylePipBorder(border, sp)
+        local r, g, b, a = ns.ERB_BorderRGBA(sp)
+        border:ApplyStyle(sp.borderSize, r, g, b, a,
+            sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
+            sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
+            EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture))
+        ns.ERB_BorderGradient(border._frame, sp, r, g, b, a)
+    end
 end
 
 -- Bar creation helpers
@@ -748,15 +758,19 @@ function PipTextureHelpers.SetRange(pip, x0, x1, span, orientation)
     PipTextureHelpers.SetCoordinates(pip, pip._fill)
 end
 
-function PipTextureHelpers.SetCoordinates(pip, tex)
-    local first, last = pip._continuousStart, pip._continuousEnd
-    if pip._continuousOrientation == "VERTICAL_UP" then
+-- tex shows the row's bar texture from first to last (fractions of the row).
+function PipTextureHelpers.Coordinates(tex, first, last, orientation)
+    if orientation == "VERTICAL_UP" then
         tex:SetTexCoord(last, 0, first, 0, last, 1, first, 1)
-    elseif pip._continuousOrientation == "VERTICAL_DOWN" or pip._continuousOrientation == "VERTICAL" then
+    elseif orientation == "VERTICAL_DOWN" or orientation == "VERTICAL" then
         tex:SetTexCoord(first, 1, last, 1, first, 0, last, 0)
     else
         tex:SetTexCoord(first, last, 0, 1)
     end
+end
+
+function PipTextureHelpers.SetCoordinates(pip, tex)
+    PipTextureHelpers.Coordinates(tex, pip._continuousStart, pip._continuousEnd, pip._continuousOrientation)
 end
 
 function PipTextureHelpers.Configure(pip, x0, x1, span, orientation)
@@ -1094,7 +1108,8 @@ local function IsPowerBarHidden()
     if IsSpecDisabled(pp) then return true end
     if _G._ERB_BarHiddenByForm(pp) then return true end  -- druid per-form bar disable
     if not GetPrimaryPowerType() then return true end
-    if p.secondary and p.secondary.hidePowerIfResource and p.secondary.enabled ~= false and GetSecondaryResource() then return true end
+    if p.secondary and p.secondary.hidePowerIfResource and p.secondary.enabled ~= false
+       and not _G._ERB_BarHiddenByForm(p.secondary) and GetSecondaryResource() then return true end
     return false
 end
 

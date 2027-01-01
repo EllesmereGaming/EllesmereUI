@@ -302,6 +302,44 @@ local function SetFrameClickThrough(frame, clickThrough)
     end
 end
 
+-- Take down a bar the active profile does not have: nothing shows, the cursor
+-- subscriptions end and its icon list lets go of icons now on other bars. The
+-- container stays registered, so BuildCDMBar picks it up again if the bar returns.
+-- The stashed cursor-anchor position belongs to the bar's own profile: dropped,
+-- never written into the active one.
+function ns.ParkCDMBar(key)
+    local frame = cdmBarFrames[key]
+    if frame._mouseTrack then
+        EllesmereUI.Mouse.UnsubscribeFrame("cdmCursor:" .. key)
+        EllesmereUI.Mouse.UnsubscribeTick("cdmCursor:" .. key .. ":watch")
+        frame._mouseResume = nil
+        frame._mouseTrack = nil
+        frame._preMousePos = nil
+        SetFrameClickThrough(frame, false)
+        if frame.EnableMouseMotion then frame:EnableMouseMotion(false) end
+    end
+    frame._builtFor, frame._builtAnchor = nil, nil
+    EllesmereUI.SetElementVisibility(frame, false)
+    wipe(cdmBarIcons[key])
+end
+
+-- Whether a bar anchored to this has no place of its own: it rides the cursor, or
+-- hangs on a party frame or the player frame.
+function ns.CDMBarAway(anchorTo)
+    return anchorTo == "mouse" or anchorTo == "partyframe" or anchorTo == "playerframe"
+end
+
+-- Such a bar got its own place back: once it is laid out, what is matched to it takes
+-- its size and what is linked to it its place (nothing tells them where the bar comes
+-- back at the size it went with).
+local barsBack
+local function FlushBarsBack()
+    local list = barsBack
+    barsBack = nil
+    if not EllesmereUI.UnlockElementBack then return end
+    for key in pairs(list) do EllesmereUI.UnlockElementBack("CDM_" .. key) end
+end
+
 -------------------------------------------------------------------------------
 --  Build a single CDM bar frame
 -------------------------------------------------------------------------------
@@ -329,6 +367,20 @@ BuildCDMBar = function(barIndex)
         frame._barIndex = barIndex
         cdmBarFrames[key] = frame
         cdmBarIcons[key] = {}
+    end
+
+    -- The settings this build takes and what it hangs the bar from, for Unlock Mode
+    -- (RegisterCDMUnlockElements): the setting can be ahead of the bar.
+    frame._builtFor, frame._builtAnchor = barData, barData.enabled and barData.anchorTo or nil
+    if ns.CDMBarAway(frame._builtAnchor) then
+        frame._wasAway = true
+    elseif frame._wasAway and barData.enabled then
+        frame._wasAway = nil
+        if not barsBack then
+            barsBack = {}
+            C_Timer.After(0, FlushBarsBack)
+        end
+        barsBack[key] = true
     end
 
     if not barData.enabled then
@@ -931,6 +983,8 @@ LayoutCDMBar = function(barKey)
                     filtered = {}
                     for j = 1, i - 1 do filtered[j] = icons[j] end
                 end
+                -- Alpha 0 fires no OnLeave: a tooltip open on the icon goes with it.
+                if barData.showTooltip and GameTooltip:IsOwned(icons[i]) then GameTooltip:Hide() end
             elseif filtered then
                 filtered[#filtered + 1] = icons[i]
             end
@@ -1350,6 +1404,7 @@ LayoutCDMBar = function(barKey)
 
             local fd = _getFD(icon)
             if fd then
+                fd._cdmIconScale = iconScale
                 fd._cdmAnchor = { "TOPLEFT", frame, "TOPLEFT", anchorX, anchorY }
             end
             icon:SetPoint("TOPLEFT", frame, "TOPLEFT", anchorX, anchorY)
@@ -1478,6 +1533,7 @@ LayoutCDMBar = function(barKey)
             -- Stamp BEFORE SetPoint so the synchronous hook sees the new anchor and treats our own SetPoint as a no-op.
             local fd = _getFD(icon)
             if fd then
+                fd._cdmIconScale = iconScale
                 fd._cdmAnchor = { anchorPt, frame, anchorRelPt, anchorX, anchorY }
             end
             icon:SetPoint(anchorPt, frame, anchorRelPt, anchorX, anchorY)
@@ -1585,13 +1641,18 @@ end
 -- the Fake-Active poll, where LayoutCDMBar's SetSize/SetPoint could propagate taint (same pattern
 -- as the _visHidden relayout in _CDMApplyVisibility). Coalesced per bar; steady-state calls return immediately.
 ns._cdShiftLayoutPending = {}
+ns._cdShiftTooltipDefer = {}  -- bar key -> { key, fn }: the combat-end tooltip pass
 function ns.SetCdStateShiftHidden(fc, shiftHidden)
     shiftHidden = shiftHidden or false
     if (fc._cdStateShiftHidden or false) == shiftHidden then return end
     fc._cdStateShiftHidden = shiftHidden
     -- Overflow-diverted frames render on the target bar, so the gap-close relayout must hit the
-    -- bar the frame is actually laid out on. Normally unreachable for diverted frames (Phase 3b's no-op rule), but a one-reanchor window exists after a shift effect is first configured.
+    -- bar the frame is actually laid out on.
     ns.QueueShiftLayout(fc._overflowLayoutBar or fc.barKey)
+    -- Max Icons counts the icons in the layout alone, so one joining or leaving moves the
+    -- cut: a bar whose overflow is running is divided again (Phase 3b of the reanchor).
+    local running = ns._cdmOverflowBars
+    if running and running[fc.barKey] then ns.QueueReanchor() end
 end
 
 -- The relayout a layout-dropped icon needs when it joins or leaves its bar's
@@ -1625,6 +1686,22 @@ function ns.QueueShiftLayout(bk)
             elseif grow == "DOWN" then fixedEdge = frame:GetTop() end
         end
         LayoutCDMBar(bk)
+        -- The icon that joined or left the layout changes who may take the
+        -- mouse on a bar whose tooltips are on (see ApplyCDMTooltipState).
+        -- Mouse calls on the viewer's frames are blocked in combat, so a
+        -- combat flip is applied when it ends (one key and function per bar).
+        if bd and bd.showTooltip then
+            if InCombatLockdown() then
+                local defer = ns._cdShiftTooltipDefer[bk]
+                if not defer then
+                    defer = { key = "CDMShiftTooltip_" .. bk, fn = function() ns.ApplyCDMTooltipState(bk) end }
+                    ns._cdShiftTooltipDefer[bk] = defer
+                end
+                ns.CombatQueue.Defer(defer.key, defer.fn)
+            else
+                ns.ApplyCDMTooltipState(bk)
+            end
+        end
         if fixedEdge then
             local newEdge
             if grow == "LEFT" then newEdge = frame:GetRight()
@@ -1708,8 +1785,12 @@ local function ApplyCDMTooltipState(barKey)
                     -- here would only take mouseover away from whatever the bar
                     -- sits over.
                     local sfc = _ecmeFC[ic]
+                    -- A shift-hidden icon is dropped from the layout but keeps its
+                    -- last point at alpha 0, which is now the slot of the icon that
+                    -- closed the gap: left mouse-enabled it would show its own
+                    -- tooltip over the neighbor's.
                     ic:EnableMouseMotion(wantHover and not ic._isEmptySlotFrame
-                        and not (sfc and sfc._missingActiveHidden)
+                        and not (sfc and (sfc._missingActiveHidden or sfc._cdStateShiftHidden))
                         and not IsPlaceholderRenderHidden(ic, bd))
                 end
             end

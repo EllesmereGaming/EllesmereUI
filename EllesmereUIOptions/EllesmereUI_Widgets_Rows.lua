@@ -137,6 +137,11 @@ end
 -- Spec Overrides capture: append an extra accessor to a region/row's capture config so inline extras (swatches, cog fields, inline toggles) built outside the factory capture TOGETHER with the slot's main setting as one override. acc = { type, text, getValue, setValue, step/values/order/hasAlpha }.
 function EllesmereUI.AddCaptureAccessor(region, acc)
     if not (region and acc and acc.getValue and acc.setValue) then return end
+    -- A hidden build: Compare Profiles' row pass takes it (nothing outside that pass).
+    if EllesmereUI._prebuilding then
+        if EllesmereUI._PrebuildCapture then EllesmereUI._PrebuildCapture(region, acc) end
+        return
+    end
     local cc = region._captureCfg
     -- Dedupe by getValue identity: factory paths stash some controls themselves (colorpicker halves, multiSwatch rows) and BuildColorSwatch self-registers, so the same accessor must never join twice.
     if cc then
@@ -157,6 +162,126 @@ function EllesmereUI.AddCaptureAccessor(region, acc)
     end
 end
 
+-- Compare Profiles: used() is false in a profile where the color of getValue on
+-- region takes no effect (a Class Color switch beside it is on). It then counts
+-- only where the other profile uses it. A page row or cog row says it in its
+-- own cfg (cmpUsed).
+function EllesmereUI.CompareColorUsed(region, getValue, used)
+    local cc = type(region) == "table" and rawget(region, "_captureCfg")
+    for _, a in ipairs(type(cc) == "table" and (cc.accessors or { cc }) or {}) do
+        if a.getValue == getValue then a.cmpUsed = used; return end
+    end
+end
+
+-- Names the accessor of getValue in region's capture group (an inline swatch
+-- built without a label), so a Compare card line says what it is. Never the
+-- slot's own cfg: its text is the Spec Overrides entry's slot label.
+-- sc, gate (optional): the swatch entry whose choice Compare reads (cmpSwatch)
+-- and the setting's cmpGate.
+function EllesmereUI.NameCaptureAccessor(region, getValue, text, sc, gate)
+    if type(text) ~= "string" and not (sc or gate) then return end
+    local cc = type(region) == "table" and rawget(region, "_captureCfg")
+    if type(cc) ~= "table" or type(cc.accessors) ~= "table" then return end
+    for _, a in ipairs(cc.accessors) do
+        if a.getValue == getValue then a.text, a.cmpSwatch, a.cmpGate = text or a.text, sc, gate; return end
+    end
+end
+-- Compare Profiles: the choice a swatch list makes by click (Custom / Class /
+-- Accent: an onClick picks the mode, refreshAlpha is full on the chosen one)
+-- as a Compare-only accessor on region (_cmpChoice, never Spec Overrides'
+-- capture); nothing for fewer than two such swatches. frames (a live build:
+-- the swatch frames by index): an import clicks B's choice; else read only.
+-- Returns the accessor; region nil: only that (a cog row's list). While Compare
+-- is off a build only leaves a function on region, called on the first read.
+-- gate (optional): the accessor's cmpGate (a glow that takes no color).
+function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
+    if type(swatches) ~= "table" then return end
+    if type(region) == "table" then
+        if EllesmereUI._prebuilding and not EllesmereUI._comparePrebuild then return end
+        local list = rawget(region, "_cmpChoice")
+        if type(list) ~= "table" then list = {}; rawset(region, "_cmpChoice", list) end
+        local function Make() return EllesmereUI.CompareSwatchChoice(nil, swatches, frames, text, gate) end
+        local On = EllesmereUI.ProfileCompareActive
+        local acc = Make
+        if On and On() then acc = Make() end
+        list[#list + 1] = acc
+        return acc
+    end
+    local idx, values, order = {}, { none = "None" }, {}
+    -- a swatch without a name: the accent or the player's class color it
+    -- shows names it; one left over is the list's custom color
+    local function Guess(sc)
+        local ok, r, g, b = pcall(sc.getValue)
+        if not (ok and type(r) == "number" and type(g) == "number" and type(b) == "number") then return nil end
+        local function Near(r2, g2, b2)
+            return type(r2) == "number" and math.abs(r - r2) < 0.01 and math.abs(g - g2) < 0.01 and math.abs(b - b2) < 0.01
+        end
+        if EllesmereUI.GetAccentColor and Near(EllesmereUI.GetAccentColor()) then return "Accent Color" end
+        local cc = EllesmereUI.GetClassColor and EllesmereUI._playerClass and EllesmereUI.GetClassColor(EllesmereUI._playerClass)
+        if cc and Near(cc.r, cc.g, cc.b) then return "Class Colored" end
+    end
+    local unnamed = {}
+    for i, sc in ipairs(swatches) do
+        if type(sc) == "table" and type(sc.onClick) == "function" and type(sc.refreshAlpha) == "function" then
+            idx[#idx + 1] = i
+            local nm = EllesmereUI.SwatchName(sc.tooltip) or (sc.gradient and "Color Scale")
+                or (type(sc.getValue) == "function" and Guess(sc))
+            if not nm then unnamed[#unnamed + 1] = i end
+            values["s" .. i] = nm or ("Color " .. i)
+            order[#order + 1] = "s" .. i
+        end
+    end
+    if #idx < 2 then return end
+    if #unnamed == 1 then values["s" .. unnamed[1]] = "Custom Color" end
+    local acc = { type = "dropdown", text = text, values = values, order = order, cmpGate = gate, cmpSwatches = swatches,
+        getValue = function()
+            local on, names, shown = {}, {}, false
+            for _, i in ipairs(idx) do
+                local ok, a = pcall(swatches[i].refreshAlpha)
+                if not ok or type(a) ~= "number" or a > 0.2 then shown = true end
+                if ok and type(a) == "number" and a >= 0.99 then
+                    on[#on + 1], names[#names + 1] = "s" .. i, EllesmereUI.L(values["s" .. i])
+                end
+            end
+            -- All at the alpha of a row switched off (0.15; not chosen is 0.3):
+            -- no choice to read. A getter that raises is not compared.
+            if not shown then error("no choice shown", 0) end
+            if #on == 0 then return "none" end
+            local v = table.concat(on, ",")
+            -- several lit at once are one choice (Swing Timer's three bars)
+            if #on > 1 then values[v] = table.concat(names, ", ") end
+            return v
+        end,
+        -- no click turns every swatch off
+        cmpNoImport = function(v) return v == "none" and "Cannot be imported: set it by hand" or nil end }
+    if type(frames) == "table" then
+        acc.setValue = function(v)
+            local i = type(v) == "string" and tonumber(v:match("^s(%d+)"))   -- of several lit together the first
+            local sc, f = i and swatches[i], i and frames[i]
+            if not (sc and f) then return end
+            if acc.getValue() == v then
+                -- Chosen already (undo runs the setters again): a click on Custom
+                -- would open its picker; a stand-in applies the color instead.
+                f = { _eabOrigClick = function()
+                    if sc.setValue and sc.getValue then sc.setValue(sc.getValue()) end
+                end }
+            end
+            sc.onClick(f)
+        end
+    end
+    return acc
+end
+-- A swatch tooltip's name: its first sentence when that is short ("Class
+-- Colored. Uses reaction colors for NPCs." -> "Class Colored"), else nil (a
+-- hint, "Colors each value on a green to red scale.", or no string).
+function EllesmereUI.SwatchName(tip)
+    if type(tip) ~= "string" then return nil end
+    local first = tip:match("^%s*(.-)%.%s") or tip:match("^%s*(.-)%.?%s*$") or ""
+    local _, words = first:gsub("%S+", "")
+    if first == "" or words > 4 or #first > 32 then return nil end
+    return first
+end
+
 -- Keybind capture button: left-click arms, the next key (with its modifiers) is the
 -- chord, Escape cancels, right-click unbinds. set(chord) writes, set(nil) unbinds;
 -- the caller anchors it. opts: w, h, pp (default PanelPP), level, font, get, set,
@@ -168,6 +293,9 @@ end
 -- modifiers; the wheel is taken only while armed, so the page scrolls over the button at rest).
 -- Returns btn, refresh.
 function EllesmereUI.BuildKeybindButton(parent, opts)
+    -- Search prebuild on an absorber row: nothing to index, so none is built.
+    local standIn = WI.PrebuildStandIn(parent)
+    if standIn then return standIn, standIn end
     local btn = CreateFrame("Button", nil, parent)
     local pp = opts.pp or PP
     pp.Size(btn, opts.w, opts.h)
@@ -356,7 +484,8 @@ end
 -- Slider:      { type="slider", text, min, max, step, getValue, setValue }
 -- Dropdown:    { type="dropdown", text, values, getValue, setValue, order }
 -- Toggle:      { type="toggle", text, getValue, setValue }
--- ColorPicker: { type="colorpicker", text, getValue, setValue, hasAlpha }
+-- ColorPicker: { type="colorpicker", text, getValue, setValue, hasAlpha, bindPicker (BuildColorSwatch's) }
+-- ReorderCheck: { type="reorderCheck", text, items, getValue(key), setValue(key, on), setOrder, openOrder, hint, grip }
 function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
     local ROW_H = 50
     local SIDE_PAD = 20  -- padding inside each half
@@ -396,6 +525,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
         if cfg.noCapture then
             region._captureCfg = nil
             region._noCapture = true
+        elseif t == "reorderCheck" then
+            -- getValue/setValue take an item key: not one setting, so nothing to capture
+            region._captureCfg = nil
         elseif cfg.getValue and cfg.setValue then
             region._captureCfg = cfg
         elseif t == "multiSwatch" and cfg.swatches then
@@ -403,7 +535,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             for i = 1, #cfg.swatches do
                 local sc = cfg.swatches[i]
                 if sc.getValue and sc.setValue then
-                    accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text,
+                    accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text, cmpSwatch = sc,
                         hasAlpha = sc.hasAlpha, getValue = sc.getValue, setValue = sc.setValue }
                 end
             end
@@ -587,6 +719,35 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 ApplyDisabledState()
             end
 
+        elseif t == "reorderCheck" then
+            -- A checkbox dropdown whose rows drag to reorder (BuildReorderCBDropdown),
+            -- as the cog popup's 'reordercheck' row. Each click is an undo step of
+            -- its key unless cfg.undo / cfg.undoDeep say otherwise.
+            local items = cfg.items
+            if type(items) == "function" then items = items() end
+            local undo = cfg.undo
+            if undo == nil and not cfg.undoDeep then undo = true end
+            local ddBtn, ddRefresh = EllesmereUI.BuildReorderCBDropdown(region, cfg.dropdownWidth or 210,
+                frame:GetFrameLevel() + 2, items or {}, cfg.getValue, cfg.setValue, {
+                    setOrder = cfg.setOrder, openOrder = cfg.openOrder, onClose = cfg.onClose,
+                    hint = cfg.hint, hint2 = cfg.hint2, grip = cfg.grip, canReorder = cfg.canReorder,
+                    summaryLabel = cfg.summaryLabel,
+                    head = cfg.head, onHead = cfg.onHead,
+                    tail = cfg.tail, onTail = cfg.onTail, tailSelected = cfg.tailSelected,
+                    undo = undo, undoDeep = cfg.undoDeep, undoAfter = cfg.undoAfter,
+                })
+            PP.Point(ddBtn, "RIGHT", region, "RIGHT", -SIDE_PAD, 0)
+            -- The row's tooltip on the button too, as the dropdown type's (ShowDropdownTip reads it).
+            if cfg.tooltip then
+                ddBtn._ttText = cfg.tooltip
+                ddBtn._ttOpts = cfg.tooltipOpts
+            end
+            controlFrame = ddBtn
+            controlAnchor = ddBtn
+            AddControlDisabledTooltip(ddBtn, cfg)
+            RegisterWidgetRefresh(function() ddRefresh(); ApplyDisabledState() end)
+            ApplyDisabledState()
+
         elseif t == "toggle" then
             local toggle, _, tgSnap = BuildToggleControl(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue)
             toggle:SetPoint("RIGHT", region, "RIGHT", -SIDE_PAD, 0)
@@ -600,7 +761,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             ApplyDisabledState()
 
         elseif t == "colorpicker" then
-            local swatch, _updateSwatch = BuildColorSwatch(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue, cfg.hasAlpha)
+            local swatch, _updateSwatch = BuildColorSwatch(region, frame:GetFrameLevel() + 2, cfg.getValue, cfg.setValue, cfg.hasAlpha, nil, cfg.bindPicker)
             PP.Point(swatch, "RIGHT", region, "RIGHT", -SIDE_PAD, 0)
             controlFrame = swatch
             controlAnchor = swatch
@@ -650,6 +811,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             local anchorX = -SIDE_PAD
             local leftmostSwatch
             local gsc = EllesmereUI.GradientOf(swatches)
+            -- Compare Profiles: the swatch the list's clicks chose
+            local choiceFrames = {}
+            if not cfg.noCapture then EllesmereUI.CompareSwatchChoice(region, swatches, choiceFrames) end
             for i = #swatches, 1, -1 do
                 local sc = swatches[i]
                 -- sc.gradientPicker: a gradient swatch (EllesmereUI_Widgets_Gradient.lua);
@@ -664,6 +828,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                 PP.Point(swatch, "RIGHT", region, "RIGHT", anchorX, 0)
                 anchorX = anchorX - SWATCH_SZ - SWATCH_GAP
                 leftmostSwatch = swatch
+                choiceFrames[i] = swatch
                 -- Optional click override (e.g. class color toggle)
                 if sc.onClick then
                     swatch._eabOrigClick = swatch:GetScript("OnClick")
@@ -792,8 +957,7 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             end)
             -- A setter that rebuilds the page can dress this box again for
             -- another row (page reuse): that dress painted itself, so the
-            -- commit's own repaint is skipped (here and after Escape, whose
-            -- focus loss commits too).
+            -- commit's own repaint is skipped.
             local function CommitInput()
                 if committing then return end
                 committing = true
@@ -808,9 +972,11 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
             box:SetScript("OnEnterPressed", CommitInput)
             box:SetScript("OnEditFocusLost", CommitInput)
             box:SetScript("OnEscapePressed", function(self)
-                local gen = PoolGen(self)
+                -- Held over ClearFocus, whose focus loss would commit the discarded text.
+                committing = true
                 self:ClearFocus()
-                if PoolGen(self) == gen then RefreshInput() end
+                committing = false
+                RefreshInput()
             end)
             RefreshInput()
             controlFrame = box

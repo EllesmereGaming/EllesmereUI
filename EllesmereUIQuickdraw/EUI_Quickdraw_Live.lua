@@ -87,8 +87,9 @@ local SNIPPET_WHEEL = [==[
     local step = -1
     if delta <= 0 then step = 1 end
 
-    -- The press seeds this at 1, the entry the strip opens centred on, so every
-    -- tick is a plain step from wherever the strip already is. The `or 1` is for
+    -- The press seeds this with the entry the strip opens centred on (the
+    -- Default Action, else 1), so every tick is a plain step from wherever the
+    -- strip already is. The `or 1` is for
     -- a tick that arrives with no press behind it at all.
     local t = (tonumber(self:GetAttribute("eqdFanTarget")) or 1) + step
     self:SetAttribute("eqdFanTarget", t)
@@ -236,6 +237,7 @@ local function OnPaletteUpdate(_, elapsed)
     -- the cursor moving, and that is the whole gesture this answers.
     liveView:AdvanceLiveIcons()
     liveView:AdvancePendingIcons()
+    liveView:KeepSlotTooltip()
     -- Outside the steer skip: the connector line's grow-in and sweep both
     -- keep moving under a cursor that is holding still. Costs two table
     -- reads per frame when no line is up.
@@ -328,7 +330,8 @@ function ns.Open(paletteIndex)
         -- cell from every entry deselects again -- these layouts' dead zone.
         liveView:ArmMovementGate()
         liveView:AdvanceGrid(true)
-        liveView:SetSelection(nil)
+        -- The Default Action, if there is one, is what an unmoved release fires.
+        liveView:SetSelection(liveView._defaultCell)
     elseif liveView:IsFan() then
         -- Open with the centred entry ALREADY selected, so the entry the strip
         -- opens on costs no ticks at all and the first tick moves by one --
@@ -336,8 +339,10 @@ function ns.Open(paletteIndex)
         -- cannot be chosen without scrolling off it and back. Cancelling is
         -- FanCancelled's job -- throw the pointer clear of the strip.
         liveView:ArmMovementGate()
-        liveView.fanTarget = 1
-        liveView.fanVisual = 1
+        -- On the Default Action, as the press seeded the wheel.
+        local first = liveView._defaultCell or 1
+        liveView.fanTarget = first
+        liveView.fanVisual = first
         liveView:ApplyFanGeometry()
         -- Guarded: an empty palette has no entry 1 to select, and painting one
         -- would caption the hub with a slot that is not drawn. Under exclusive
@@ -350,7 +355,7 @@ function ns.Open(paletteIndex)
         local pinned = pOpen and pOpen.centerMode == "SCREEN"
         local paintFirst = liveView:ShownCount() > 0
             and not (hoverOnly and pinned)
-        liveView:SetSelection(paintFirst and 1 or nil)
+        liveView:SetSelection(paintFirst and first or nil)
     else
         -- Through the same pass every later frame goes through, so the ring is
         -- drawn on the first frame exactly as the tick would draw it. With the
@@ -396,8 +401,43 @@ end
 -- there is nothing it may do.
 local ReleaseSecureState
 
+-- Mouselook (the right button held to turn the camera) pins and hides the
+-- cursor, so a menu opened during it could not be steered at all. The press
+-- stops it before the menu opens (ns.PauseMouselook, from the button's
+-- PreClick, ahead of the snippet that reads the cursor); the close starts it
+-- again while the right button is still down, so the camera carries on. A
+-- mouselook started here has to be ended here as well -- releasing the
+-- button does not end one an addon started -- so a GLOBAL_MOUSE_UP watch,
+-- registered only while it runs, ends it on the release (the same guard as
+-- Disable Right Click Targeting in EllesmereUIQoL).
+local mouselookPaused, mouselookGuard
+
+function ns.PauseMouselook()
+    if IsMouselooking() then
+        MouselookStop()
+        mouselookPaused = true
+    end
+end
+
+local function ResumeMouselook()
+    if not mouselookPaused then return end
+    mouselookPaused = nil
+    if not IsMouseButtonDown("RightButton") then return end
+    if not mouselookGuard then
+        mouselookGuard = CreateFrame("Frame")
+        mouselookGuard:SetScript("OnEvent", function(self)
+            if IsMouseButtonDown("RightButton") then return end
+            self:UnregisterEvent("GLOBAL_MOUSE_UP")
+            if IsMouselooking() then MouselookStop() end
+        end)
+    end
+    mouselookGuard:RegisterEvent("GLOBAL_MOUSE_UP")
+    MouselookStart()
+end
+
 function ns.Close()
     if not liveView then return end
+    ResumeMouselook()
     local palette = liveView:GetFrame()
     if not palette:IsShown() then
         ReleaseEscape()

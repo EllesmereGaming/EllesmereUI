@@ -1,7 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
-if not EllesmereUI.IS_FOREVER then return end
 -------------------------------------------------------------------------------
--- EllesmereUIQuestTracker_Details.lua  (WoW Forever only)
+-- EllesmereUIQuestTracker_Details.lua
 --
 -- Our own quest details window, opened from the custom tracker, and the
 -- custom tracker's quest card (its hover tooltip, made from the window's
@@ -38,7 +37,9 @@ local TILE_BG  = { 0.11, 0.10, 0.09, 1 }
 -------------------------------------------------------------------------------
 -- Rewards: XP, money, then one entry per currency, item and choice.
 -- Entry: name, texture, count, quality, itemID, type ("reward" / "choice"),
--- index (for the quest log tooltip calls), currency. Nil when none.
+-- index (for the quest log tooltip calls), currency. Nil when none. Retail
+-- adds its own kinds (EQT.MoreRewards): an entry with spellID (a spell) or
+-- tip (a line of text for its tooltip: reputation, honor).
 -------------------------------------------------------------------------------
 function EQT.QuestRewards(questID)
     if not C_QuestLog.ShouldShowQuestRewards(questID) then return end
@@ -53,13 +54,35 @@ function EQT.QuestRewards(questID)
         r.rewards[#r.rewards + 1] = { name = name, texture = texture, count = count, quality = quality,
             itemID = itemID, type = "reward", index = i }
     end
-    for i = 1, GetNumQuestLogChoices(questID) do
-        local name, texture, count, quality, _, itemID = GetQuestLogChoiceInfo(i, questID)
-        r.choices[#r.choices + 1] = { name = name, texture = texture, count = count, quality = quality,
-            itemID = itemID, type = "choice", index = i }
+    -- Currency choices (reputation picks) are only counted when asked for. The
+    -- tooltip calls number items and currencies apart (as Blizzard's quest log).
+    local numChoices = GetNumQuestLogChoices(questID, true)
+    local anyCurrency = numChoices > GetNumQuestLogChoices(questID)
+    local itemIndex, currencyIndex = 0, 0
+    for i = 1, numChoices do
+        local cur = anyCurrency and C_QuestLog.GetQuestRewardCurrencyInfo(questID, i, true)
+        if cur and cur.currencyID then
+            currencyIndex = currencyIndex + 1
+            local name, texture, count, quality = CurrencyContainerUtil.GetCurrencyContainerInfo(cur.currencyID,
+                cur.totalRewardAmount, cur.name, cur.texture, cur.quality)
+            r.choices[#r.choices + 1] = { name = name, texture = texture, count = count, quality = quality,
+                type = "choice", index = currencyIndex, currency = true }
+        else
+            itemIndex = itemIndex + 1
+            local name, texture, count, quality, _, itemID = GetQuestLogChoiceInfo(i, questID)
+            r.choices[#r.choices + 1] = { name = name, texture = texture, count = count, quality = quality,
+                itemID = itemID, type = "choice", index = itemIndex }
+        end
     end
+    if EQT.MoreRewards then EQT.MoreRewards(questID, r) end
     if r.xp <= 0 and r.money <= 0 and #r.rewards == 0 and #r.choices == 0 then return end
     return r
+end
+
+-- An entry's count on its icon; a currency's is shortened (1K), as Blizzard's.
+local function CountText(e)
+    if not e.count or e.count <= 1 then return "" end
+    return e.currency and AbbreviateNumbers(e.count) or e.count
 end
 
 -- Calls fn once an entry's uncached item loads.
@@ -161,8 +184,16 @@ end
 local function TileEnter(self)
     local r, g, b = Accent()
     self.frame:SetColor(r, g, b, 0.6)
+    -- A reward with words of its own (reputation, honor): our tooltip.
+    if self.entry.tip then
+        EllesmereUI.ShowWidgetTooltip(self, self.entry.tip ~= self.entry.name
+            and self.entry.name .. "\n" .. self.entry.tip or self.entry.name)
+        return
+    end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    if self.entry.currency then
+    if self.entry.spellID then
+        GameTooltip:SetSpellByID(self.entry.spellID)
+    elseif self.entry.currency then
         GameTooltip:SetQuestLogCurrency(self.entry.type, self.entry.index, questID)
     else
         GameTooltip:SetQuestLogItem(self.entry.type, self.entry.index, questID)
@@ -178,6 +209,7 @@ end
 local function TileLeave(self)
     TileRest(self)
     GameTooltip:Hide()
+    EllesmereUI.HideWidgetTooltip()
 end
 
 local function AddTile(e, x, y, w)
@@ -214,7 +246,7 @@ local function AddTile(e, x, y, w)
     local c = e.quality and ColorManager.GetColorDataForItemQuality(e.quality)
     if c then t.quality:SetColor(c.r, c.g, c.b, 1) else t.quality:SetColor(0, 0, 0, 1) end
     t.icon:SetTexture(e.texture)
-    t.count:SetText((e.count and e.count > 1) and e.count or "")
+    t.count:SetText(CountText(e))
     StyleText(t.name, 11)
     t.name:SetText(e.name or RETRIEVING_DATA)
     if c then t.name:SetTextColor(c.r, c.g, c.b) else t.name:SetTextColor(1, 1, 1) end
@@ -237,7 +269,7 @@ end
 -- turn in, else its difficulty color as the tracker's titles take it (the
 -- game's content difficulty for the player), else from its level; nil for none.
 local function DifficultyRGB(id)
-    if C_QuestLog.IsComplete(id) then return EQT.GetCompletedRGB() end
+    if EQT.CompletedColorOn() and C_QuestLog.IsComplete(id) then return EQT.GetCompletedRGB() end
     local r, g, b = EQT.QuestDifficultyRGB(id)
     if r then return r, g, b end
     local level = C_QuestLog.GetQuestDifficultyLevel(id)
@@ -285,6 +317,7 @@ local function UpdateButtons(inCombat)
     if inCombat == nil then inCombat = InCombatLockdown() end
     local focused = C_SuperTrack.GetSuperTrackedQuestID() == questID
     win.focus.label:SetText(focused and EllesmereUI.L("Unfocus") or SUPER_TRACK_QUEST)
+    SetButtonEnabled(win.untrack, not EQT.Cfg("customShowAllQuests"))
     SetButtonEnabled(win.share, not inCombat and IsInGroup() and C_QuestLog.IsPushableQuest(questID))
     SetButtonEnabled(win.abandon, C_QuestLog.CanAbandonQuest(questID))
     -- Open Quest Log, as the tracker menu's: only for a quest Blizzard's
@@ -719,7 +752,7 @@ local function CardReward(e, y)
     local c = e.quality and ColorManager.GetColorDataForItemQuality(e.quality)
     if c then t.quality:SetColor(c.r, c.g, c.b, 1) else t.quality:SetColor(0, 0, 0, 1) end
     t.icon:SetTexture(e.texture)
-    t.count:SetText((e.count and e.count > 1) and e.count or "")
+    t.count:SetText(CountText(e))
     StyleText(t.name, 11)
     t.name:SetText(e.name or RETRIEVING_DATA)
     if c then t.name:SetTextColor(c.r, c.g, c.b) else t.name:SetTextColor(1, 1, 1) end
@@ -735,11 +768,12 @@ local function RefillCard(shown)
     if FillCard() then EllesmereUI.PaintTooltipLook(card) end
 end
 
--- Lays the card out for cardQuest; false when the quest is not in the log.
+-- Lays the card out for cardQuest; false when the quest is not in the log
+-- (a world quest watched from elsewhere is in none and needs none).
 function FillCard()
     local id = cardQuest
     local logIndex = id and C_QuestLog.GetLogIndexForQuestID(id)
-    if not logIndex then return false end
+    if not logIndex and not (id and C_QuestLog.IsWorldQuest and C_QuestLog.IsWorldQuest(id)) then return false end
     cUsedT, cUsedP, cUsedM, cUsedR = 0, 0, 0, 0
     local dr, dg, db, da = Dim()
 
@@ -767,12 +801,20 @@ function FillCard()
             end
         end
     end
-    if not any then
+    if not any and logIndex then
         local _, objectivesText = GetQuestLogQuestText(logIndex)
         if objectivesText and objectivesText ~= "" then
             y = y + CardText(objectivesText, 0, y, 12, dr, dg, db, da) + 3
             any = true
         end
+    end
+    -- The gold it still asks for, as the tracker's row shows it.
+    local gold = not C_QuestLog.IsComplete(id) and not C_QuestLog.IsFailed(id)
+        and EQT.GoldText(C_QuestLog.GetRequiredMoney(id))
+    if gold then
+        CardMark(false, y)
+        y = y + CardText(gold, 18, y, 12, 1, 1, 1) + 3
+        any = true
     end
 
     -- The party's progress in a group (the game's own lines, the player left out).

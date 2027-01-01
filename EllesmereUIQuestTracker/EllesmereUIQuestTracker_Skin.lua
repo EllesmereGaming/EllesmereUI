@@ -55,6 +55,14 @@ local function GetFocusRGB()
     local c = EQT.DB()
     return c.focusR or 0.871, c.focusG or 0.251, c.focusB or 1.0
 end
+-- False under Disable Focused Color: the focused quest colors like any other.
+function EQT.FocusColorOn()
+    return EQT.DB().hideFocusColor ~= true
+end
+-- False under Disable Completed Color, likewise for a quest ready to turn in.
+function EQT.CompletedColorOn()
+    return EQT.DB().hideCompletedColor ~= true
+end
 local SUB_TRACKERS = {
     "ScenarioObjectiveTracker",
     "UIWidgetObjectiveTracker",
@@ -388,8 +396,9 @@ end
 -------------------------------------------------------------------------------
 -- Header skin: accent color + EUI font. Strips every decorative texture
 -- region from the header; keeps the minimize button (+/-) and Text intact.
+-- noLine: no divider under it.
 -------------------------------------------------------------------------------
-local function SkinHeader(header, knownCollapsed)
+local function SkinHeader(header, knownCollapsed, noLine)
     if not header then return end
     if not EQT.Cfg("skinHeaders") then return end
 
@@ -470,7 +479,7 @@ local function SkinHeader(header, knownCollapsed)
     StyleAllFontStrings(header)
 
     -- 1px divider beneath the header (Line Color: Class / Custom / Accent).
-    EnsureAccentDivider(header)
+    if not noLine then EnsureAccentDivider(header) end
     end -- not STOCK
     end -- not STOCK (outer)
 
@@ -563,6 +572,22 @@ local QUEST_ICON_SIZE_OVERRIDE = {
 }
 local QUEST_ICON_SIZE = 16
 
+-- A quest's own map pin (UIMapPinInfo, e.g. a prey hunt's crystal), which
+-- Blizzard draws over its type's while in progress; nil for none.
+do
+    local pins = {}  -- questID -> pin, false for none; fixed per quest
+    function EQT.QuestPin(questID)
+        local pin = pins[questID]
+        if pin == nil and HaveQuestData(questID) then
+            local theme = C_QuestLog.GetQuestDetailsTheme(questID)
+            pin = theme and theme.mapPinInfo or false
+            pins[questID] = pin
+        end
+        return pin or nil
+    end
+end
+local PIN_ICON_SIZE = 32  -- pin art fills about half its square: 32 draws it 16 tall
+
 -- Cache of questID -> { key = "...", done = bool }. Computed ONCE per quest
 -- the first time we see it, then refreshed only when the quest log itself
 -- signals change (via QUEST_LOG_UPDATE / QUEST_REMOVED handled below).
@@ -596,7 +621,7 @@ local function _computeClassification(questID)
         elseif freq == 2 then key = "weekly"
         end
     end
-    return { key = key, done = done }
+    return { key = key, done = done, pin = not done and EQT.QuestPin(questID) or nil }
 end
 
 local function ClassifyQuest(questID)
@@ -604,6 +629,7 @@ local function ClassifyQuest(questID)
     local entry = _classifyCache[questID]
     if not entry then return nil, false end
     local key = entry.key
+    if entry.pin then return entry.pin.button.icon, "pin" end
     if entry.done and QUEST_TURNIN_ATLAS[key] then
         return QUEST_TURNIN_ATLAS[key], key
     end
@@ -638,8 +664,9 @@ do
     f:RegisterEvent("PLAYER_ENTERING_WORLD")
     local _pending = false
     -- The cache only feeds our custom icons. The stock styles never draw them
-    -- (latched for the session): InitSkin unregisters this frame and blanks
-    -- its registration so ResumeQTEvents never brings it back. The Show Quest
+    -- (latched for the session), nor does a tracker muted under our own:
+    -- InitSkin and MuteBlizzardTracker unregister this frame and blank its
+    -- registration so ResumeQTEvents never brings it back. The Show Quest
     -- Icons toggle can flip mid-session (its reload prompt can be declined),
     -- so the cache stays warm on the EllesmereUI look either way.
     f:SetScript("OnEvent", function()
@@ -710,13 +737,17 @@ local function ApplyQuestTypeIcon(block)
     local ico = _blockIcons[block]
     if not ico then
         ico = block:CreateTexture(nil, "OVERLAY")
-        ico:SetPoint("TOPRIGHT", block, "TOPRIGHT", -2, 3)
         _blockIcons[block] = ico
     end
     -- Skip redundant SetAtlas/SetSize when the icon already matches.
     if ico._lastAtlas ~= atlas then
         ico._lastAtlas = atlas
-        local size = QUEST_ICON_SIZE_OVERRIDE[key] or QUEST_ICON_SIZE
+        local pin = key == "pin"
+        local size = pin and PIN_ICON_SIZE or QUEST_ICON_SIZE_OVERRIDE[key] or QUEST_ICON_SIZE
+        -- Pin art is centred where a 16 px icon's centre is.
+        local inset = pin and (PIN_ICON_SIZE - QUEST_ICON_SIZE) / 2 or 0
+        ico:ClearAllPoints()
+        ico:SetPoint("TOPRIGHT", block, "TOPRIGHT", -2 + inset, 3 + inset)
         ico:SetSize(size, size)
         ico:SetAtlas(atlas)
     end
@@ -812,12 +843,13 @@ local function StripTitleColorCodes(fs)
     if plain ~= text then fs:SetText(plain) end
 end
 
--- Title Difficulty Colors (WoW Forever; the Colors section's toggle) is the
--- game's own showQuestDifficultyColor option, which Blizzard's tracker and
--- quest log follow; the skin and the custom tracker read it here. Retail has
--- no quest title difficulty colors.
+-- Title Difficulty Colors (the Quest Text section's toggle) is the game's
+-- own showQuestDifficultyColor option, which Blizzard's tracker and quest log
+-- follow; the skin and the custom tracker read it here. On retail only our
+-- own tracker follows it: the skin of Blizzard's tracker keeps the Title
+-- Color there.
 local function TitleDifficultyOn()
-    if not IS_FOREVER then return false end
+    if not IS_FOREVER and not ns.UseCustomTracker() then return false end
     return C_CVar.GetCVarBool("showQuestDifficultyColor") == true
 end
 -- A quest's difficulty color for the player's level, or nil.
@@ -833,7 +865,7 @@ local function ApplyFocusHighlight(block)
     local fs = GetBlockTitleFS(block)
     if not fs then return end
     local qID     = (type(block.id) == "number") and block.id or nil
-    local isFocus = qID and (qID == GetSuperTrackedIDCached())
+    local isFocus = qID and EQT.FocusColorOn() and (qID == GetSuperTrackedIDCached())
     local isDone  = qID and C_QuestLog and C_QuestLog.IsComplete
                     and C_QuestLog.IsComplete(qID)
     -- With Title Difficulty Colors off, a code Blizzard wrote while it was on
@@ -843,7 +875,7 @@ local function ApplyFocusHighlight(block)
     local r, g, b
     if isFocus then
         r, g, b = GetFocusRGB()
-    elseif isDone then
+    elseif isDone and EQT.CompletedColorOn() then
         r, g, b = GetCompletedRGB()
     else
         -- On: the quest's difficulty color, for a title Blizzard has not set
@@ -879,7 +911,7 @@ local function HookBlockLineMethods(block)
     local function reassertTitle()
         ApplyFocusHighlight(block)
         -- Hover highlight swaps line colors too (WoW Forever's objective
-        -- colors; nil on retail).
+        -- colors; they do nothing on retail).
         local paint = EQT.ColorObjectiveLines
         if paint then paint(block) end
     end
@@ -1087,7 +1119,13 @@ local _mouseOffSet = setmetatable({}, { __mode = "k" })
 -- restore puts back exactly that: an XML tooltip-only frame runs on motion
 -- alone, and handing it clicks would make it a click sink it never was.
 local function MouseOff(f)
-    if not (f and f.IsMouseEnabled) or _mouseOffSet[f] then return end
+    if not (f and f.IsMouseEnabled) then return end
+    if _mouseOffSet[f] then
+        -- Recorded, but Blizzard has turned it on again since (its bonus
+        -- objective blocks do, on every layout pass): off again.
+        if f:IsMouseEnabled() and not (InCombatLockdown() and f:IsProtected()) then f:EnableMouse(false) end
+        return
+    end
     local mode
     if f.IsMouseClickEnabled and f.IsMouseMotionEnabled then
         mode = (f:IsMouseClickEnabled() and 1 or 0) + (f:IsMouseMotionEnabled() and 2 or 0)
@@ -1095,16 +1133,46 @@ local function MouseOff(f)
         mode = f:IsMouseEnabled() and 3 or 0
     end
     if mode == 0 then return end
+    -- A protected frame's mouse cannot change in combat: left as it is.
+    if InCombatLockdown() and f:IsProtected() then return end
     _mouseOffSet[f] = mode
     f:EnableMouse(false)
 end
 -- For frames built while the tracker is hidden (the Forever filter toggle).
 EQT.MouseOff = MouseOff
 
+-- Hands one frame back the mouse MouseOff took from it. True when it has to
+-- wait for combat to end (a protected frame).
+local function MouseBack(f)
+    local mode = f and _mouseOffSet[f]
+    if not mode then return end
+    if InCombatLockdown() and f:IsProtected() then return true end
+    _mouseOffSet[f] = nil
+    if mode == 3 or not f.SetMouseClickEnabled then
+        f:EnableMouse(true)
+    elseif mode == 1 then
+        pcall(f.SetMouseClickEnabled, f, true)
+    else
+        pcall(f.SetMouseMotionEnabled, f, true)
+    end
+end
+
+-- Kept frames of a muted tracker (EQT.SetKept). Pop-up blocks stay muted here;
+-- _Kept.lua places them over their rows with the mouse back (EQT.KeptMouse).
+local _kept = false
+local POPUP_TEMPLATE = "AutoQuestPopUpBlockTemplate"
+
+function EQT.KeptMouse(block, on)
+    if on then MouseBack(block) else MouseOff(block) end
+end
+
 -- One block's click sinks: the block frame itself (bonus blocks), the header
 -- button (the quest log click), the item, group-finder and POI buttons, the
 -- objective lines (hyperlinks) and every right-edge region with its bar.
 local function ApplyBlockMouse(block)
+    -- A pop-up at every sighting (Blizzard pools and moves these blocks):
+    -- placed over its row again after this layout pass (EQT.KeptDirty).
+    if _kept and block.template == POPUP_TEMPLATE then EQT.KeptDirty() end
     MouseOff(block)
     MouseOff(block.HeaderButton)
     MouseOff(block.ItemButton)
@@ -1462,7 +1530,7 @@ local function HookTracker(tracker)
                 _updateDirty = false
                 local skip = STOCK or ShouldSkipSkin()
                 local mouseOff = EQT._trackerMouseOff
-                -- WoW Forever's objective colors (nil on retail).
+                -- WoW Forever's objective colors (they do nothing on retail).
                 local paint = EQT.ColorObjectiveLines
                 local colorLines = paint and EQT.ObjColorsWanted()
                 if skip and not mouseOff then return end
@@ -1620,11 +1688,17 @@ EQT.ApplyTrackerMouse = function(on)
     MouseOff(EQT.FilterToggle)
 end
 
--- Custom tracker (WoW Forever): Blizzard's tracker stays shown but alpha 0 and
--- click-through, never skinned. No Hide(): its OnHide relayouts the right
--- managed frame container from our execution. Blocks are laid out before
--- AddBlock, so the hook catches their lines and right-edge buttons too.
+-- Our own tracker in use: Blizzard's tracker stays shown but alpha 0 and
+-- click-through (retail keeps a few of its frames visible, EQT.SetKept), never
+-- skinned. No Hide(): its OnHide relayouts the right managed frame container
+-- from our execution. Blocks are laid out before AddBlock, so the hook catches
+-- their lines and right-edge buttons too.
 function EQT.MuteBlizzardTracker()
+    -- The classify cache has no reader here. The super-track frame stays: it
+    -- turns the mouse off on the POI button a focus change brings.
+    local ci = EQT._classifyFrameIdx
+    local cf = ci and EQT._eventFrames[ci]
+    if cf then cf:UnregisterAllEvents(); EQT._eventRegistrations[ci] = {} end
     local otf = _G.ObjectiveTrackerFrame
     if not otf then return end
     otf:SetAlpha(0)
@@ -1636,9 +1710,16 @@ function EQT.MuteBlizzardTracker()
     local function hook(tracker)
         if _hookedTrackers[tracker] or SharesWidgetPool(tracker) or not tracker.AddBlock then return end
         _hookedTrackers[tracker] = true
+        -- Blizzard gives a block its icon button after this call, and turns a
+        -- scenario bonus step's block back on there (it has no header: its
+        -- tooltip hangs on the block), so the module is swept once more after
+        -- its pass (EQT.KeptSweep, a seam of the tracker's file: retail's kept
+        -- frames file fills it, and EQT.KeptDirty with it).
         hooksecurefunc(tracker, "AddBlock", function(_, block)
             if block then ApplyBlockMouse(block) end
+            EQT.KeptSweep(tracker)
         end)
+        EQT.KeptModule(tracker)
     end
     EachTracker(hook)
     if otf.AddModule then
@@ -1649,6 +1730,130 @@ function EQT.MuteBlizzardTracker()
                 TrackerMouseOff(module)
             end)
         end)
+    end
+end
+
+-- Whether a frame our mouse-off recorded sits under a module (a few parents up).
+local function Under(f, root)
+    for _ = 1, 12 do
+        if not f then return false end
+        if f == root then return true end
+        f = f.GetParent and f:GetParent()
+    end
+    return false
+end
+
+-- One muted module's mouse off again, by a live test of each named frame:
+-- Blizzard's bonus objective and world quest modules turn theirs back on
+-- after the AddBlock hook has run (retail's kept frames file, a frame after
+-- such a module was laid out).
+function EQT.SweepModuleMouse(module)
+    if module and EQT._trackerMouseOff then TrackerMouseOff(module) end
+end
+
+-- Kept frames of the muted tracker (retail): the scenario and zone widget
+-- modules and the auto quest pop-up blocks stay Blizzard's own. They ignore
+-- the muted tracker's alpha and get back the mouse our mute took from them;
+-- off, they are muted with the rest again. The frames touched are the modules
+-- themselves, the pop-up blocks and frames our own mouse-off recorded, never a
+-- walk of Blizzard's children. again: apply the state once more (frames that
+-- came up since, or a part that waited for combat to end).
+function EQT.SetKept(on, again)
+    on = on and true or false
+    if on == _kept and not again then return _kept end
+    _kept = on
+    local wait = false
+    for i = 1, 2 do
+        local module
+        if i == 1 then module = _G.ScenarioObjectiveTracker else module = _G.UIWidgetObjectiveTracker end
+        if module and module.SetIgnoreParentAlpha then
+            module:SetIgnoreParentAlpha(on)
+            if on then
+                -- All but the header's minimize button: under our tracker
+                -- a kept module is never collapsed (EQT.SkinKeptHeaders
+                -- draws no button), so that button stays muted.
+                local header = module.Header
+                local minBtn = header and header.MinimizeButton
+                for f in pairs(_mouseOffSet) do
+                    if f ~= minBtn and Under(f, module) and MouseBack(f) then wait = true end
+                end
+            elseif EQT._trackerMouseOff then
+                TrackerMouseOff(module)
+            end
+        end
+    end
+    if not on and EQT._trackerMouseOff then ApplyScenarioMouse(_G.ScenarioObjectiveTracker) end
+    -- Pop-up blocks already up (later ones ride the AddBlock hook): muted, then
+    -- placed over their rows again while on.
+    for i = 1, EQT._trackerMouseOff and 2 or 0 do
+        local quests
+        if i == 1 then quests = _G.QuestObjectiveTracker else quests = _G.CampaignQuestObjectiveTracker end
+        local used = quests and quests.usedBlocks
+        local blocks = type(used) == "table" and used[POPUP_TEMPLATE]
+        if type(blocks) == "table" then
+            for _, block in pairs(blocks) do
+                if type(block) == "table" and block.EnableMouse then ApplyBlockMouse(block) end
+            end
+        end
+    end
+    -- A protected frame kept its mouse state through combat: once more after it.
+    if wait or (not on and InCombatLockdown()) then
+        ns.CombatQueue.Defer("EQT_Kept", function() EQT.SetKept(_kept, true) end)
+    end
+    return _kept
+end
+
+-- A kept header's minimize button draws nothing: under our tracker the
+-- module cannot be collapsed (EQT.SetKept leaves the button muted). Its
+-- state textures are emptied with SetTexture("") as StripTextures empties
+-- header art, never through alpha; Blizzard puts the art back with SetAtlas
+-- (a header's SetCollapsed), so every pass asks whether one is drawn again.
+local function BlankTexture(tex)
+    if tex and (tex:GetAtlas() or tex:GetTexture()) then tex:SetTexture("") end
+end
+local function BlankMinimize(header)
+    local btn = header.MinimizeButton
+    if not btn then return end
+    BlankTexture(btn:GetNormalTexture())
+    BlankTexture(btn:GetPushedTexture())
+    BlankTexture(btn:GetHighlightTexture())
+    BlankTexture(btn:GetDisabledTexture())
+end
+
+-- The kept modules' headers under our own tracker (retail), dressed as the
+-- skin dresses them on Blizzard's tracker, and nothing inside the module
+-- (SharesWidgetPool); no divider (owner 2026-12-30) and no minimize button.
+-- buttonsOnly: the buttons alone, after a layout change (Blizzard redraws them).
+function EQT.SkinKeptHeaders(buttonsOnly)
+    for i = 1, 2 do
+        local module
+        if i == 1 then module = _G.ScenarioObjectiveTracker else module = _G.UIWidgetObjectiveTracker end
+        local header = module and module.Header
+        if header then
+            if not buttonsOnly then SkinHeader(header, nil, true) end
+            BlankMinimize(header)
+        end
+    end
+end
+
+-- The kept headers' titles start at x (UIParent units), where our own header's
+-- does. Only the title's text moves: Blizzard's contents hang from the header
+-- frame, nothing hangs from its text and no Blizzard code reads where it is.
+-- Its own anchor is read, never a memo.
+function EQT.AlignKeptTitles(x)
+    for i = 1, 2 do
+        local module
+        if i == 1 then module = _G.ScenarioObjectiveTracker else module = _G.UIWidgetObjectiveTracker end
+        local header = module and module.Header
+        local text = header and header:IsVisible() and header.Text
+        local left = text and header:GetLeft()
+        if left and not EllesmereUI.IsSecret(left) then
+            local want = x * UIParent:GetEffectiveScale() / header:GetEffectiveScale() - left
+            local _, _, _, now = text:GetPoint(1)
+            if not EllesmereUI.IsSecret(now) and math.abs((now or 0) - want) > 0.1 then
+                text:SetPoint("LEFT", header, "LEFT", want, 0)
+            end
+        end
     end
 end
 

@@ -136,6 +136,7 @@ end
 ns.BlockFactories.crests = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "CURRENCY_DISPLAY_UPDATE" }
 
     local mouseOver = false

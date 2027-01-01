@@ -39,7 +39,7 @@ local ParkSecureFrame      = K.ParkSecureFrame
 -- Static hearthstone pool (all expansions) shared by every instance.
 local HEARTHSTONE_IDS = {
     -- Midnight
-    263933, 265100, 263489, 264367,
+    263933, 265100, 263489, 264367, 281615,
     -- The War Within
     257736, 246565, 245970, 228940, 212337, 209035, 208704, 210455,
     -- Dragonflight
@@ -89,15 +89,15 @@ local function TravelIsUsable(id)
     -- A race-restricted hearthstone toy counts only on the races that can use it.
     if not EllesmereUI.CanUseHearthToy(id) then return false end
     if PlayerHasToy(id) then return true end
-    if IsPlayerSpell(id) then return true end
+    if C_SpellBook.IsSpellKnown(id) then return true end
     return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id) or 0) > 0
 end
 
 local function TravelExtraKind(id)
     local sup = TRAVEL_EXTRA_SUPERSEDED_BY[id]
-    if sup and IsPlayerSpell(sup) then return nil end
+    if sup and C_SpellBook.IsSpellKnown(sup) then return nil end
     local kind = TRAVEL_EXTRA_KIND[id]
-    if kind == "spell" then return IsPlayerSpell(id) and kind or nil end
+    if kind == "spell" then return C_SpellBook.IsSpellKnown(id) and kind or nil end
     if kind == "item" then
         return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id) or 0) > 0 and kind or nil
     end
@@ -301,17 +301,22 @@ end
 
 local function TravelBuildMacro(id)
     if PlayerHasToy(id) then return "/use item:" .. id end
-    if IsPlayerSpell(id) then
+    if C_SpellBook.IsSpellKnown(id) then
         local info = C_Spell.GetSpellInfo(id)
         if info and info.name then return "/cast " .. info.name end
     end
     return "/use item:" .. id
 end
 
+-- A random pick draws from the Toy Box favorites first (Prioritize Favorite Hearthstones, the parent's).
+local _favHearthList = {}
 local function TravelPickHearthstone(randomize)
     local list = TravelGetAvailableHearthstones()
     if #list == 0 then return nil end
-    if randomize then return list[mrandom(#list)] end
+    if randomize then
+        local pool = EllesmereUI.FavoriteHearthPool(list, _favHearthList)
+        return pool[mrandom(#pool)]
+    end
     for _, id in ipairs(list) do if id == 6948 then return id end end
     return list[1]
 end
@@ -599,10 +604,10 @@ end
 
 local function TravelResolveMythicId(idOrTable)
     if type(idOrTable) == "table" then
-        for _, id in ipairs(idOrTable) do if IsPlayerSpell(id) then return id end end
+        for _, id in ipairs(idOrTable) do if C_SpellBook.IsSpellKnown(id) then return id end end
         return nil
     end
-    if IsPlayerSpell(idOrTable) then return idOrTable end
+    if C_SpellBook.IsSpellKnown(idOrTable) then return idOrTable end
     return nil
 end
 
@@ -689,7 +694,7 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
         end
 
         -- Travel entries ride the same section, each with its own cooldown. A spell entry
-        -- takes the spell-side name/cooldown/click overlay, and IsPlayerSpell gates it to its
+        -- takes the spell-side name/cooldown/click overlay, and IsSpellKnown gates it to its
         -- class. Name lookups can be nil on a cold cache: the row appears on the next tooltip refresh.
         for _, entryId in ipairs(TRAVEL_EXTRAS) do
             local kind    = TravelExtraKind(entryId)
@@ -929,6 +934,14 @@ ns.BlockFactories.travel = function(blockCfg, slot, content, barCtx)
             or TravelIsHouseChoice(TravelClickChoice(dt, 2))
             or TravelIsHouseChoice(TravelClickChoice(dt, 3))
         TravelWatchHouses(inst, enabled and uses)
+    end
+
+    function inst:Rebind(b)
+        blockCfg, self.cfg = b, b
+        self._trvPeakW = nil
+        -- The clicks too, not only at the next PreClick: that one cannot
+        -- write them in combat.
+        if self._seedClicks then self._seedClicks() end
     end
 
     function inst:OnHouseList()

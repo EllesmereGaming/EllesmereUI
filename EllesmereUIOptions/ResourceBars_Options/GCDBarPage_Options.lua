@@ -268,10 +268,10 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
                 title = "Border Options",
                 rows = {
                     { type = "slider", label = "Shift X", min = -10, max = 10, step = 1,
-                      get = function() local p = DB(); if not p then return 0 end; local v = p.gcdBar.borderTextureShiftX; if v then return v end; local _, _, dsx = EllesmereUI.GetBorderDefaults("resourcebars", p.gcdBar.borderTexture or "solid", p.gcdBar.borderSize or 0); return dsx end,
+                      get = function() local p = DB(); if not p then return 0 end; local v = p.gcdBar.borderTextureShiftX; if v then return v end; return ns.ERB_BorderShiftDefault(p.gcdBar, 3) end,
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderTextureShiftX = v == 0 and nil or v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     { type = "slider", label = "Shift Y", min = -10, max = 10, step = 1,
-                      get = function() local p = DB(); if not p then return 0 end; local v = p.gcdBar.borderTextureShiftY; if v then return v end; local _, _, _, dsy = EllesmereUI.GetBorderDefaults("resourcebars", p.gcdBar.borderTexture or "solid", p.gcdBar.borderSize or 0); return dsy end,
+                      get = function() local p = DB(); if not p then return 0 end; local v = p.gcdBar.borderTextureShiftY; if v then return v end; return ns.ERB_BorderShiftDefault(p.gcdBar, 4) end,
                       set = function(v) local p = DB(); if not p then return end; p.gcdBar.borderTextureShiftY = v == 0 and nil or v; RefreshGCD(); EllesmereUI:RefreshPage() end },
                     { type = "toggle", label = "Show Behind",
                       get = function() local p = DB(); return p and p.gcdBar.borderBehind or false end,
@@ -323,7 +323,7 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
     end
 
     -- Row: Color (gradient / custom / class) | Background (+ bg swatch)
-    local function GcdClassRGB() local _, classFile = UnitClass("player"); local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]; if cc then return cc.r, cc.g, cc.b, 1 end; return 1, 0.70, 0, 1 end
+    local function GcdClassRGB() local _, classFile = UnitClass("player"); local cc = EllesmereUI.GetClassColor(classFile); return cc.r, cc.g, cc.b, 1 end
     -- The class color the bar draws (the suite's class colors, Class Color Darken
     -- included) at the fill's own opacity, as the bar keeps it under Class Colored:
     -- the Gradient's Start and its Class chip.
@@ -404,13 +404,16 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.bgA = v / 100; RefreshGCD() end }
     );  y = y - h
     -- Background color swatch on the Background slider (right region)
+    local bgColorGet = function() local p = DB(); return (p and p.gcdBar.bgR or 0), (p and p.gcdBar.bgG or 0), (p and p.gcdBar.bgB or 0) end
+    local bgColorSet = function(r, g, b) local p = DB(); if not p then return end; p.gcdBar.bgR, p.gcdBar.bgG, p.gcdBar.bgB = r, g, b; RefreshGCD() end
+    EllesmereUI.PrebuildSwatchCapture(colorRow._rightRegion, bgColorGet, bgColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = colorRow._rightRegion
         local ctrl = rgn._control
         local bgSwatch, bgUpdateSwatch = EllesmereUI.BuildColorSwatch(
             rgn, colorRow:GetFrameLevel() + 3,
-            function() local p = DB(); return (p and p.gcdBar.bgR or 0), (p and p.gcdBar.bgG or 0), (p and p.gcdBar.bgB or 0) end,
-            function(r, g, b) local p = DB(); if not p then return end; p.gcdBar.bgR, p.gcdBar.bgG, p.gcdBar.bgB = r, g, b; RefreshGCD() end,
+            bgColorGet,
+            bgColorSet,
             nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
         local function UpdateBgSwatch()

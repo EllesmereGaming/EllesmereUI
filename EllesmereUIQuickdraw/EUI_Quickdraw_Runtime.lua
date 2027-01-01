@@ -35,6 +35,7 @@ local ReleaseEscape, EnsureCancelButton = I.ReleaseEscape, I.EnsureCancelButton
 local LayoutModel, SNIPPET_POST, SNIPPET_PRE = I.LayoutModel, I.SNIPPET_POST, I.SNIPPET_PRE
 local EnsureGates, EnsureLatticeGates = I.EnsureGates, I.EnsureLatticeGates
 local gatePools, SetDB, SetReleaseSecureState = I.gatePools, I.SetDB, I.SetReleaseSecureState
+local SetPushedProfile = I.SetPushedProfile
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -44,12 +45,23 @@ local scrollCatcher
 I.scrollCatcherSetters[#I.scrollCatcherSetters + 1] = function(v) scrollCatcher = v end
 local cancelButton
 I.cancelButtonSetters[#I.cancelButtonSetters + 1] = function(v) cancelButton = v end
+local pushedProfile
+I.pushedProfileSetters[#I.pushedProfileSetters + 1] = function(v) pushedProfile = v end
 
 -- Assigned below; EUI_Quickdraw_Live.lua holds the forward declaration
 -- ns.Close calls through.
 local ReleaseSecureState
 local secureCloseDirty
 local bindOwner
+
+-- The push coalescer's, set further down; the close reads them too.
+-- pushDirty is raised whenever a push was wanted and combat refused it, or
+-- landed under an open menu without new usability answers (PushAllPalettes),
+-- and cleared by the push that finally lands whole. PLAYER_REGEN_ENABLED and
+-- the close read it rather than pushing unconditionally, the same bargain
+-- bindingsDirty makes below.
+local pushDirty = false
+local RequestPush
 
 -- Declared beside ns.Close (EUI_Quickdraw_Live.lua): the closes that never
 -- see a key-up -- the open timeout, a zone change -- have to do here everything
@@ -73,6 +85,8 @@ function ReleaseSecureState(index)
         return
     end
     secureCloseDirty = nil
+    -- The usability answers the open menu held back.
+    if pushDirty then RequestPush() end
     if scrollCatcher then
         scrollCatcher:SetAttribute("eqdFanTarget", nil)
         scrollCatcher:SetAttribute("eqdOpen", nil)
@@ -168,6 +182,10 @@ local function OnPreClick(self, button, down)
         -- Ahead of the open, which paints the pick, and of the snippet, which
         -- fires it.
         RerollHearth(self)
+        -- Before the open, which places a cursor-mode menu at the cursor, and
+        -- before the snippet, which measures from it: mouselook pins the
+        -- cursor, and nothing could be steered to. See ns.PauseMouselook.
+        ns.PauseMouselook()
         ns.Open(self._palette)
         return
     end
@@ -402,6 +420,9 @@ local function PushPalette(index)
     btn:SetAttribute("eqdMode", model)
     btn:SetAttribute("eqdShown", n)
     btn:SetAttribute("eqdInvert", p.fanInvert == true)
+    -- Default Action: the cell a release fires when the pointer never chose
+    -- another. Off the usable list, so a hidden default fires nothing.
+    btn:SetAttribute("eqdDefault", ns.DefaultCell(slotsEff))
 
     -- Toggle Menu Open, and the key a latched menu answers to. Both are read by
     -- the press branch of SNIPPET_PRE, which latches only when it has the two of
@@ -660,11 +681,6 @@ local function PushPalette(index)
     liveView.appIndex = nil
 end
 
--- Raised whenever a push was wanted and combat refused it, cleared by the push
--- that finally lands. PLAYER_REGEN_ENABLED reads it rather than pushing
--- unconditionally, the same bargain bindingsDirty makes below.
-local pushDirty = false
-
 -- Bound palettes only: nested ones have no button of their own, and their
 -- entries are pushed as part of whichever palette nests them.
 local function PushAllPalettes()
@@ -673,8 +689,20 @@ local function PushAllPalettes()
         return
     end
     pushDirty = false
+    -- Switched off, no key opens a menu: nothing to push, and the buttons keep
+    -- what they hold until ns.UpdateBindings has taken their keys away.
+    local p = P()
+    if not (p and p.enabled) then return end
+    SetPushedProfile(p)
     -- The one place usability answers are allowed to change -- see usableMemo.
-    wipe(usableMemo)
+    -- Not under a menu on screen: it goes on drawing the list it opened with,
+    -- and a button given another one would fire a different entry than the one
+    -- drawn under the pointer. The new answers wait for the close.
+    if liveView and liveView:GetFrame():IsShown() then
+        pushDirty = true
+    else
+        wipe(usableMemo)
+    end
     -- Same lifecycle, same reason -- see the Dynamic Profession section.
     if ns.WipeProfessionCache then ns.WipeProfessionCache() end
     -- And the WoW Forever top spell ranks (TopRank in EUI_Quickdraw_Actions.lua).
@@ -694,7 +722,7 @@ end
 local PUSH_DELAY = 0.15
 local pushQueued = false
 
-local function RequestPush()
+function RequestPush()
     -- Nothing to schedule: the writes are refused for as long as the fight
     -- lasts, and PLAYER_REGEN_ENABLED is what picks this up.
     if InCombatLockdown() then
@@ -712,6 +740,11 @@ local function RequestPush()
         pushQueued = false
         PushAllPalettes()
     end)
+end
+
+-- UNIT_PET: only the player's own pet moves a usability answer.
+local function PetChanged(_, _, unit)
+    if unit == "player" then RequestPush() end
 end
 
 -- Land a pending push NOW rather than at the end of its window. Called by the
@@ -892,7 +925,12 @@ function ns.UpdateBindings()
     -- nothing to clear -- and building one anyway is the single frame that
     -- would keep a never-enabled session from costing nothing at all.
     if bindOwner then ClearOverrideBindings(bindOwner) end
-    if not p.enabled then return end
+    if not p.enabled then
+        -- No key opens a menu any more, so nothing is held or owed for one.
+        SetPushedProfile(nil)
+        pushDirty = false
+        return
+    end
     if not bindOwner then bindOwner = CreateFrame("Frame") end
 
     -- A button is built only for a palette a key opens, so a profile that
@@ -1003,6 +1041,14 @@ local function OnUpdateBindings()
 end
 
 local function OnRegenEnabled()
+    -- A profile switched to during the fight comes in now, keys and all (see P).
+    -- A menu still up is the old profile's and its button is about to change
+    -- under it, so it goes first.
+    if pushedProfile and pushedProfile ~= P() then
+        ns.Close()
+        ns.Refresh()
+        FlushPendingPush()
+    end
     if bindingsDirty then ns.UpdateBindings() end
     -- Only when the fight actually refused one: a palette edited during it
     -- was skipped by PushPalette and the sandbox is still holding the old
@@ -1056,6 +1102,9 @@ function SetEventsEnabled(on)
     if on then
         EQD:RegisterEvent("UPDATE_BINDINGS", OnUpdateBindings)
         EQD:RegisterEvent("PLAYER_REGEN_ENABLED", OnRegenEnabled)
+        -- Before the lockdown begins: a push still waiting out its window would
+        -- otherwise be refused for the whole fight.
+        EQD:RegisterEvent("PLAYER_REGEN_DISABLED", FlushPendingPush)
         EQD:RegisterEvent("PLAYER_ENTERING_WORLD", OnEnteringWorld)
         -- Which palettes load (Assign to Spec)
         EQD:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED", SpecSync)
@@ -1065,6 +1114,9 @@ function SetEventsEnabled(on)
         -- PLAYER_REGEN_ENABLED like every other push.
         EQD:RegisterEvent("SPELLS_CHANGED", RequestPush)
         EQD:RegisterEvent("UPDATE_MACROS", RequestPush)
+        -- The pet's book, which a pet macro is tested against: the player's
+        -- pet coming or going (every group member's pet fires it too).
+        EQD:RegisterEvent("UNIT_PET", PetChanged)
         -- Re-resolve player-facing indexes after outfits change order.
         EQD:RegisterEvent("TRANSMOG_OUTFITS_CHANGED", RequestPush)
         EQD:RegisterEvent("EQUIPMENT_SETS_CHANGED", RequestPush)
@@ -1130,10 +1182,12 @@ function SetEventsEnabled(on)
     else
         EQD:UnregisterEvent("UPDATE_BINDINGS")
         EQD:UnregisterEvent("PLAYER_REGEN_ENABLED")
+        EQD:UnregisterEvent("PLAYER_REGEN_DISABLED")
         EQD:UnregisterEvent("PLAYER_ENTERING_WORLD")
         EQD:UnregisterEvent("PLAYER_SPECIALIZATION_CHANGED")
         EQD:UnregisterEvent("SPELLS_CHANGED")
         EQD:UnregisterEvent("UPDATE_MACROS")
+        EQD:UnregisterEvent("UNIT_PET")
         EQD:UnregisterEvent("TRANSMOG_OUTFITS_CHANGED")
         EQD:UnregisterEvent("EQUIPMENT_SETS_CHANGED")
         EQD:UnregisterEvent("RAID_TARGET_UPDATE")
@@ -1213,6 +1267,14 @@ local function MigrateLegacySV()
     -- No live table to pour into at this point: NewDB has not run, so nothing
     -- holds a reference to any of these yet and the key may be repointed.
     for _, prof in pairs(profiles) do MigrateLegacyProfile(prof) end
+end
+
+-- Standalone builds only: a player who installs this one addon wants it on, so
+-- a brand-new account starts with it switched on. Stored in the profile, never
+-- a default: a profile that comes in from the suite keeps what it says. With no
+-- key bound it still draws nothing.
+if EllesmereUI._IS_STANDALONE then
+    EllesmereUI.OnFreshStandalone(function(Module) Module("EllesmereUIQuickdraw").enabled = true end)
 end
 
 function EQD:OnInitialize()

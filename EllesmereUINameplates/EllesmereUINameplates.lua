@@ -1,6 +1,6 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 local addon, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.Glows and EllesmereUI.Glows.FlatKeys and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.UnitNameFormat and EllesmereUI.Utf8Prefix and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.SnapshotFontObject and EllesmereUI.RestoreFontObject and EllesmereUI.FitFactionArt and EllesmereUI.SetBorderEdgeFill and EllesmereUI.SetBorderSnapHost and EllesmereUI.RoundAuraCorners and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, the Name Format asks its UnitNameFormat, a Name | Level name cut to fit its Utf8Prefix, the [name:last] and [target:last] tags its OwnSurnameHidden, the plate texts take font families through its ApplyModuleFontFamily / SetFontFamily, and the friendly name-only fonts change through its SetFontObjectFace / SnapshotFontObject / RestoreFontObject, and the faction badges size their art through its FitFactionArt, and the custom borders take their edge fill and snap host through its SetBorderEdgeFill / SetBorderSnapHost, and the cast-lockout aura icon rounds through its RoundAuraCorners, and the health bar background's Gradient paints through its Gradient, and the Target and Hover Border Color Gradients through its GetBorderGradientPainter, and the health bar easing and the target glow follow Relaxed Animations through its Motion)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI._Pool and EllesmereUI.Glows and EllesmereUI.Glows.FlatKeys and EllesmereUI.AbbreviateValue and EllesmereUI.IsZeroValue and EllesmereUI.FormatFullValue and EllesmereUI.FormatFullAmount and EllesmereUI.UnitNameFormat and EllesmereUI.Utf8Prefix and EllesmereUI.OwnSurnameHidden and EllesmereUI.ApplyModuleFontFamily and EllesmereUI.SetFontFamily and EllesmereUI.SetFontObjectFace and EllesmereUI.SnapshotFontObject and EllesmereUI.RestoreFontObject and EllesmereUI.FitFactionArt and EllesmereUI.SetBorderEdgeFill and EllesmereUI.SetBorderSnapHost and EllesmereUI.RoundAuraCorners and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.Motion and EllesmereUI.RoundedArtChanged and EllesmereUI.UnitShownLevel and EllesmereUI.Conditions_AppliedGid and EllesmereUI.SpecOverrides_EditSessionActive and EllesmereUI.ShapeshiftFormID and EllesmereUI.CVarLastSet and EllesmereUI.TextTags and EllesmereUI.TextTags.UNIT.keys["level:diff"] and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.TextTags.ClassificationAbbr) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the health texts format through the parent's AbbreviateValue, the [absorb:abr] tags blank at zero through its IsZeroValue, the full-number tags format through its FormatFullValue and FormatFullAmount, the Name Format asks its UnitNameFormat, a Name | Level name cut to fit its Utf8Prefix, the [name:last] and [target:last] tags its OwnSurnameHidden, the plate texts take font families through its ApplyModuleFontFamily / SetFontFamily, and the friendly name-only fonts change through its SetFontObjectFace / SnapshotFontObject / RestoreFontObject, and the faction badges size their art through its FitFactionArt, and the custom borders take their edge fill and snap host through its SetBorderEdgeFill / SetBorderSnapHost, and the cast-lockout aura icon rounds through its RoundAuraCorners, and the health bar background's Gradient paints through its Gradient, and the Target and Hover Border Color Gradients through its GetBorderGradientPainter, and the health bar easing and the target glow follow Relaxed Animations through its Motion, and the Target, Focus and Hover overlays wait out a new texture's art unmasked through its RoundedArtChanged, and the level text, its color and the Classic and WoW Forever level boxes read the shown level through its UnitShownLevel, and Independent Element Positions records an old Spell Icon offset's origin only outside a conditional or an override session, which it asks its Conditions_AppliedGid and SpecOverrides_EditSessionActive, and a WoW Forever druid's Cat Form after a powershift macro reads through its ShapeshiftFormID, and Hide Enemy Nameplates out of Combat tells the plates it hid from the player's own choice through its CVarLastSet, and the Custom Text tags bind its TextTags schema keys, [level:diff] among them; Class Colored elements read GetOwnClassColor and repaint through OnClassColorChanged)
 EllesmereUI._ModuleNS[addon] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 
@@ -139,7 +139,7 @@ local defaults = {
     -- combat and takes owBasicColor in combat.
     owBasicColoring = false,
     owBasicColor = { r = 0.800, g = 0.137, b = 0.137 },
-    -- Color Casting Enemies: a mob without a mana pool takes the Interruptible color once it
+    -- Color Casting Enemies: a mob not painted Spell Casters takes the Interruptible color once it
     -- casts something interruptible, else the Uninterruptible color once it casts something
     -- that is not; each color applies to the mob types ticked for it.
     castingEnemyColors = false,
@@ -208,6 +208,8 @@ local defaults = {
     healthBarHeight = 17,
     friendlyNameOnly = true,
     friendlyNameOnlyInInstances = false,
+    friendlyPlatePartyOnly = false, -- limit friendly player plates to party/raid
+    friendlyOthers = "nameonly",    -- Nameplate style, with the limit on: others "nameonly" or "hidden"
     friendlyNameOnlyYOffset = -20,
     friendlyNameSize = 15,
     friendlyPlateYOffset = 0,
@@ -347,6 +349,7 @@ local defaults = {
     stackingFriendly = false,
     hitboxScaleX = 100,
     hitboxScaleY = 100,
+    independentAuraPositions = false,
     clickableCastBar = false, -- click area reaches the cast bar (Blizzard's own plates sit lower)
     nameplateYOffset = 0,
     enemyNameTextSize = 11,
@@ -457,6 +460,7 @@ local defaults = {
     enemyNameWidthPct = 100,
     enemyNameWrap = false,
     targetScale = 100,
+    animateScale = true,    -- ease scale changes (target/cast/enemy type); off = snap straight to the new size
     minorEnemyScale = 100,  -- minor/trivial mob plates; 100 = off
     nonEliteEnemyScale = 100,  -- normal (non-elite, non-minor) mob plates in dungeons; 100 = off
     nonTargetKeepFocus = true,
@@ -506,7 +510,7 @@ local defaults = {
     pandemicGlowSpeed = 4,
     pandemicGlowBackground = false,
     pandemicGlowBackgroundColor = { r = 0, g = 0, b = 0 },
-    lowHpGlow = false,  -- Execute Pulse Glow (Extras): red glow around plates below 30% health
+    lowHpGlow = false,  -- Execute Pulse Glow (Extras): red glow around plates inside the execute range of your spec
     hideBloodPlagueCopies = true,  -- Extras (Blood DK only): collapse the Blood Plague copies to one debuff icon
     showSunderArmor = false,  -- Extras (Forever warriors only): Sunder Armor from any warrior on enemy plates
     dispelGlow = false,
@@ -716,6 +720,7 @@ function ns.ApplyCustomBorderStyle(plate, szOverride)
     -- The size it is drawn at (a target/hover effect size included): the cast bar
     -- wrap's lower piece and seam copy it (ns.NP_UpdateCustomBorderWrap).
     bf._cbTex, bf._cbSz, bf._cbPx = tex, sz, px
+    if ns.DebuffColors_BorderSized then ns.DebuffColors_BorderSized(plate) end
     -- A target/hover effect size redraws a rounded glow at that size (ApplyBorder
     -- rounds after its own call).
     if szOverride and plate._npRounded then ns.NP_ApplyRounding(plate, "health") end
@@ -766,6 +771,9 @@ function ns.NP_UpdateCustomBorderWrap(plate)
     local bd = not solid and EUI._bdBorderData[bf]
     if bd then
         r, g, b, a = bd:GetBackdropBorderColor()
+        -- 12.2 CHANGE [a color read back from a region carries no capability]:
+        -- a secret one is the color the border's last tint kept.
+        if EUI.IS_122 == true and issecretvalue(r) then r, g, b, a = bd._tr, bd._tg, bd._tb, bd._ta end
     elseif uc and uc._bdColor then
         local c = uc._bdColor
         r, g, b, a = c[1], c[2], c[3], c[4] or 1

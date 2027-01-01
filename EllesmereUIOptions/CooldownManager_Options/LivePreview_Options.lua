@@ -920,7 +920,7 @@ local function BuildCDMLivePreview(parent, yOff)
                         if bdHov.borderClassColor then
                             local _, ct = UnitClass("player")
                             if ct then
-                                local cc = RAID_CLASS_COLORS[ct]
+                                local cc = EllesmereUI.GetOwnClassColor(ct)
                                 if cc then bR, bG, bB = cc.r, cc.g, cc.b end
                             end
                         end
@@ -1033,7 +1033,7 @@ local function BuildCDMLivePreview(parent, yOff)
                 if bd.borderClassColor then
                     local _, ct = UnitClass("player")
                     if ct then
-                        local cc = RAID_CLASS_COLORS[ct]
+                        local cc = EllesmereUI.GetOwnClassColor(ct)
                         if cc then bR, bG, bB = cc.r, cc.g, cc.b end
                     end
                 end
@@ -1080,18 +1080,10 @@ local function BuildCDMLivePreview(parent, yOff)
                 end
 
                 -- Default buffs bar reorders a dedicated display-order array (canon ids)
-                -- instead of assignedSpells, which it shares with routing/custom injection. Seed it from the rendered order on the first drag so index-based moves line up with the preview.
+                -- instead of assignedSpells, which it shares with routing/custom injection. The rendered order goes in first where a slot is missing from it, so the moves line up with the preview.
                 local isDefBuffs = (bd.key == "buffs")
                 if isDefBuffs then
-                    local sdBuf = ns.GetBarSpellData("buffs")
-                    if sdBuf and not (sdBuf.buffDisplayOrder and #sdBuf.buffDisplayOrder > 0) then
-                        local snap = pf._buffTrackedOrder
-                        if snap and #snap > 0 then
-                            local copy = {}
-                            for i = 1, #snap do copy[i] = snap[i] end
-                            sdBuf.buffDisplayOrder = copy
-                        end
-                    end
+                    ns.CDMO_KeepShownBuffOrder(ns.GetBarSpellData("buffs"), pf._buffTrackedOrder, pf._buffSlotKeys)
                 end
                 -- Resolved index refuses the commit when out of range (drag snaps back, no
                 -- write). Cd-claimed collided-buff slots carry a real assignedSpells index (a cd-claim marker, see ns.CdClaimMarker) same as any other entry, so no special-casing needed here.
@@ -1250,7 +1242,7 @@ local function BuildCDMLivePreview(parent, yOff)
                     if bd2.borderClassColor then
                         local _, ct = UnitClass("player")
                         if ct then
-                            local cc = RAID_CLASS_COLORS[ct]
+                            local cc = EllesmereUI.GetOwnClassColor(ct)
                             if cc then bR2, bG2, bB2 = cc.r, cc.g, cc.b end
                         end
                     end
@@ -1541,7 +1533,7 @@ local function BuildCDMLivePreview(parent, yOff)
         end
         local spacing  = bd.spacing or 2
         local zoom     = bd.iconZoom or 0.08
-        local grow     = bd.growDirection or "RIGHT"
+        local grow     = bd.growDirection or "CENTER"
         local numRows  = bd.numRows or 1
         if numRows < 1 then numRows = 1 end
 
@@ -1550,13 +1542,14 @@ local function BuildCDMLivePreview(parent, yOff)
         local isFocusKick = (bd.key == "focuskick")
 
         -- All bars read from assignedSpells (user intent). The DEFAULT buff bar enumerates
-        -- the viewer pool directly so the preview shows every tracked buff regardless of active state, minus spells diverted to other buff-family bars.
+        -- the viewer pool directly so the preview shows every tracked buff regardless of active state, minus spells diverted to other buff-family bars, and adds the ones not learned yet (dimmed).
         local tracked
         -- Parallel to `tracked` for the default buffs bar: the stable viewer cooldownID for
         -- each Blizzard-tracked buff (nil for custom/injected entries). Per-icon buff settings MUST key off the cooldownID-derived stable spellID, never the live aura GetSpellID (secret/variant-drift).
         local trackedCd
         pf._buffDispGroups = nil
         pf._buffSlotKeys = nil
+        pf._buffUnlearned = nil
         if bd.key == "buffs" then
             if ns.ReconcileBuffDisplayOrder then ns.ReconcileBuffDisplayOrder() end
             local entries = ns.CollectDefaultBuffTrackEntries
@@ -1573,6 +1566,7 @@ local function BuildCDMLivePreview(parent, yOff)
             else
                 for _, e in ipairs(entries) do finalKeys[#finalKeys + 1] = e.key end
             end
+            pf._buffUnlearned = ns.CDMO_AddUnlearnedBuffs(finalKeys, byKey, entries, MAX_PREVIEW_ICONS - #entries)
             -- Rendered slot i <-> stable key map for the drag/reorder code: absent
             -- (talent-gapped) keys stay in buffDisplayOrder but render no slot, so slot indices cannot address the array directly.
             local slotKeys = {}
@@ -1635,22 +1629,24 @@ local function BuildCDMLivePreview(parent, yOff)
         end
         -- Tracked-but-unlearned spells (assigned or materialized) render
         -- desaturated so it's obvious they aren't currently talented.
-        -- CD/utility bars only: buff-family lists come from live pools
-        -- (always learned), and custom-buff / focuskick ids are arbitrary
-        -- spell ids IsPlayerSpell can't vouch for.
-        local unlearnedSet
+        -- The default Buffs bar brings its own set (above); the test below is
+        -- for CD/utility bars only: custom-buff / focuskick ids are arbitrary
+        -- spell ids IsSpellKnown can't vouch for.
+        local unlearnedSet = pf._buffUnlearned
         -- Talent Conditions (same CD/utility gate): assigned id -> "on" (conditions
         -- hold) / "off" (not met: renders dimmed like an unlearned spell, so it can
-        -- still be right-clicked). nil for non-users.
+        -- still be right-clicked). nil for non-users. A Dual Spec choice (WoW Forever)
+        -- marks the same way, on buff bars too.
         local tcSet
-        -- WoW Forever: a learned assigned spell Blizzard's Cooldown Manager keeps
-        -- in Not Displayed by default (ns.CDMDefaultHiddenSet) draws nothing in
-        -- game until shown there; it renders dimmed and its tooltip says why.
+        if ns._cdmAnyShowSpec and not isFocusKick then tcSet = ns.DualSpecPreviewSet(bd.key, tracked) end
+        -- A learned assigned spell Blizzard's Cooldown Manager keeps in Not
+        -- Displayed by default (ns.CDMDefaultHiddenSet) draws nothing in game
+        -- until shown there; it renders dimmed and its tooltip says why.
         local blizzHiddenSet
         if bd.key ~= "buffs" and not isBuffBar and not isCustomBuffBar
-           and not isFocusKick and IsPlayerSpell then
+           and not isFocusKick then
             if ns._cdmAnyTalentCond then
-                tcSet = ns.TalentCondPreviewSet(bd.key, tracked)
+                tcSet = ns.TalentCondPreviewSet(bd.key, tracked, tcSet)
             end
             local sdUn = ns.GetBarSpellData(bd.key)
             local customUn  = sdUn and sdUn.customSpellIDs
@@ -1666,9 +1662,9 @@ local function BuildCDMLivePreview(parent, yOff)
                    and not (cdursUn and cdursUn[id])
                    and not (sdursUn and sdursUn[id])
                    and not (groupsUn and groupsUn[id]) then
-                    if not (IsPlayerSpell(id)
-                        or IsPlayerSpell(NormalizeToBase(id))
-                        or IsPlayerSpell(ResolveToLive(id))) then
+                    if not (C_SpellBook.IsSpellKnown(id)
+                        or C_SpellBook.IsSpellKnown(NormalizeToBase(id))
+                        or C_SpellBook.IsSpellKnown(ResolveToLive(id))) then
                         unlearnedSet = unlearnedSet or {}
                         unlearnedSet[id] = true
                     else
@@ -1711,7 +1707,10 @@ local function BuildCDMLivePreview(parent, yOff)
                     local base, live = NormalizeToBase(id), ResolveToLive(id)
                     if not (known(id) or known(base) or known(live)) then
                         if listedFv == nil then listedFv = ns.CDMForeverListedSet() or false end
-                        unseen = listedFv and not (listedFv[id] or listedFv[base] or listedFv[live]) or false
+                        -- By rank name too: the live bar draws a stored variant id that way.
+                        local rnFv = ns.CDMRankName and ns.CDMRankName(id)
+                        unseen = listedFv and not (listedFv[id] or listedFv[base] or listedFv[live]
+                            or (rnFv and listedFv[rnFv])) or false
                     end
                 end
                 if unseen then
@@ -1727,7 +1726,13 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             if keptFv then tracked, pf._buffDispGroups = keptFv, dispFv end
         end
-        local count = #tracked
+        -- Compare Profiles: places kept after the last icon for the spells only
+        -- the other profile has on this bar (it draws them there); 0 otherwise.
+        -- count is the layout's, spells the slots that hold one.
+        local spells = #tracked
+        local extra = EllesmereUI.CompareExtraIcons and EllesmereUI.CompareExtraIcons(bd.key) or 0
+        self._spellCount, self._extraAsked = spells, extra
+        local count = spells + math.max(0, math.min(extra, MAX_PREVIEW_ICONS - spells))
 
         -- Use the same stride logic as the runtime (ComputeTopRowStride).
         -- Top and Bottom custom-row overrides are mutually exclusive; the
@@ -1780,15 +1785,20 @@ local function BuildCDMLivePreview(parent, yOff)
         -- keeps data rows; only the perpendicular placement offset flips.
         local pvReversed = ns.CDMRowsReversed and ns.CDMRowsReversed(bd) or false
 
-        -- Total dimensions: spell grid + 1 extra slot for the "+" button
-        local isVert = (grow == "DOWN" or grow == "UP")
+        -- Total dimensions: spell grid + 1 extra column per "+" button shown (CD/utility bars also have the buff "+")
+        local showBuffAdd = not isBuffBar and not isCustomBuffBar and not isFocusKick
+        local addCols = showBuffAdd and 2 or 1
+        -- The runtime's axis rule: a Centered bar follows its Vertical Orientation.
+        local isVert = not (grow == "RIGHT" or grow == "LEFT" or (grow == "CENTER" and not bd.verticalOrientation))
         local totalW, totalH
+        -- Compare Profiles' preview of the other profile's bar is read only: grey "+"
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
         if isVert then
-            local totalCols = numRows + 1
+            local totalCols = numRows + addCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (stride * iconH) + ((stride - 1) * spacing)
         else
-            local totalCols = stride + 1
+            local totalCols = stride + addCols
             totalW = (totalCols * iconSize) + ((totalCols - 1) * spacing)
             totalH = (numRows * iconH) + ((numRows - 1) * spacing)
         end
@@ -1844,7 +1854,7 @@ local function BuildCDMLivePreview(parent, yOff)
         if bd.borderClassColor then
             local _, ct = UnitClass("player")
             if ct then
-                local cc = RAID_CLASS_COLORS[ct]
+                local cc = EllesmereUI.GetOwnClassColor(ct)
                 if cc then bR, bG, bB = cc.r, cc.g, cc.b end
             end
         end
@@ -1873,7 +1883,7 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             PosAtGrid(slot, col, row)
 
-            if i <= count then
+            if i <= spells then
                 -- Spell slot
                 local id = tracked[i]
                 slot._previewSpellID = nil  -- reset each update
@@ -1937,6 +1947,7 @@ local function BuildCDMLivePreview(parent, yOff)
                                 tex = itemID and C_Item.GetItemIconByID(itemID) or nil
                                 slot._previewTipItemID = itemID
                             end
+                            if not isBuffBar then slot._previewHostedBuff = true end
                         end
                     elseif hostedSid then
                         -- Hosted-buff marker: previews as its spell, flagged so
@@ -2041,7 +2052,7 @@ local function BuildCDMLivePreview(parent, yOff)
             -- Talent Conditions corner mark (built on first use; slots are shared across bars, so always
             -- repainted once it exists). After the style pass: it sits just under the text overlay's level.
             if tcSet or slot._tcMark then
-                ns.PaintTalentCondMark(slot, tcSet and i <= count and tcSet[tracked[i]] or nil)
+                ns.PaintTalentCondMark(slot, tcSet and i <= spells and tcSet[tracked[i]] or nil)
             end
             -- For custom shapes, ensure the square highlight border stays hidden
             -- (ApplyShapeToCDMIcon hides the slot's own PP border but not _hlBrd)
@@ -2068,7 +2079,7 @@ local function BuildCDMLivePreview(parent, yOff)
 
             -- Stack count preview text
             if slot._stackText then
-                if i <= count then
+                if i <= spells then
                     -- Show charge count for charge-based spells (default: on)
                     -- Match real bar styling exactly (RefreshCDMIconAppearance)
                     local scFont = ns.GetCDMFont and ns.GetCDMFont() or FONT_PATH
@@ -2134,7 +2145,7 @@ local function BuildCDMLivePreview(parent, yOff)
                 ns.ShowCDMKeybindBadge(slot._keybindText, bd)
             end
 
-            if i <= count then
+            if i <= spells then
                 slot:Show()
             else
                 slot:Hide()
@@ -2165,14 +2176,17 @@ local function BuildCDMLivePreview(parent, yOff)
         if PP.GetBorders(addBtn) then PP.SetBorderSize(addBtn, 1) end
         local ar, ag, ab = EllesmereUI.GetAccentColor()
 
-        addLbl:SetTextColor(ar, ag, ab, 0.6)
+        if readOnly then addLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) else addLbl:SetTextColor(ar, ag, ab, 0.6) end
+        addBtn:SetAlpha(readOnly and 0.45 or 1)
         addBtn:Show()
 
         -- Second "+" (buff) button sits one slot right of the standard "+", on CD/utility bars only (buff-family/custom_buff/focuskick bars track buffs their own way).
-        if not isBuffBar and not isCustomBuffBar and not isFocusKick then
+        if showBuffAdd then
             PP.Size(buffAddBtn, iconSize, iconH); buffAddBtn:ClearAllPoints()
             PP.Point(buffAddBtn, "TOPLEFT", self._gridOrigin, "TOPLEFT", addPx + iconSize + spacing, addPy)
             if PP.GetBorders(buffAddBtn) then PP.SetBorderSize(buffAddBtn, 1) end
+            if readOnly then buffAddLbl:SetTextColor(0.6, 0.6, 0.6, 0.6) else buffAddLbl:SetTextColor(BUFF_ADD_R, BUFF_ADD_G, BUFF_ADD_B, 0.7) end
+            buffAddBtn:SetAlpha(readOnly and 0.45 or 1)
             buffAddBtn:Show()
         else
             buffAddBtn:Hide()
@@ -2231,6 +2245,11 @@ local function BuildCDMLivePreview(parent, yOff)
                 text = "Drag to Reorder. Click to remove spells. Per-spell settings are not part of the override system."
             end
             local rh = self._reorderHintText
+            if readOnly then
+                rh:Hide()
+                self:SetHeight(totalH + 20)
+                return
+            end
             rh:SetText(EllesmereUI.L(text))
             rh:ClearAllPoints()
             rh:SetPoint("TOP", self, "TOPLEFT", self:GetWidth() / 2, -(totalH + 14))
@@ -2337,6 +2356,24 @@ local function BuildCDMLivePreview(parent, yOff)
     end
     -- Return wrapper height (already capped by Update's resize logic)
     return wrapper:GetHeight()
+end
+
+-- Options undo keeps no step for the spell lists (stored per spec, outside the
+-- profile): an edit from the preview or a picker leaves a barrier, so Undo never
+-- reverts an older change over it. One that changed nothing leaves none.
+do
+    local function Note(changed, ...)
+        if changed and changed ~= 0 then EllesmereUI._UndoBarrier(EllesmereUI._cdmHeaderPreview) end
+        return changed, ...
+    end
+    for _, fnName in ipairs({
+        "AddTrackedSpell", "AddPresetToBar", "AdoptNativeItemEntry", "RemoveTrackedSpell", "RemoveSpellFromBar",
+        "MoveTrackedSpell", "SwapTrackedSpells", "MoveBuffDisplayKey", "SwapBuffDisplayKeys",
+        "CopyCustomSpellToSpecs", "RemoveCustomSpellFromSpecs",
+    }) do
+        local orig = ns[fnName]
+        ns[fnName] = function(...) return Note(orig(...)) end
+    end
 end
 
 -- Used by BarsPage_Options.lua

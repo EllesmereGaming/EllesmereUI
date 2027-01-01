@@ -693,7 +693,12 @@ local function RefreshRankFrame()
     end
 end
 
-local function ShowRankFrame()
+
+local function ToggleRankFrame()
+    if rankFrame and rankFrame:IsShown() then
+        rankFrame:Hide()
+        return
+    end
     if not rankFrame then
         local f = S.Window("SimpleLootCouncilRaidTeamRanksFrame", "raidteamranks",
             360, 200, T["Raid team ranks"])
@@ -734,7 +739,7 @@ local function ShowRankFrame()
 
     addon.RaidTeam:Request()
     RefreshRankFrame()
-    rankFrame:RestorePosition()
+    rankFrame:PlaceBelow(ranksButton, 4)
     rankFrame:Show()
 end
 
@@ -820,7 +825,7 @@ local function Build(window, host)
 
     ranksButton = S.Button(filterRow, T["Ranks"], { width = 120 })
     P.Point(ranksButton, "LEFT", seasonButton, "RIGHT", S.size.GAP, 0)
-    ranksButton:SetScript("OnClick", ShowRankFrame)
+    ranksButton:SetScript("OnClick", ToggleRankFrame)
     ranksButton:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         S.TooltipSection(GameTooltip, T["Raid team ranks"])
@@ -893,8 +898,8 @@ local function Build(window, host)
 
     local exportButton = S.Button(footer, T["Export CSV"])
     P.Point(exportButton, "RIGHT", footer, "RIGHT", 0, 0)
-    exportButton:SetScript("OnClick", function()
-        addon.ShowHistoryCSV()
+    exportButton:SetScript("OnClick", function(self)
+        addon.ShowHistoryCSV(nil, self)
     end)
     exportButton:HookScript("OnEnter", function(self)
         S.AboveTooltip(self)

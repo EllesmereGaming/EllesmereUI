@@ -250,8 +250,9 @@ end
 -------------------------------------------------------------------------------
 --  Visibility
 -------------------------------------------------------------------------------
+-- canGlide alone, with no mounted test before it: flight forms that are no
+-- mounts (Soar) can glide too, and off a mount or form it is false.
 local function IsOnSkyridingMount()
-    if not EllesmereUI.IsPlayerMountedLike() then return false end
     local _, canGlide = C_PlayerInfo.GetGlidingInfo()
     return canGlide == true
 end
@@ -1438,7 +1439,7 @@ end
 -- fill, background and tick masked; the frames and textures are ours). The
 -- EllesmereUI look only: the Blizzard and Classic WoW UI art frames the
 -- column itself. Runs in the paint pass, after the borders; nothing is made
--- while the radius is unset on a set never rounded.
+-- while the radius is unset on a set never rounded. The icon: RoundIcon below.
 local roundOpts = { roots = {}, style = "solid" }
 local roundTex = {}
 -- seamed: the border is drawn, so the seam flags ApplyBordersAll set are live.
@@ -1463,13 +1464,42 @@ local function RoundBar(bar, radius, seamed)
     roundTex[1], roundTex[2], roundTex[3] = nil, nil, nil
 end
 
+-- Whirling Surge icon: icon, swipe and ring round inside its border as the
+-- CDM icons do (RoundAuraCorners), so it needs a Border Size above 0.
+local RoundIcon
+local function RefitIcon(f) RoundIcon(f, f._edrRadius or 0) end
+RoundIcon = function(f, radius)
+    local w, h = f:GetSize()
+    if EllesmereUI.RoundAuraCorners(f, f, f.tex, f.cd, f, radius, w, h, "solid") then
+        if not f._edrRadius then EllesmereUI.RegisterPxReapply(f, RefitIcon) end
+        f._edrRadius = radius
+    elseif f._edrRadius then
+        f._edrRadius = nil
+        EllesmereUI.RegisterPxReapply(f, nil)
+        -- Unrounding clears the swipe; the Blizzard style keeps its own.
+        if f.blizzMasked then f.cd:SetSwipeTexture(BLIZZ_ICON.swipe) end
+    end
+end
+
+-- A border at Element Spacing 0 with two or more frames shown: each touches
+-- another and owns or borrows a shared edge, so the whole HUD stays square.
+local function RadiusBlocked(p, L)
+    return (p.borderThickness or 0) > 0 and p.gap == 0 and #L.rows + (L.icon and 1 or 0) > 1
+end
+-- The options grey the Corner Radius cog on it.
+function ns.EDR_RadiusBlocked(p) return RadiusBlocked(p, ComputeLayout(p)) end
+
 local function RoundBars(S, p, L)
     local radius = (not L.chrome and tonumber(p.cornerRadius)) or 0
     if radius <= 0 and not S.rounded then return end
+    if RadiusBlocked(p, L) then radius = 0 end
     local seamed = (p.borderThickness or 0) > 0
     RoundBar(S.speed, radius, seamed)
-    for i = 1, SKYRIDING_PIPS do RoundBar(S.stack.pips[i], radius, seamed) end
-    for i = 1, SECONDWIND_PIPS do RoundBar(S.sw.pips[i], radius, seamed) end
+    -- Stack Spacing 0: the last pip owns the seam its neighbor dropped, so whole rows stay square.
+    local pipRadius = (seamed and p.stackSpacing == 0) and 0 or radius
+    for i = 1, SKYRIDING_PIPS do RoundBar(S.stack.pips[i], pipRadius, seamed) end
+    for i = 1, SECONDWIND_PIPS do RoundBar(S.sw.pips[i], pipRadius, seamed) end
+    RoundIcon(S.icon, (seamed and S.icon:IsShown()) and radius or 0)
     S.rounded = radius > 0 or nil
 end
 
@@ -1678,16 +1708,38 @@ function ApplyPos()
     rootFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x, pos.y)
 end
 
--- Profile-swap refresh: re-read DB and rebuild the HUD.
+-- Profile-swap refresh: re-read DB and rebuild the HUD, or build it the first
+-- time a profile has it on.
 _G._EDR_Rebuild = function()
-    if not rootFrame then return end
+    if not rootFrame then
+        if db and db.profile.enabled then ns.edrRebuild() end
+        return
+    end
     Rebuild()
     ApplyPos()
+    -- No position in this profile: back to the spot Build gives it.
+    if not db.profile.unlockPos and not EllesmereUI.IsUnlockAnchored("EDR_Cluster") then
+        rootFrame:ClearAllPoints()
+        rootFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+end
+
+-- Compare Profiles (EUI_Profiles_Compare.lua): the cluster of the profile in
+-- use, read only. Its mover exists only once the HUD was on.
+EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+EllesmereUI._compareUnlockElements.EllesmereUIDragonRiding = function()
+    local p = db and db.profile
+    if not p then return {} end
+    if not p.enabled then return { { key = "EDR_Cluster", off = true } } end
+    local L, at = ComputeLayout(p), p.unlockPos or {}
+    return { { key = "EDR_Cluster", label = "Dragon Riding", w = L.totalW, h = L.totalH,
+        point = at.point, relPoint = at.relPoint, x = at.x, y = at.y } }
 end
 
 function RegisterUnlockElements()
     if not EllesmereUI or not EllesmereUI.RegisterUnlockElements then return end
     local MK = EllesmereUI.MakeUnlockElement
+    local SIZE_FIELDS = { "width", "iconSize", "classicScale", "speedHeight", "skyridingHeight", "secondWindHeight" }
     EllesmereUI:RegisterUnlockElements({
         MK({
             key   = "EDR_Cluster",
@@ -1699,6 +1751,9 @@ function RegisterUnlockElements()
                 local L = ComputeLayout(db.profile)
                 return L.totalW, L.totalH
             end,
+            -- The cluster's size is built from all of these.
+            sizeFromStore = true,
+            sizeStore = function() return db.profile, SIZE_FIELDS, Rebuild end,
             setWidth = function(_, w)
                 local p = db.profile
                 local L = ComputeLayout(p)

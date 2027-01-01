@@ -15,7 +15,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    - Copy Chat button + session history (own message store)
 -------------------------------------------------------------------------------
 local addonName, ns = ...
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewInternals and EllesmereUI.NewCombatQueue and EllesmereUI.PadGamepadUI and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedRadiusCap and EllesmereUI.Communities and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.ApplyModuleFontFamily) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard: a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the panel and tab backgrounds paint their gradients through Gradient, and the panel border its gradient through GetBorderGradientPainter; the panel border's and the selected tab's Gradient ends follow their End mode through GradientEndColor; the panel's Corner Radius rounds through RoundCorners, capped by RoundedRadiusCap; the Communities icon counts and opens through Communities; the Whisper Alert's texts take a font family through ApplyModuleFontFamily; the tabs' Class colors read GetOwnClassColor; a new class color repaints the panel border and the tabs through OnClassColorChanged)
 EllesmereUI._ModuleNS[addonName] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
 local EUI = _G.EllesmereUI
@@ -155,6 +155,8 @@ local CHAT_DEFAULTS = {
             abbreviateChannels = true,  -- same key as live: saved settings carry over
             abbreviateChannelLetters = false,  -- world channels as letters (Ge, T, LD, WD, LFG) instead of their numbers
             classColorNames = true,
+            lootRollResultsOnly = false,  -- in dungeons/raids, hide every loot roll line but the result
+            lootRollShowDrops = false,  -- with it on, keep the "[Loot]: [item]" line that opens a roll
             classColorChatter = true,  -- the sender's name keeps the game's class colors (read ~= false)
             hideSidebarBg = false,
             sidebarIconScale = 1.0,
@@ -441,6 +443,40 @@ function ECHAT.PanelBorderGradient(cfg, style)
     local endMode = cfg.panelBorderGradientEndMode
     if endMode then er, eg, eb = EllesmereUI.GradientEndColor(endMode, nil, nil, er, eg, eb) end
     return paint, cfg.panelBorderGradientDir == "VERTICAL" and "VERTICAL" or "HORIZONTAL", er, eg, eb
+end
+
+-- The panel border's flat color and opacity; a tab synced with it draws the same.
+function ECHAT.PanelBorderColor(cfg)
+    local mode = cfg.panelBorderColorMode or "custom"
+    local alpha = cfg.panelBorderOpacity
+    if alpha == nil then alpha = mode == "custom" and 0.18 or 0.5 end
+    if mode == "accent" then
+        local r, g, b = EllesmereUI.GetAccentColor()
+        return r, g, b, alpha
+    end
+    local c
+    if mode == "class" then
+        -- Custom class colors, without Dark Mode's Class Color Darken
+        -- (a border is an accent, not a bar fill).
+        local _, class = UnitClass("player")
+        c = EllesmereUI.GetRawClassColor(class)
+    else
+        c = cfg.panelBorderColor
+    end
+    if c then return c.r, c.g, c.b, alpha end
+    return 1, 1, 1, alpha
+end
+
+-- The player's class color moved: the border draws again while its color or its
+-- Gradient's end follows it, the tabs with it; else the tabs alone (their own Class modes).
+function ECHAT.OnClassColor()
+    local cfg = ECHAT.DB()
+    if not ns.ChatStock() and (cfg.panelBorderColorMode == "class"
+        or (cfg.panelBorderGradientEnabled and cfg.panelBorderGradientEndMode == "class")) then
+        ECHAT.ApplyExtendedBackground()
+    elseif ECHAT.TabsRefresh then
+        ECHAT.TabsRefresh()
+    end
 end
 
 -- The panel border follows a live accent change while its color (Accent
@@ -796,7 +832,7 @@ function ECHAT.ApplyExtendedBackground()
                     div:SetPoint("TOPRIGHT", sext, "TOPRIGHT", 0, 0)
                     div:SetPoint("BOTTOMRIGHT", sext, "BOTTOMRIGHT", 0, 0)
                 end
-                div:SetShown(not cfg.hideBorders)
+                div:SetShown(not cfg.hideBorders and cfg.sidebarSeparate ~= true)
             end
             sext:SetShown(showSb)
         end
@@ -849,21 +885,7 @@ function ECHAT.ApplyExtendedBackground()
         if EllesmereUI.ApplyBorderStyle then
             local sizes = { none=0, thin=1, normal=2, heavy=3, strong=4 }
             local thicknessKey = cfg.panelBorderThickness or "none"
-            local mode = cfg.panelBorderColorMode or "custom"
-            local color
-            if mode == "accent" then
-                local r, g, b = EllesmereUI.GetAccentColor()
-                color = { r=r, g=g, b=b }
-            elseif mode == "class" then
-                -- Custom class colors, without Dark Mode's Class Color Darken
-                -- (a border is an accent, not a bar fill).
-                local _, class = UnitClass("player")
-                color = EllesmereUI.GetRawClassColor(class) or { r=1, g=1, b=1 }
-            else
-                color = cfg.panelBorderColor or { r=1, g=1, b=1 }
-            end
-            local alpha = cfg.panelBorderOpacity
-            if alpha == nil then alpha = mode == "custom" and 0.18 or 0.5 end
+            local cR, cG, cB, alpha = ECHAT.PanelBorderColor(cfg)
             local bSize = sizes[thicknessKey] or 1
             local bTex = cfg.panelBorderTexture or "solid"
             -- Exact pixel size beside the step (nil = the legacy step path).
@@ -874,10 +896,10 @@ function ECHAT.ApplyExtendedBackground()
             -- An accent color or Gradient end follows live accent changes.
             ECHAT.HookPanelBorderAccent(cfg)
             EllesmereUI.ApplyBorderStyle(border, bSize,
-                color.r, color.g, color.b, alpha, bTex,
+                cR, cG, cB, alpha, bTex,
                 cfg.panelBorderOffsetX, cfg.panelBorderOffsetY,
                 cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx, gPaint and true or nil)
-            if gPaint then gPaint(border, color.r, color.g, color.b, gR, gG, gB, alpha, gDir) end
+            if gPaint then gPaint(border, cR, cG, cB, gR, gG, gB, alpha, gDir) end
             local solidBorder = PP and PP.GetBorders and PP.GetBorders(border)
             if solidBorder then solidBorder:SetFrameLevel(borderLevel + (showBehind and 0 or 1)) end
             border:Show()
@@ -903,10 +925,10 @@ function ECHAT.ApplyExtendedBackground()
                     sbBorder:SetFrameStrata(showBehind and "BACKGROUND" or "MEDIUM")
                     sbBorder:SetFrameLevel(borderLevel)
                     EllesmereUI.ApplyBorderStyle(sbBorder, bSize,
-                        color.r, color.g, color.b, alpha, bTex,
+                        cR, cG, cB, alpha, bTex,
                         cfg.panelBorderOffsetX, cfg.panelBorderOffsetY,
                         cfg.panelBorderShiftX, cfg.panelBorderShiftY, "chat", thicknessKey, nil, bPx, gPaint and true or nil)
-                    if gPaint then gPaint(sbBorder, color.r, color.g, color.b, gR, gG, gB, alpha, gDir) end
+                    if gPaint then gPaint(sbBorder, cR, cG, cB, gR, gG, gB, alpha, gDir) end
                     local sbSolid = PP and PP.GetBorders and PP.GetBorders(sbBorder)
                     if sbSolid then sbSolid:SetFrameLevel(borderLevel + (showBehind and 0 or 1)) end
                     sbBorder:Show()
@@ -968,6 +990,9 @@ function ECHAT.ApplyFonts()
     if ECHAT.EngineApplyFonts then ECHAT.EngineApplyFonts() end
 end
 
+-- The chat font size last applied or picked; nil until the login pass.
+local fontSizeInUse
+
 -- One size for every chat window (the options slider). Persistence rides
 -- Blizzard's own per-window storage -- SetChatWindowSize is a plain C write.
 -- The EUI profile mirrors the latest size selected either here or through a
@@ -977,8 +1002,9 @@ end
 -- control rippled through Blizzard's tab-resize/dock machinery measuring
 -- secret label widths under our taint (the v7.15-era removal). Under the
 -- engine, size only touches storage, SetFont, and OUR frames.
-function ECHAT.ApplyChatFontSize(size)
+function ECHAT.ApplyChatFontSize(size, atLogin)
     if type(size) ~= "number" or size <= 0 then return end
+    fontSizeInUse = size
     for i = 1, 10 do
         if _G["ChatFrame" .. i] then EllesmereUI.SetChatWindowSize(i, size) end
     end
@@ -995,6 +1021,9 @@ function ECHAT.ApplyChatFontSize(size)
         end
     end
     ECHAT.ApplyFonts()
+    -- Not at login: the server's stored windows can still arrive after that
+    -- pass, and they are no pick of the player's either.
+    if not atLogin then ECHAT.FollowNoteFontSizes() end
 end
 
 -- Profile-wide font size: cfg.chatFontSize (NO static default -- absence
@@ -1005,9 +1034,13 @@ end
 -- later login re-asserts the profile value across windows. The interaction
 -- follower mirrors native tab-menu changes because that menu writes the
 -- frame font directly without emitting UPDATE_CHAT_WINDOWS.
-function ECHAT.SyncChatFontSize()
+-- refresh (a profile switch, an override): acts only when the profile's size is
+-- not the one in use, so a size picked for one window alone stays, and leaves a
+-- size to the login pass until that ran. Returns true when it wrote the size.
+function ECHAT.SyncChatFontSize(refresh)
     local cfg = ECHAT.DB()
     if not cfg then return end
+    if refresh and (not fontSizeInUse or cfg.chatFontSize == fontSizeInUse) then return end
     if cfg.chatFontSize == nil then
         local cf = _G.ChatFrame1
         if cf and cf.GetFont then
@@ -1016,9 +1049,11 @@ function ECHAT.SyncChatFontSize()
                 cfg.chatFontSize = math.floor(fh + 0.5)
             end
         end
+        fontSizeInUse = cfg.chatFontSize
         return -- live sizes already match what was just captured
     end
-    ECHAT.ApplyChatFontSize(cfg.chatFontSize)
+    ECHAT.ApplyChatFontSize(cfg.chatFontSize, not refresh)
+    return true
 end
 
 -- Class-colored names in message BODIES only: the engine's display
@@ -1163,7 +1198,8 @@ function ECHAT.ApplyBorders()
         end
         if CFD(cf1).sidebarDiv then
             CFD(cf1).sidebarDiv:SetColorTexture(r, g, b, a)
-            CFD(cf1).sidebarDiv:SetShown(not hide)
+            -- The joint line between sidebar and panel: none in separate mode.
+            CFD(cf1).sidebarDiv:SetShown(not hide and cfg.sidebarSeparate ~= true)
         end
     end
     -- Mirror border visibility onto the behind-tabs divider continuation.
@@ -1575,6 +1611,35 @@ function ECHAT.SeatStockBackground(cf)
     if ok then d.stockSeated = true end
 end
 
+-- Blizzard's frame owns the link targets, our view draws the text, so both
+-- must hold the same font. Blizzard re-fonts its frame alone: its
+-- UPDATE_CHAT_WINDOWS handler raw-sets the stored size (the event can come
+-- again once the server settings arrive, and SkinPass compares the file
+-- only), and so does the tab menu. Every SyncChatFrameState caller (event
+-- passes, the login heal, the follower) re-fonts both from per-window
+-- storage when they differ.
+function ECHAT.SyncWindowFonts()
+    if not ns._chatWins or not ECHAT.EngineSetFrameFont or not ECHAT.EngineApplyFontTo
+        or InCombatLockdown() then return end
+    for cf, win in pairs(ns._chatWins) do
+        local view = win.smf
+        if view and cf:IsShown() and view:IsShown() then
+            local file, height = cf:GetFont()
+            local viewFile, viewHeight = view:GetFont()
+            if not (issecretvalue and (issecretvalue(file) or issecretvalue(height)
+                or issecretvalue(viewFile) or issecretvalue(viewHeight)))
+                and file and viewFile and height and viewHeight
+                and (height ~= viewHeight or file ~= viewFile) then
+                -- Compare the active alphabet but never feed its height back
+                -- into the font family. Both layers use per-window storage.
+                local id = cf:GetID()
+                ECHAT.EngineSetFrameFont(cf, id, GetFont(), GetFrameFontSize(id), GetOutlineFlag())
+                ECHAT.EngineApplyFontTo(cf)
+            end
+        end
+    end
+end
+
 -- State sync for what the panels lost by no longer being chat frame children,
 -- plus two Blizzard buttons hidden by alpha: Blizzard fades ButtonFrame /
 -- ScrollToBottomButton back in on hover (UIFrameFadeIn drives only their
@@ -1585,6 +1650,7 @@ end
 -- passes. The stack-hidden gate keeps the shown-follow from re-showing
 -- panels the full-hide put away.
 function ECHAT.SyncChatFrameState()
+    ECHAT.SyncWindowFonts()
     if ECHAT.SuppressChatEditModeSelection then ECHAT.SuppressChatEditModeSelection() end
     EnsureChatClampInsets()
     -- Size drift self-heal: Edit Mode's late layout passes can re-rect the
@@ -1725,6 +1791,11 @@ do
             if size and size > 0 then lastFontSize[i] = size end
         end
     end
+    -- After our own size write: the sizes as they are now, or the follower
+    -- would save ours into the profile as a pick in Blizzard's tab menu.
+    function ECHAT.FollowNoteFontSizes()
+        for i in pairs(lastFontSize) do lastFontSize[i] = GetFrameFontSize(i) end
+    end
 
     follower:SetScript("OnUpdate", function(_, elapsed)
         -- Geometry every frame while armed: drags need per-frame follow.
@@ -1780,6 +1851,7 @@ do
                         if cfg and cfg.chatFontSize ~= size then
                             cfg.chatFontSize = size
                         end
+                        fontSizeInUse = size
                     end
                     if lastFontSize[i] and ECHAT.EngineApplyFontTo then
                         -- The tab menu raw-SetFonts Blizzard's frame, dropping

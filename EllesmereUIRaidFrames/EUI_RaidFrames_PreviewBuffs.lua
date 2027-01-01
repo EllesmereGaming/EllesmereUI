@@ -39,7 +39,7 @@ local function GetConfiguredBuffSpells()
     -- spell unions resolved), at the live frames' size.
     local indicators = ns.BM2_SpecIndicators and ns.BM2_SpecIndicators("raid")
     if not indicators then return {} end
-    local iscale = ns._bmScale or 1
+    local iscale = ns._pvTierBmScale or ns._bmScale or 1
     local spells = {}
     local seen = {}
     for _, ind in ipairs(indicators) do
@@ -116,6 +116,22 @@ ns.PvBuffApply = function(spellInfo, frameIndex, slot)
         icon._tex:SetTexCoord(0, 1, 0, 1)
     end
 
+    local ind = spellInfo.indicator
+    local rank = spellInfo.indType == "icon" and not ind.hideIcon and ind.showRank == true
+        and ns.BM2_IndicatorRank and ns.BM2_IndicatorRank(ind)
+    if rank then
+        if not icon._rank then
+            icon._rank = icon:CreateFontString(nil, "OVERLAY")
+            icon._rank:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -1)
+        end
+        EllesmereUI.ApplyIconTextFont(icon._rank, EllesmereUI.GetFontPath("raidFrames") or "Fonts\\FRIZQT__.TTF",
+            ind.stacksTextSize or 8, "raidFrames")
+        icon._rank:SetText(rank)
+        icon._rank:Show()
+    elseif icon._rank then
+        icon._rank:Hide()
+    end
+
     ns.PvBuffAnchor(icon, f, spellInfo)
 
     -- Border
@@ -141,7 +157,7 @@ end
 ns.PvBuffTick = function()
     if not previewActive or not ns._testBuffsVisible then return end
     local now = GetTime()
-    local PREVIEW_COUNT2 = #previewFrames
+    local PREVIEW_COUNT2 = math.min(#previewFrames, ns.PvRaidCount())
 
     -- Loop cooldown swipes on player frame buffs (permanent, but swipe should cycle)
     local playerF = previewFrames[1]
@@ -191,7 +207,7 @@ ns.StartPvBuffTicker = function()
     if #spells == 0 then return end
 
     local now = GetTime()
-    local PREVIEW_COUNT2 = #previewFrames
+    local PREVIEW_COUNT2 = math.min(#previewFrames, ns.PvRaidCount())
     local playerSlot = 0
 
     -- Player frame (1): show all buffs, max 3 per position, chained

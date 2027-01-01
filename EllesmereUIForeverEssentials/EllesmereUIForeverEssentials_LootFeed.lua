@@ -273,6 +273,101 @@ local function StyleBorder(r, style)
         nil, nil, nil, px)
 end
 
+local function Text(r)
+    local fs = r:CreateFontString(nil, "OVERLAY")
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    return fs
+end
+
+-- Coins: gold, silver and copper each as a number and a real coin texture, laid out
+-- from the right. Fixed-width silver/copper numbers line coins up across rows.
+local COIN_ICONS = {
+    "Interface\\MoneyFrame\\UI-GoldIcon", "Interface\\MoneyFrame\\UI-SilverIcon", "Interface\\MoneyFrame\\UI-CopperIcon",
+}
+local COIN_GAP = 4 -- px between a coin and the next number
+
+-- The leading coin of an amount: 1 gold, 2 silver, 3 copper (none reads 0 copper).
+local function Lead(copper)
+    return copper >= 10000 and 1 or copper >= 100 and 2 or 3
+end
+
+local function NewCoins(parent)
+    local c = CreateFrame("Frame", nil, parent)
+    c.num, c.icon = {}, {}
+    local prev
+    for i = 3, 1, -1 do
+        local icon = c:CreateTexture(nil, "OVERLAY")
+        icon:SetTexture(COIN_ICONS[i])
+        if prev then
+            icon:SetPoint("RIGHT", prev, "LEFT", -COIN_GAP, 0)
+        else
+            icon:SetPoint("RIGHT")
+        end
+        local fs = Text(c)
+        fs:SetJustifyH("RIGHT")
+        fs:SetPoint("RIGHT", icon, "LEFT", -1, 0)
+        c.num[i], c.icon[i], prev = fs, icon, fs
+    end
+    c:Hide()
+    return c
+end
+
+-- What follows each number: nothing beside an icon, its letter in Colorblind Mode.
+local NO_LETTERS = { "", "", "" }
+local COIN_LETTERS = { GOLD_AMOUNT_SYMBOL, SILVER_AMOUNT_SYMBOL, COPPER_AMOUNT_SYMBOL }
+
+-- Font and coin size; a number column fits the widest pair of digits.
+local function StyleCoins(c, size)
+    local cell = 0
+    local blind = C_CVar.GetCVarBool("colorblindMode")
+    local mark = blind and COIN_LETTERS or NO_LETTERS
+    c.blind, c.mark = blind, mark
+    -- Letters leave no room for the hidden icons (a zero width would unset it).
+    c.iconW = blind and 0.01 or size
+    for i = 1, 3 do
+        StyleFont(c.num[i], size)
+        c.icon[i]:SetSize(c.iconW, size)
+    end
+    for d = 0, 9 do
+        cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[3]))
+        if blind then cell = math.max(cell, c.num[3]:GetUnboundedStringWidthForText(d .. d .. mark[2])) end
+    end
+    c.size, c.cell = size, math.ceil(cell)
+    c.num[2]:SetWidth(c.cell)
+    c.num[3]:SetWidth(c.cell)
+end
+
+-- Shows copper, keeping room for the columns from reserve (a Lead) on.
+-- Returns the width its gold number needs (0 without gold).
+local function SetCoins(c, copper, reserve)
+    -- Colorblind Mode switched since the last styling
+    if c.blind ~= C_CVar.GetCVarBool("colorblindMode") then StyleCoins(c, c.size) end
+    copper = math.floor(copper)
+    local lead, mark = Lead(copper), c.mark
+    local gold = math.floor(copper / 10000)
+    c.reserve = math.min(reserve or 3, lead)
+    c.num[1]:SetText(lead == 1 and BreakUpLargeNumbers(gold) .. mark[1] or "")
+    c.num[2]:SetText(lead <= 2 and math.floor(copper / 100) % 100 .. mark[2] or "")
+    c.num[3]:SetText(copper % 100 .. mark[3])
+    for i = 1, 3 do c.icon[i]:SetShown(i >= lead and not c.blind) end
+    return lead == 1 and math.ceil(c.num[1]:GetUnboundedStringWidth()) or 0
+end
+
+-- Sizes the set coins with a gold column goldW wide (0: none).
+local function FitCoins(c, goldW)
+    local part = c.cell + 1 + c.iconW
+    local w = part
+    if c.reserve <= 2 then w = w + COIN_GAP + part end
+    if goldW > 0 then w = w + COIN_GAP + goldW + 1 + c.iconW end
+    c.num[1]:SetWidth(math.max(goldW, 1))
+    c:SetSize(w, c.size)
+end
+
+local function TintCoins(c, v)
+    for i = 1, 3 do c.num[i]:SetTextColor(v, v, v) end
+end
+
 local function StyleRow(r)
     local h, size, style = Get("rowHeight"), Get("textSize"), RowStyle(r)
     local tray, bar, toast = style == "TRAY", style == "BAR", style == "TOAST"
@@ -325,16 +420,10 @@ local function StyleRow(r)
     end
     StyleFont(r.name, size)
     StyleFont(r.value, size)
+    StyleCoins(r.coins, size)
     StyleFont(r.sub, size - 2)
     StyleFont(r.badge, size - 1)
     r.fade.alpha:SetStartDelay(Get("duration"))
-end
-
-local function Text(r)
-    local fs = r:CreateFontString(nil, "OVERLAY")
-    fs:SetJustifyH("LEFT")
-    fs:SetWordWrap(false)
-    return fs
 end
 
 -- Icon Tray: the newest gain's name row above the tiles (on top with grow
@@ -350,6 +439,7 @@ local function ShowCallout(set)
         c.bar:SetPoint("BOTTOMRIGHT")
         c.name, c.sub, c.value = Text(c), Text(c), Text(c)
         c.value:SetJustifyH("RIGHT")
+        c.coins = NewCoins(c)
         set.callout = c
     end
     local r = set.rows[1]
@@ -377,25 +467,33 @@ local function ShowCallout(set)
     StyleFont(c.name, size)
     StyleFont(c.value, size)
     StyleFont(c.sub, size - 2)
+    local coins, copper = c.coins, d.value and d.copper
+    if copper then
+        StyleCoins(coins, size)
+        FitCoins(coins, SetCoins(coins, copper, 2))
+    end
+    coins:SetShown(copper ~= nil)
     c.name:SetText(d.text)
-    c.value:SetText(d.value or "")
+    c.value:SetText(not copper and d.value or "")
     c.sub:SetText(d.sub or "")
     c.sub:SetShown(d.sub ~= nil)
     c.name:ClearAllPoints()
     c.sub:ClearAllPoints()
     c.value:ClearAllPoints()
+    coins:ClearAllPoints()
     local right = -(bw + 8)
+    local value = copper and coins or c.value
     if d.sub then
         -- Name across the top, progress and value below it.
         c.name:SetPoint("BOTTOMLEFT", c, "LEFT", 8, 1)
         c.name:SetPoint("RIGHT", c, "RIGHT", right, 0)
-        c.value:SetPoint("TOPRIGHT", c, "RIGHT", right, -1)
+        value:SetPoint("TOPRIGHT", c, "RIGHT", right, -1)
         c.sub:SetPoint("TOPLEFT", c, "LEFT", 8, -1)
-        c.sub:SetPoint("RIGHT", c.value, "LEFT", -8, 0)
+        c.sub:SetPoint("RIGHT", value, "LEFT", -8, 0)
     else
-        c.value:SetPoint("RIGHT", c, "RIGHT", right, 0)
+        value:SetPoint("RIGHT", c, "RIGHT", right, 0)
         c.name:SetPoint("LEFT", c, "LEFT", 8, 0)
-        c.name:SetPoint("RIGHT", c.value, "LEFT", -8, 0)
+        c.name:SetPoint("RIGHT", value, "LEFT", -8, 0)
     end
     c:Show()
 end
@@ -515,8 +613,8 @@ local function NewRow(parent)
     r.name, r.sub, r.value = Text(r), Text(r), Text(r)
     r.value:SetJustifyH("RIGHT")
     r.value:SetPoint("RIGHT", -6, 0)
-    r.sub:SetPoint("TOPLEFT", r.icon, "RIGHT", 6, -1)
-    r.sub:SetPoint("RIGHT", r.value, "LEFT", -8, 0)
+    r.coins = NewCoins(r)
+    r.coins:SetPoint("RIGHT", -6, 0)
     EllesmereUI.PP.CreateBorder(r, 0, 0, 0, 1, 1, "OVERLAY", 2)
     -- Hover only: clicks pass through.
     r:EnableMouseMotion(true)
@@ -556,10 +654,18 @@ local function Fill(r)
     r.name:SetText(text)
     r.sub:SetText(sub or "")
     r.sub:SetShown(sub ~= nil)
-    r.value:SetText(value or "")
+    -- Money shows as coin columns: a coin string's width undercounts its textures.
+    local copper = value and style ~= "TRAY" and d.copper or nil
+    if copper then FitCoins(r.coins, SetCoins(r.coins, copper, 2)) end
+    r.coins:SetShown(copper ~= nil)
+    r.value:SetText(not copper and value or "")
     r.badge:SetText(d.badge or "")
+    local right = copper and r.coins or r.value
+    r.sub:ClearAllPoints()
+    r.sub:SetPoint("TOPLEFT", r.icon, "RIGHT", 6, -1)
+    r.sub:SetPoint("RIGHT", right, "LEFT", -8, 0)
     r.name:ClearAllPoints()
-    r.name:SetPoint("RIGHT", r.value, "LEFT", -8, 0)
+    r.name:SetPoint("RIGHT", right, "LEFT", -8, 0)
     if sub then
         r.name:SetPoint("BOTTOMLEFT", r.icon, "RIGHT", 6, 1)
     else
@@ -598,7 +704,7 @@ end
 --  the mouse wheel over the feed step back through it; letting go of Shift
 --  returns to the live feed.
 -------------------------------------------------------------------------------
-local ENTRY_KEYS = { "icon", "text", "sub", "questSub", "value", "link", "amount", "badge", "flat" }
+local ENTRY_KEYS = { "icon", "text", "sub", "questSub", "value", "link", "amount", "badge", "flat", "copper" }
 local sampling  -- Show Samples is drawing: its rows are not kept
 local scroll, missed = 0, 0 -- the newest history row shown (0: live), rows kept while looking back
 local historyList
@@ -776,7 +882,7 @@ end
 --  Sources
 -------------------------------------------------------------------------------
 local function Money(copper)
-    return C_CurrencyInfo.GetCoinTextureString(copper, Get("textSize"))
+    return EllesmereUI.CoinString(copper, Get("textSize"))
 end
 
 -- The largest coin only, for an Icon Tray badge.
@@ -790,10 +896,12 @@ end
 --  rewards print one "Received" line) plus the value of looted items, since
 --  the first gain of the session (a reload starts a new one). One pinned row
 --  shows the hourly rate, the total and the session's length; Ctrl + Click on
---  its Reset Session button clears it.
+--  its reset icon clears it.
 -------------------------------------------------------------------------------
 local session = { coin = 0, items = 0 } -- copper; start: GetTime() of the first loot
 local summary, clock
+local SAMPLE_TOTAL, SAMPLE_TIME = 61400, 1200 -- the sample tracker row: copper, seconds
+local sampleTimer -- Show Samples: the tracker shows the sample until it ends
 module.LF_Parts = function() return feed, summary end -- read only: Click to Edit Anything's row elements
 
 -- 23m, 1h 5m: started minutes, so a session that has begun never reads 0m
@@ -803,17 +911,70 @@ local function Duration(seconds)
     return string.format(EllesmereUI.L("%dh %dm"), math.floor(minutes / 60), minutes % 60)
 end
 
--- The hourly rate leads; the session's total and length follow, dimmed.
--- elapsed: seconds since the first loot (0 before it).
+-- A translated line split around its money: the text before and after it.
+local MONEY_MARK = "\001"
+local function AroundMoney(line)
+    local at = line:find(MONEY_MARK, 1, true)
+    if not at then return "", line end
+    return line:sub(1, at - 1), line:sub(at + 1)
+end
+
+-- One tracker line: its text before the coins, the coins, and name or sub after them.
+local function PlaceLine(r, i, before, after, x, y)
+    local pre, coins, post = r.pre[i], r.coins2[i], i == 1 and r.name or r.sub
+    pre:SetText(before)
+    post:SetText(after)
+    coins:ClearAllPoints()
+    coins:SetPoint(i == 1 and "BOTTOMLEFT" or "TOPLEFT", r.icon, "RIGHT", x, y)
+    pre:ClearAllPoints()
+    pre:SetPoint("RIGHT", coins, "LEFT")
+    post:ClearAllPoints()
+    post:SetPoint("LEFT", coins, "RIGHT", 1, 0)
+    post:SetPoint("RIGHT", i == 1 and r or r.reset, i == 1 and "RIGHT" or "LEFT", i == 1 and -6 or -8, 0)
+end
+
+-- The hourly rate leads; the session's total and length follow, dimmed. Both
+-- amounts share coin columns. elapsed: seconds since the first loot (0 before it).
 local function PaintSummary(r, total, elapsed)
     local d = r.data
-    d.text = EllesmereUI.Lf("%s / hr", Money(math.floor(total / math.max(elapsed, RATE_FLOOR) * 3600)))
+    local rate = math.floor(total / math.max(elapsed, RATE_FLOOR) * 3600)
+    d.text = EllesmereUI.Lf("%s / hr", Money(rate))
     d.sub = EllesmereUI.Lf("%s in %s", Money(total), Duration(elapsed))
     Fill(r)
+    local pre1, post1 = AroundMoney(EllesmereUI.Lf("%s / hr", MONEY_MARK))
+    local pre2, post2 = AroundMoney(EllesmereUI.Lf("%s in %s", MONEY_MARK, Duration(elapsed)))
+    local lead = math.min(Lead(rate), Lead(total))
+    local c1, c2 = r.coins2[1], r.coins2[2]
+    local goldW = math.max(SetCoins(c1, rate, lead), SetCoins(c2, total, lead))
+    FitCoins(c1, goldW)
+    FitCoins(c2, goldW)
+    local x = 6 + math.ceil(math.max(r.pre[1]:GetUnboundedStringWidthForText(pre1),
+        r.pre[2]:GetUnboundedStringWidthForText(pre2)))
+    local _, _, _, iconX = r.icon:GetPoint()
+    -- A session length that would be cut off before the reset icon is left out.
+    local room = Get("width") - iconX - r.icon:GetWidth() - x - c2:GetWidth() - r.reset:GetWidth() - 15
+    if r.sub:GetUnboundedStringWidthForText(post2) > room then post2 = "" end
+    PlaceLine(r, 1, pre1, post1, x, 1)
+    PlaceLine(r, 2, pre2, post2, x, -1)
 end
 
 local function FillSummary()
+    if sampleTimer then return PaintSummary(summary, SAMPLE_TOTAL, SAMPLE_TIME) end
     PaintSummary(summary, session.coin + session.items, session.start and GetTime() - session.start or 0)
+end
+
+local function EndSample()
+    sampleTimer:Cancel()
+    sampleTimer = nil
+    FillSummary()
+end
+
+-- The tracker's part of Show Samples, for as long as a sample row stays.
+local function SampleSummary()
+    if not (summary and summary:IsShown()) then return end
+    if sampleTimer then sampleTimer:Cancel() end
+    sampleTimer = C_Timer.NewTimer(FADE_IN + Get("duration") + FADE_OUT, EndSample)
+    FillSummary()
 end
 
 -- The rate falls while nothing is looted, so the row is repainted once a
@@ -868,7 +1029,7 @@ local function ResetArm(b)
     b.armed = on
     local c = on and 1 or RESET_DIM
     b:SetMouseClickEnabled(on)
-    b.text:SetTextColor(c, c, c)
+    b.icon:SetVertexColor(c, c, c)
 end
 
 -- The button shows and hides with the row: Ctrl is watched, and the minute
@@ -888,22 +1049,25 @@ end
 
 local function ResetClick()
     if not IsControlKeyDown() then return end
+    if sampleTimer then return EndSample() end -- the real session is not on screen
     session.coin, session.items, session.start = 0, 0, nil
     FillSummary()
     SyncClock()
 end
 
--- The Reset Session button ends the second line. The row takes no mouse. With
--- a parent it is the options preview's sample, whose button never does either.
+-- The reset icon ends the second line. The row takes no mouse. With a parent it
+-- is the options preview's sample, whose icon never does either.
 local function NewSummary(parent)
     local r = NewRow(parent)
     r.pinned = true
     r.data = { icon = MONEY_ICON }
     local reset = CreateFrame("Button", nil, r)
     reset:SetPoint("TOPRIGHT", r, "RIGHT", -6, -1)
-    reset.text = Text(reset)
-    reset.text:SetPoint("RIGHT")
-    reset.text:SetTextColor(RESET_DIM, RESET_DIM, RESET_DIM)
+    reset:SetHitRectInsets(-4, -4, -4, -4) -- easier to hit than the bare icon
+    reset.icon = reset:CreateTexture(nil, "OVERLAY")
+    reset.icon:SetPoint("CENTER")
+    reset.icon:SetTexture(EllesmereUI.UNDO_ICON)
+    reset.icon:SetVertexColor(RESET_DIM, RESET_DIM, RESET_DIM)
     r:SetScript("OnEnter", nil)
     r:SetScript("OnLeave", nil)
     r:EnableMouse(false)
@@ -919,9 +1083,10 @@ local function NewSummary(parent)
         ResetShow(reset)
     end
     r.reset = reset
-    r.sub:ClearAllPoints()
-    r.sub:SetPoint("TOPLEFT", r.icon, "RIGHT", 6, -1)
-    r.sub:SetPoint("RIGHT", reset, "LEFT", -8, 0)
+    r.pre = { Text(r), Text(r) }
+    r.coins2 = { NewCoins(r), NewCoins(r) }
+    r.coins2[1]:Show()
+    r.coins2[2]:Show()
     return r
 end
 
@@ -932,9 +1097,14 @@ local function PlaceSummary(r)
     local reset, size = r.reset, Get("textSize")
     StyleFont(r.sub, size)
     r.sub:SetTextColor(RESET_DIM, RESET_DIM, RESET_DIM)
-    StyleFont(reset.text, size)
-    reset.text:SetText(EllesmereUI.L("Reset Session"))
-    reset:SetSize(reset.text:GetStringWidth(), reset.text:GetStringHeight())
+    for i = 1, 2 do
+        StyleFont(r.pre[i], size)
+        StyleCoins(r.coins2[i], size)
+    end
+    r.pre[2]:SetTextColor(RESET_DIM, RESET_DIM, RESET_DIM)
+    TintCoins(r.coins2[2], RESET_DIM)
+    reset:SetSize(size, size)
+    reset.icon:SetSize(size + 2, size + 2)
     r:ClearAllPoints()
     r:SetPoint(Get("grow") == "UP" and "BOTTOMLEFT" or "TOPLEFT")
     r:Show()
@@ -1010,19 +1180,19 @@ local function ShowItem(link, count, retried, looted, earned)
         sub = sub and (won .. "  " .. sub) or won
     end
     -- The row shows the tracker's price; the plain vendor one with Use Auction Prices off.
-    local value
+    local value, copper
     if Get("showPrice") then
         local price = Get("auctionPrices") and (each or ItemValue(link, sellPrice, bindType)) or sellPrice or 0
-        if price > 0 then value = Money(price * count) end
+        if price > 0 then value, copper = Money(price * count), price * count end
     end
-    Emit(key, { icon = icon, text = text, sub = sub, questSub = questSub, value = value, border = color, link = link,
-        amount = count, badge = count > 1 and count or nil })
+    Emit(key, { icon = icon, text = text, sub = sub, questSub = questSub, value = value, copper = copper,
+        border = color, link = link, amount = count, badge = count > 1 and count or nil })
 end
 
 local function ShowMoney(copper)
     copper = Total("money", copper)
-    Emit("money", { icon = MONEY_ICON, text = EllesmereUI.L("Money"), value = Money(copper), amount = copper,
-        badge = ShortMoney(copper) })
+    Emit("money", { icon = MONEY_ICON, text = EllesmereUI.L("Money"), value = Money(copper), copper = copper,
+        amount = copper, badge = ShortMoney(copper) })
 end
 
 -- A faction's or skill line's data by name. ids keeps the id a scan of the
@@ -1331,6 +1501,7 @@ local function Preview()
     end
     if Get("rolls") then PreviewRoll() end
     sampling = nil
+    SampleSummary()
 end
 
 -------------------------------------------------------------------------------
@@ -1339,8 +1510,6 @@ end
 --  opens; it never fades and listens to no events.
 -------------------------------------------------------------------------------
 local preview -- row set plus its view and every row frame made so far
-
-local SAMPLE_TOTAL, SAMPLE_TIME = 61400, 1200 -- the sample tracker row: copper, seconds
 
 local requested = {} -- preview items asked of the client, once each
 

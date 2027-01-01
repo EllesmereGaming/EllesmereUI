@@ -60,6 +60,8 @@ local function RecordApply(anchor, what, so, fn, ...)
         local L = EllesmereUI.L
         u.labelTag = L("Apply to:") .. " " .. L(what)
         u.quiet = true
+        -- Each Visibility write stores a new table (as the checklist's undoWhole).
+        u.wholeKeys = { visibilityModes = true }
     end
     fn(...)
     if u then
@@ -186,19 +188,16 @@ local ma = { rows = {} }
 
 local function MakeMultiApplyRow(menu, fontPath)
     local row = CreateFrame("Button", nil, menu)
-    row:SetHeight(28)
     row:SetFrameLevel(menu:GetFrameLevel() + 2)
 
     local box = CreateFrame("Frame", nil, row)
-    box:SetSize(16, 16)
-    box:SetPoint("LEFT", row, "LEFT", 10, 0)
+    row._box = box
     local boxBg = box:CreateTexture(nil, "BACKGROUND")
     boxBg:SetAllPoints()
     boxBg:SetColorTexture(0.114, 0.106, 0.099, 1)
     row._boxBrd = EllesmereUI.MakeRoundedBorder(box, 0.4, 0.4, 0.4, 0.6, boxBg)
 
     local chk = box:CreateTexture(nil, "ARTWORK")
-    PP.SetInside(chk, box, 2, 2)
     EllesmereUI.RoundBody(box, chk, 2)
     row._chk = chk
 
@@ -227,11 +226,13 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
     -- Build a stable cache key from the element keys list
     local cacheKey = table.concat(keys, "|")
 
-    local ITEM_H = 28
-    local APPLY_H = 29   -- 10% smaller than the 32px footer button height
-    local PAD = 6
+    local ITEM_H = PP.Scale(28)
+    local APPLY_H = PP.Scale(29)   -- 10% smaller than the 32px footer button height
+    local PAD = PP.Scale(6)
+    local PX = PP.mult   -- one physical pixel
+    local BOX = PP.Scale(16)
     local menuW = 180
-    local menuH = PAD + APPLY_H + 2 + #keys * ITEM_H + PAD
+    local menuH = PAD + APPLY_H + 2 * PX + #keys * ITEM_H + PAD
 
     -- Controller cursor loaded: the one gate for everything controller-only below.
     local padCP = EllesmereUI.PadCP()
@@ -254,9 +255,6 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
 
         -- "Apply" button at top -- styled like the footer Reset/Reload buttons (white, muted, fade hover)
         local applyRow = CreateFrame("Button", nil, menu)
-        applyRow:SetHeight(APPLY_H)
-        applyRow:SetPoint("TOPLEFT", menu, "TOPLEFT", PAD, -PAD)
-        applyRow:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PAD, -PAD)
         applyRow:SetFrameLevel(menu:GetFrameLevel() + 2)
 
         local DB_BG = EllesmereUI.DARK_BG
@@ -303,9 +301,6 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
 
         -- Separator line below Apply button
         local sep = menu:CreateTexture(nil, "ARTWORK")
-        sep:SetHeight(1)
-        sep:SetPoint("TOPLEFT", applyRow, "BOTTOMLEFT", 0, -1)
-        sep:SetPoint("TOPRIGHT", applyRow, "BOTTOMRIGHT", 0, -1)
         sep:SetColorTexture(1, 1, 1, 0.08)
 
         -- Click-outside-to-close
@@ -336,19 +331,28 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
             EllesmereUI.TrackOverlay(menu)
         end
 
-        ma.menu, ma.applyRow, ma.applyBg, ma.applyBrd, ma.applyLbl, ma.blocker =
-            menu, applyRow, applyBg, applyBrd, applyLbl, blocker
+        ma.menu, ma.applyRow, ma.applyBg, ma.applyBrd, ma.applyLbl, ma.blocker, ma.sep =
+            menu, applyRow, applyBg, applyBrd, applyLbl, blocker, sep
     end
     ma.anchor, ma.padCP = anchorFrame, padCP
     local applyRow, applyBg, applyBrd, applyLbl = ma.applyRow, ma.applyBg, ma.applyBrd, ma.applyLbl
     local DB_BG = EllesmereUI.DARK_BG
     local blocker = ma.blocker
 
-    PP.Size(menu, menuW, menuH)
+    -- Row, box and button sizes in whole pixels, set on each open: the Window
+    -- Scale may have changed since the last one.
+    menu:SetScale(EllesmereUI.GetPopupScale() or 1)
+    PP.Width(menu, menuW)
+    menu:SetHeight(menuH)
     menu:ClearAllPoints()
     menu:SetPoint("TOPLEFT", anchorFrame, "BOTTOMLEFT", 0, -2)
-    local ppScale = EllesmereUI.GetPopupScale() or 1
-    menu:SetScale(ppScale)
+    EllesmereUI.SeatDropdownMenu(menu)   -- its corner on a whole pixel, as every list
+    applyRow:SetHeight(APPLY_H)
+    applyRow:SetPoint("TOPLEFT", menu, "TOPLEFT", PAD, -PAD)
+    applyRow:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PAD, -PAD)
+    ma.sep:SetHeight(PX)
+    ma.sep:SetPoint("TOPLEFT", applyRow, "BOTTOMLEFT", 0, -PX)
+    ma.sep:SetPoint("TOPRIGHT", applyRow, "BOTTOMRIGHT", 0, -PX)
     ma.resetApplyHover()
 
     -- Reset the checked state to all-true on every open. Intentionally NOT carried over between opens: a prior per-operation deselection must never silently persist to another source unit or another sync icon (e.g. a stale exclusion could make a Bar Background sync from Target/Focus silently skip the Player frame).
@@ -383,8 +387,9 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
     end
 
     -- Checkbox rows
-    local yOff = -(PAD + APPLY_H + 3)
+    local yOff = -(PAD + APPLY_H + 3 * PX)
     local rows = ma.rows
+    local BOX_Y = EllesmereUI.PP.SnapForES((ITEM_H - BOX) / 2, menu:GetEffectiveScale())
     for i, key in ipairs(keys) do
         local isCurrent = (key == currentKey)
         local row = rows[i]
@@ -393,8 +398,12 @@ local function BuildMultiApplyDropdown(anchorFrame, opts, flashTargets, syncOpts
             rows[i] = row
         end
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", menu, "TOPLEFT", 1, yOff)
-        row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -1, yOff)
+        row:SetPoint("TOPLEFT", menu, "TOPLEFT", PX, yOff)
+        row:SetPoint("TOPRIGHT", menu, "TOPRIGHT", -PX, yOff)
+        row:SetHeight(ITEM_H)
+        row._box:SetSize(BOX, BOX)
+        row._box:SetPoint("TOPLEFT", row, "TOPLEFT", PP.Scale(10), -BOX_Y)
+        PP.SetInside(row._chk, row._box, 2, 2)
         row:SetFrameLevel(menu:GetFrameLevel() + 2)
         row:Show()
 
@@ -510,7 +519,8 @@ end
 --          onApply       = function(checkedKeys) ... end,
 --      },
 --  }
---  Returns: applyBtn (the "Apply to All" button, or nil if no isSynced)
+--  The link's frames are built the first time the slot needs them (its first
+--  hover, or a pick that keeps it shown); until then only the hit frame exists.
 --------------------------------------------------------------------------------
 local LABEL_Y_NORMAL  =  0   -- label vertical offset when synced
 local LABEL_Y_SHIFTED =  8   -- label vertical offset when desynced (shifted up)
@@ -601,104 +611,26 @@ end
 
 local function BuildSyncIcon(opts)
     local region = opts.region
+    -- A hidden build's absorber row (Compare Profiles builds Action Bars'
+    -- Bar Display there): no frame to hang the link on.
+    if EllesmereUI._prebuilding and type(region) == "table"
+       and type(region.GetObjectType) ~= "function" then return nil end
     local label  = region and region._label
     if not region or not label then return nil end
     if not opts.isSynced then return nil end
 
-    local ar, ag, ab = EllesmereUI.GetAccentColor()
-
-    -- "Apply to:" prefix label + "All" clickable link
-    local applyBtn = CreateFrame("Button", nil, region)
-    -- The dress these frames are in (options page pool; nil outside the pool).
-    local dressGen = PoolGen(applyBtn)
-    applyBtn:SetFrameLevel(region:GetFrameLevel() + 4)
-
-    local prefixText = applyBtn:CreateFontString(nil, "OVERLAY")
-    prefixText:SetFont(EXPRESSWAY, 11, "")
-    prefixText:SetTextColor(1, 1, 1, 0.65)
-    prefixText:SetText(EllesmereUI.L("Apply to:"))
-    prefixText:SetPoint("LEFT", applyBtn, "LEFT", 0, 0)
-
-    local allBtn = CreateFrame("Button", nil, region)
-    allBtn:SetFrameLevel(region:GetFrameLevel() + 4)
-    local allText = allBtn:CreateFontString(nil, "OVERLAY")
-    allText:SetFont(EXPRESSWAY, 11, "")
-    allText:SetTextColor(ar, ag, ab, 0.65)
-    allText:SetText(EllesmereUI.L("All"))
-    allText:SetPoint("CENTER", allBtn, "CENTER", 0, 0)
-    allBtn:SetSize(20, 14)
-    allBtn:SetPoint("LEFT", prefixText, "RIGHT", 4, 0)
-
-    allBtn:SetScript("OnEnter", function()
-        local r, g, b = EllesmereUI.GetAccentColor()
-        allText:SetTextColor(r, g, b, 1)
-        if opts.tooltip then ShowWidgetTooltip(allBtn, opts.tooltip, opts.tooltipOpts) end
-    end)
-    allBtn:SetScript("OnLeave", function()
-        local r, g, b = EllesmereUI.GetAccentColor()
-        allText:SetTextColor(r, g, b, 0.65)
-        if opts.tooltip then HideWidgetTooltip() end
-    end)
-
-    -- " | Multiple" link (only when multiApply opts are provided)
-    local multiBtn, multiText, sepText
-    if opts.multiApply then
-        sepText = region:CreateFontString(nil, "OVERLAY")
-        sepText:SetFont(EXPRESSWAY, 11, "")
-        sepText:SetTextColor(0.45, 0.45, 0.45, 0.7)
-        sepText:SetText("|")
-        sepText:SetPoint("LEFT", allBtn, "RIGHT", 4, 0)
-
-        multiBtn = CreateFrame("Button", nil, region)
-        multiBtn:SetFrameLevel(region:GetFrameLevel() + 4)
-        multiText = multiBtn:CreateFontString(nil, "OVERLAY")
-        multiText:SetFont(EXPRESSWAY, 11, "")
-        multiText:SetTextColor(ar, ag, ab, 0.65)
-        multiText:SetText(EllesmereUI.L("Multiple"))
-        multiText:SetPoint("CENTER", multiBtn, "CENTER", 0, 0)
-        multiBtn:SetSize(50, 14)
-        multiBtn:SetPoint("LEFT", sepText, "RIGHT", 4, 0)
-
-        multiBtn:SetScript("OnEnter", function()
-            local r, g, b = EllesmereUI.GetAccentColor()
-            multiText:SetTextColor(r, g, b, 1)
-        end)
-        multiBtn:SetScript("OnLeave", function()
-            local r, g, b = EllesmereUI.GetAccentColor()
-            multiText:SetTextColor(r, g, b, 0.65)
-        end)
-    end
-
-    -- Size buttons to their text
-    applyBtn:SetSize(80, 14)  -- initial estimate, corrected below
-    local function ResizeBtn()
-        local pw = prefixText:GetStringWidth()
-        local ph = prefixText:GetStringHeight()
-        if pw and pw > 0 then
-            applyBtn:SetSize(pw + 4, ph + 4)
-        end
-        local aw = allText:GetStringWidth()
-        local ah = allText:GetStringHeight()
-        if aw and aw > 0 then
-            allBtn:SetSize(aw + 4, ah + 4)
-        end
-        if multiBtn and multiText then
-            local mw = multiText:GetStringWidth()
-            local mh = multiText:GetStringHeight()
-            if mw and mw > 0 then
-                multiBtn:SetSize(mw + 4, mh + 4)
-            end
-        end
-    end
     -- Anchor subtext below label's left edge
     local labelPoint = { label:GetPoint(1) }
     local labelXOff  = labelPoint[4] or 20
-    PP.Point(applyBtn, "LEFT", region, "LEFT", labelXOff - 1, SUBTEXT_Y)
+
+    -- The link's parts (nil until MakeLink).
+    local applyBtn, prefixText, allBtn, allText, multiBtn, multiText, sepText
+    local animFrame, animTarget, ResizeBtn
 
     -- ----------------------------------------------------------------
     --  State: track current animated position (0 = synced, 1 = desynced)
     -- ----------------------------------------------------------------
-    local animState = opts.isSynced() and 0 or 1  -- start at correct state
+    local animState = 0   -- read when the link is built
     -- Hover gate (see "Hover gate" below): multiplies the state above, 0 while
     -- the slot is not hovered. The controller cursor moves no pointer, so with
     -- it loaded the gate stays open and the state above alone decides.
@@ -736,15 +668,9 @@ local function BuildSyncIcon(opts)
         if sepText then sepText:SetAlpha(s) end
     end
 
-    -- Apply immediately on load (no animation)
-    ApplyState(animState)
-    ResizeBtn()
-
     -- ----------------------------------------------------------------
     --  Animate state transitions (uses a dedicated frame to avoid conflicting with the pulse OnUpdate on applyBtn)
     -- ----------------------------------------------------------------
-    local animFrame = CreateFrame("Frame", nil, region)
-    local animTarget = animState
     local function AnimateTo(target)
         if target == animTarget and not animFrame:GetScript("OnUpdate") and
            math.abs(animState - target) < 0.01 then return end
@@ -761,35 +687,133 @@ local function BuildSyncIcon(opts)
     end
 
     -- ----------------------------------------------------------------
-    --  Button scripts
+    --  The link itself, built once per dress at its first need.
     -- ----------------------------------------------------------------
-    allBtn:SetScript("OnClick", function()
-        if opts.onClick then
-            -- Nothing to sync: no step and no barrier.
-            if opts.isSynced() then opts.onClick() else RecordApply(allBtn, "All", opts, opts.onClick) end
-        end
-        -- White border flash on all targets
-        local targets = opts.flashTargets
-        if targets then
-            if type(targets) == "function" then targets = targets() end
-            for _, f in ipairs(targets) do PlayWhiteFlash(f) end
-        end
-    end)
+    local function MakeLink()
+        if applyBtn then return end
+        local ar, ag, ab = EllesmereUI.GetAccentColor()
 
-    -- ----------------------------------------------------------------
-    --  "Apply to Multiple" button scripts
-    -- ----------------------------------------------------------------
-    if multiBtn then
-        multiBtn:SetScript("OnClick", function()
-            BuildMultiApplyDropdown(multiBtn, opts.multiApply, opts.flashTargets, opts)
+        -- "Apply to:" prefix label + "All" clickable link
+        applyBtn = CreateFrame("Button", nil, region)
+        applyBtn:SetFrameLevel(region:GetFrameLevel() + 4)
+
+        prefixText = applyBtn:CreateFontString(nil, "OVERLAY")
+        prefixText:SetFont(EXPRESSWAY, 11, "")
+        prefixText:SetTextColor(1, 1, 1, 0.65)
+        prefixText:SetText(EllesmereUI.L("Apply to:"))
+        prefixText:SetPoint("LEFT", applyBtn, "LEFT", 0, 0)
+
+        allBtn = CreateFrame("Button", nil, region)
+        allBtn:SetFrameLevel(region:GetFrameLevel() + 4)
+        allText = allBtn:CreateFontString(nil, "OVERLAY")
+        allText:SetFont(EXPRESSWAY, 11, "")
+        allText:SetTextColor(ar, ag, ab, 0.65)
+        allText:SetText(EllesmereUI.L("All"))
+        allText:SetPoint("CENTER", allBtn, "CENTER", 0, 0)
+        allBtn:SetSize(20, 14)
+        allBtn:SetPoint("LEFT", prefixText, "RIGHT", 4, 0)
+
+        allBtn:SetScript("OnEnter", function()
+            local r, g, b = EllesmereUI.GetAccentColor()
+            allText:SetTextColor(r, g, b, 1)
+            if opts.tooltip then ShowWidgetTooltip(allBtn, opts.tooltip, opts.tooltipOpts) end
         end)
-        -- The menu hangs from this link and applies this row's setting: when the link
-        -- goes (a page pass dresses it again or drops it, the values synced, the panel
-        -- closed or folded), the menu it opened closes with it.
-        multiBtn:SetScript("OnHide", function()
-            local menu = ma.menu
-            if menu and ma.anchor == multiBtn and menu:IsShown() then menu:Hide() end
+        allBtn:SetScript("OnLeave", function()
+            local r, g, b = EllesmereUI.GetAccentColor()
+            allText:SetTextColor(r, g, b, 0.65)
+            if opts.tooltip then HideWidgetTooltip() end
         end)
+
+        -- " | Multiple" link (only when multiApply opts are provided)
+        if opts.multiApply then
+            sepText = region:CreateFontString(nil, "OVERLAY")
+            sepText:SetFont(EXPRESSWAY, 11, "")
+            sepText:SetTextColor(0.45, 0.45, 0.45, 0.7)
+            sepText:SetText("|")
+            sepText:SetPoint("LEFT", allBtn, "RIGHT", 4, 0)
+
+            multiBtn = CreateFrame("Button", nil, region)
+            multiBtn:SetFrameLevel(region:GetFrameLevel() + 4)
+            multiText = multiBtn:CreateFontString(nil, "OVERLAY")
+            multiText:SetFont(EXPRESSWAY, 11, "")
+            multiText:SetTextColor(ar, ag, ab, 0.65)
+            multiText:SetText(EllesmereUI.L("Multiple"))
+            multiText:SetPoint("CENTER", multiBtn, "CENTER", 0, 0)
+            multiBtn:SetSize(50, 14)
+            multiBtn:SetPoint("LEFT", sepText, "RIGHT", 4, 0)
+
+            multiBtn:SetScript("OnEnter", function()
+                local r, g, b = EllesmereUI.GetAccentColor()
+                multiText:SetTextColor(r, g, b, 1)
+            end)
+            multiBtn:SetScript("OnLeave", function()
+                local r, g, b = EllesmereUI.GetAccentColor()
+                multiText:SetTextColor(r, g, b, 0.65)
+            end)
+        end
+
+        -- Size buttons to their text
+        applyBtn:SetSize(80, 14)  -- initial estimate, corrected below
+        function ResizeBtn()
+            local pw = prefixText:GetStringWidth()
+            local ph = prefixText:GetStringHeight()
+            if pw and pw > 0 then
+                applyBtn:SetSize(pw + 4, ph + 4)
+            end
+            local aw = allText:GetStringWidth()
+            local ah = allText:GetStringHeight()
+            if aw and aw > 0 then
+                allBtn:SetSize(aw + 4, ah + 4)
+            end
+            if multiBtn and multiText then
+                local mw = multiText:GetStringWidth()
+                local mh = multiText:GetStringHeight()
+                if mw and mw > 0 then
+                    multiBtn:SetSize(mw + 4, mh + 4)
+                end
+            end
+        end
+        PP.Point(applyBtn, "LEFT", region, "LEFT", labelXOff - 1, SUBTEXT_Y)
+
+        animState = opts.isSynced() and 0 or 1  -- start at correct state
+        -- Apply immediately on load (no animation)
+        ApplyState(animState)
+        ResizeBtn()
+
+        animFrame = CreateFrame("Frame", nil, region)
+        animTarget = animState
+
+        -- ----------------------------------------------------------------
+        --  Button scripts
+        -- ----------------------------------------------------------------
+        allBtn:SetScript("OnClick", function()
+            if opts.onClick then
+                -- Nothing to sync: no step and no barrier.
+                if opts.isSynced() then opts.onClick() else RecordApply(allBtn, "All", opts, opts.onClick) end
+            end
+            -- White border flash on all targets
+            local targets = opts.flashTargets
+            if targets then
+                if type(targets) == "function" then targets = targets() end
+                for _, f in ipairs(targets) do PlayWhiteFlash(f) end
+            end
+        end)
+
+        -- ----------------------------------------------------------------
+        --  "Apply to Multiple" button scripts
+        -- ----------------------------------------------------------------
+        if multiBtn then
+            multiBtn:SetScript("OnClick", function()
+                BuildMultiApplyDropdown(multiBtn, opts.multiApply, opts.flashTargets, opts)
+            end)
+            -- The menu hangs from this link and applies this row's setting: when the link
+            -- goes (a page pass dresses it again or drops it, the values synced, the panel
+            -- closed or folded), the menu it opened closes with it.
+            multiBtn:SetScript("OnHide", function()
+                local menu = ma.menu
+                if menu and ma.anchor == multiBtn and menu:IsShown() then menu:Hide() end
+            end)
+        end
     end
 
     -- ----------------------------------------------------------------
@@ -798,8 +822,11 @@ local function BuildSyncIcon(opts)
     --  The hook and its deferred checks act only while this link's frames are still in the dress they made
     --  (options page pool: a rebuild in between resets them and may dress them for another row).
     -- ----------------------------------------------------------------
+    -- The frame that carries the dress: the slot's hit frame, or the link's own
+    -- button when the gate stays open.
+    local dressFrame, dressGen
     local function Redressed()
-        return PoolGen(applyBtn) ~= dressGen or PoolIsIdle(applyBtn)
+        return PoolGen(dressFrame) ~= dressGen or PoolIsIdle(dressFrame)
     end
 
     -- ----------------------------------------------------------------
@@ -812,7 +839,7 @@ local function BuildSyncIcon(opts)
     -- ----------------------------------------------------------------
     if hoverGate then
         local hoverTarget = 0
-        local hoverFrame = CreateFrame("Frame", nil, region)
+        local hoverFrame
         local function HoverStep(self, dt)
             local dir = hoverTarget > hoverState and 1 or -1
             hoverState = hoverState + dir * (dt / HOVER_DUR)
@@ -824,10 +851,14 @@ local function BuildSyncIcon(opts)
         end
         local function HoverTo(t)
             hoverTarget = t
-            if hoverState ~= t then hoverFrame:SetScript("OnUpdate", HoverStep) end
+            if hoverState == t then return end
+            MakeLink()
+            if not hoverFrame then hoverFrame = CreateFrame("Frame", nil, region) end
+            hoverFrame:SetScript("OnUpdate", HoverStep)
         end
 
         local hit = CreateFrame("Frame", nil, region)
+        dressFrame, dressGen = hit, PoolGen(hit)
         hit:SetAllPoints(region)
         hit:SetFrameLevel(region:GetFrameLevel() + HOVER_LEVEL)
         hit:SetMouseClickEnabled(false)
@@ -879,11 +910,15 @@ local function BuildSyncIcon(opts)
             linger.set = SetLinger
             lingering = true
             hoverState, hoverTarget = 1, 1
-            ApplyState(animState)
+            MakeLink()
         end
+    else
+        MakeLink()
+        dressFrame, dressGen = applyBtn, PoolGen(applyBtn)
     end
     EllesmereUI.RegisterWidgetRefresh(function()
-        if Redressed() then return end
+        -- Not built yet: the link reads its state as it is built.
+        if not applyBtn or Redressed() then return end
         -- Re-color accent in case it changed
         local r, g, b = EllesmereUI.GetAccentColor()
         prefixText:SetTextColor(1, 1, 1, 0.65)
@@ -937,8 +972,6 @@ local function BuildSyncIcon(opts)
 
         AnimateTo(target)
     end)
-
-    return applyBtn
 end
 
 EllesmereUI.BuildSyncIcon       = BuildSyncIcon

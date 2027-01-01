@@ -42,6 +42,12 @@ local goldEventFrame
 -- Account-level store shared with Bags: EllesmereUI.GetGoldLedger() (EllesmereUI_GoldLedger.lua).
 local GL = EllesmereUI.GetGoldLedger()
 
+-- Drop a character the player no longer has (renamed, deleted, transferred).
+local function GoldForgetCharacter(key)
+    GL.Forget(key)
+    for gi in pairs(goldInstances) do gi:QueueRefresh() end
+end
+
 -- The tooltip roster: `keys` holds store keys sorted richest first. Past
 -- `maxRows` rows the rest are left out unless `all` is set (Shift held); the
 -- live character (`selfKey`) always shows. The shown rows go under the realm
@@ -70,6 +76,17 @@ local function GoldRosterByRealm(store, keys, all, selfKey, maxRows)
     return realms, byRealm, hiddenRows
 end
 
+-- Every character and the warbank figure gone, as the Bags gold button's reset
+-- does (a list holding characters that never update, from another account):
+-- this character and the warbank are recorded again at once, the others when
+-- they next log in.
+local function GoldResetAll()
+    GL.Reset()
+    GL.RecordCharacter()
+    GL.RecordWarband()
+    for gi in pairs(goldInstances) do gi:QueueRefresh() end
+end
+
 -- Ledger callback, after it recorded. `money` is the live balance for character events (nil for warband ones or an unusable read, which the ledger refuses, so session math only ever sees numbers).
 local function GoldOnMoney(_, money)
     if money and goldLedger.lastMoney then
@@ -83,7 +100,24 @@ local function GoldOnMoney(_, money)
     end
 end
 
-local function GoldOnEvent(_, event)
+-- General-purpose bags only (family 0), like the Bags block: a quiver, soul
+-- bag or profession bag cannot take ordinary loot.
+local function GetFreeBagSlots()
+    local free = 0
+    for i = 0, 4 do
+        local n, family = C_Container.GetContainerNumFreeSlots(i)
+        if n and (not family or family == 0) then free = free + n end
+    end
+    return free
+end
+
+local function GoldOnEvent(_, event, cvar)
+    if event == "CVAR_UPDATE" then
+        if cvar == "colorblindMode" then
+            for gi in pairs(goldInstances) do gi:QueueRefresh() end
+        end
+        return
+    end
     if event == "TOKEN_MARKET_PRICE_UPDATED" then
         if C_WowTokenPublic and C_WowTokenPublic.GetCurrentMarketPrice then
             local price = C_WowTokenPublic.GetCurrentMarketPrice()
@@ -92,8 +126,15 @@ local function GoldOnEvent(_, event)
         end
         return
     end
+    -- BAG_UPDATE_DELAYED: the bags matter only to a block that shows the free
+    -- slot count, and only when it differs from the painted one.
+    local free
     for gi in pairs(goldInstances) do
-        gi:QueueRefresh()
+        local s = gi.cfg.settings
+        if s and s.showBagSpace == true then
+            free = free or GetFreeBagSlots()
+            if free ~= gi.paintedFree then gi:QueueRefresh() end
+        end
     end
 end
 
@@ -103,8 +144,9 @@ local function UpdateGoldEvents()
             goldEventFrame = CreateFrame("Frame")
             goldEventFrame:SetScript("OnEvent", GoldOnEvent)
         end
-        goldEventFrame:RegisterEvent("BAG_UPDATE")
+        goldEventFrame:RegisterEvent("BAG_UPDATE_DELAYED")
         goldEventFrame:RegisterEvent("TOKEN_MARKET_PRICE_UPDATED")
+        goldEventFrame:RegisterEvent("CVAR_UPDATE")
         GL.Register("databars-gold", GoldOnMoney)
     else
         if goldEventFrame then goldEventFrame:UnregisterAllEvents() end
@@ -132,17 +174,6 @@ local function GoldCount(inst, fs, money, side, col, sm, ci, ab, fe)
     K.CountPaint(r, "gold", GoldText(money, side, col, sm, ci, ab, fe), GoldCountText)
 end
 
--- General-purpose bags only (family 0), like the Bags block: a quiver, soul
--- bag or profession bag cannot take ordinary loot.
-local function GetFreeBagSlots()
-    local free = 0
-    for i = 0, 4 do
-        local n, family = C_Container.GetContainerNumFreeSlots(i)
-        if n and (not family or family == 0) then free = free + n end
-    end
-    return free
-end
-
 ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
@@ -153,12 +184,19 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     -- Coin Colored is the gold block's default text mode (white numbers,
     -- coin-tinted g/s/c letters), FORCED once onto existing blocks whatever
     -- mode they were on; the marker makes every later swatch choice stick.
-    -- In the factory so every profile/import converges when its block builds.
-    if not blockCfg.coinForced then
+    -- Here and in Rebind, so every profile/import converges when a block takes it.
+    local function ForceCoinOnce()
+        if blockCfg.coinForced then return end
         blockCfg.coinForced = true
         blockCfg.useCoinColor = true
         blockCfg.useClassColor = nil
         blockCfg.useAccentColor = nil
+    end
+    ForceCoinOnce()
+
+    function inst:Rebind(b)
+        blockCfg, self.cfg = b, b
+        ForceCoinOnce()
     end
 
     local function D() return blockCfg.settings or {} end
@@ -224,8 +262,10 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         end
 
         if dg.showBagSpace == true then
-            bagText:SetText("(" .. GetFreeBagSlots() .. ")"); bagText:Show()
+            self.paintedFree = GetFreeBagSlots()
+            bagText:SetText("(" .. self.paintedFree .. ")"); bagText:Show()
         else
+            self.paintedFree = nil
             bagText:Hide()
         end
 
@@ -346,7 +386,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         local ci = D().coinIcons == true
         -- Show Tooltip Data checklist: each section defaults ON.
         local showSession = D().tipSession ~= false
-        -- Account gold tracking (Bags options) only covers the character roster and warbank; the session record needs no ledger writes.
+        -- Account gold tracking (the shared switch) only covers the character roster and warbank; the session record needs no ledger writes.
         local tracking    = GL.IsTracking()
         local showChars   = D().tipCharacters ~= false and tracking
         local showToken   = D().tipToken ~= false
@@ -370,12 +410,12 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         -- unlisted: stored characters the roster leaves out (the hint offers them all)
         local charCount, unlisted = 0, 0
         if showChars then
-            local store = GL.Chars()
-            -- characters from Syndicator, by its Name-Realm key
+            local store = GL.FactionChars(GL.Chars())
+            -- The list holds store KEYS (GUIDs): a delete needs the key, and the entry itself does not carry one.
             local selfKey = GL.CharKey()
-            -- Roster shows only balances above 10,000 gold (copper threshold) plus the live char; filtered chars still count into the total.
+            -- Roster shows only balances above 10,000 gold (copper threshold) plus the live char; the total includes every faction-matched character.
             -- WoW Forever has no floor: its vanilla balances rarely come near one.
-            -- Hovered with Shift held, it shows every character, with no floor and no row cap.
+            -- Hovered with Shift held, it shows every character, with no floor and no row cap, so any one can be removed.
             local all = IsShiftKeyDown()
             local minCopper = 10000 * 10000
             local noFloor = all or EllesmereUI.IS_FOREVER
@@ -415,7 +455,15 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
                         end
                         local label = char.name or "?"
                         local tokens = ns.MoneyTokens(char.money, sm, ci, true)
-                        ns.Tip_AddColumns(label, tokens, cr, cg, cb)
+                        -- Every row gets the same hover affordance; the live character's
+                        -- click is inert (it re-saves on every money event, so a delete returns instantly).
+                        ns.Tip_AddClickableColumns(label, tokens, function(mouseButton)
+                            if key == selfKey then return end
+                            if mouseButton ~= "LeftButton" then return end
+                            if not (IsControlKeyDown() and IsAltKeyDown()) then return end
+                            GoldForgetCharacter(key)
+                            ns.Tip_Hide(goldButton)
+                        end, cr, cg, cb)
                     end
                 end
                 if hiddenRows > 0 then
@@ -425,7 +473,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             end
             -- Warbank rides the character list as its final row, no separator under a single realm:
             -- it reads as one more entry. Under several realms a blank line sets it apart, since it
-            -- belongs to none of them. Live when readable, otherwise Syndicator's.
+            -- belongs to none of them. Live when readable, otherwise the ledger's last known balance.
             local wbank = GL.WarbandMoney()
             if wbank and wbank > 0 then
                 if realmCount > 1 then ns.Tip_AddLine(" ") end
@@ -436,9 +484,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             ns.Tip_AddDouble(L["TOTAL"], ns.FormatMoney(total, true, sm, ci), ar, ag, ab, 1, 1, 1)
         elseif not tracking and D().tipCharacters ~= false then
             ns.Tip_AddLine(" ")
-            local why = GL.Available() and EllesmereUI.L("Account gold tracking is disabled")
-                or EllesmereUI.L("Requires the Syndicator addon.")
-            ns.Tip_AddLine(why, 0.6, 0.6, 0.6)
+            ns.Tip_AddLine(EllesmereUI.L("Account gold tracking is disabled"), 0.6, 0.6, 0.6)
         end
         if showToken and goldLedger.tokenPrice and goldLedger.tokenPrice > 0 then
             ns.Tip_AddLine(" ")
@@ -448,6 +494,12 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         ns.Tip_AddDouble(L["LEFT_CLICK"],       L["OPEN_BAGS"],       1, 1, 1, ar, ag, ab)
         ns.Tip_AddDouble(L["RIGHT_CLICK"],      L["OPEN_CURRENCIES"], 1, 1, 1, ar, ag, ab)
         ns.Tip_AddDouble(L["CTRL_RIGHT_CLICK"], L["RESET_SESSION"],   1, 1, 1, ar, ag, ab)
+        if showChars then
+            ns.Tip_AddDouble(L["CTRL_SHIFT_RIGHT_CLICK"], L["RESET_ALL_DATA"], 1, 1, 1, ar, ag, ab)
+        end
+        if charCount > 1 then
+            ns.Tip_AddDouble(L["CTRL_ALT_LEFT_CLICK"], L["REMOVE_CHARACTER"], 1, 1, 1, ar, ag, ab)
+        end
         if unlisted > 0 then
             ns.Tip_AddDouble(L["SHIFT_HOVER"], L["SHOW_EVERY_CHARACTER"], 1, 1, 1, ar, ag, ab)
         end
@@ -455,11 +507,22 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     end)
     goldButton:SetScript("OnLeave", function()
         mouseOver = false
+        -- The character rows are clickable, so the tooltip has to survive the cursor leaving the block to be reachable at all.
         ns.Tip_HideUnlessInteractive(goldButton)
         inst:Refresh()
     end)
     goldButton:SetScript("OnClick", function(_, button)
-        if IsControlKeyDown() and button == "RightButton" then
+        if button == "RightButton" and IsControlKeyDown() and IsShiftKeyDown() then
+            ns.Tip_Hide(goldButton)
+            EllesmereUI:ShowConfirmPopup({
+                title = "Reset Gold Data",
+                message = "Clear the gold of every character and the warbank? This character and the warbank are recorded again at once, the others when they next log in.",
+                confirmText = "Reset",
+                cancelText = "Cancel",
+                outsidePanel = true,
+                onConfirm = GoldResetAll,
+            })
+        elseif IsControlKeyDown() and button == "RightButton" then
             goldLedger.profit = 0; goldLedger.spent = 0
             inst:Refresh()
             -- The tooltip stays up through the click: drawn again, it shows the
@@ -479,7 +542,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     function inst:Enable()
         content:Show()
         if goldLedger.lastMoney == nil then
-            goldLedger.lastMoney = GL.Money()
+            goldLedger.lastMoney = GL.RecordCharacter()
             goldLedger.profit = 0
             goldLedger.spent = 0
         end

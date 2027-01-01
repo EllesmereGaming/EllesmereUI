@@ -76,6 +76,48 @@ local function PVal(key)
     return d and d[key]
 end
 
+local auraOffsets
+local Positions = {}
+
+function ns.NP_AuraPosition(db, kind)
+    local positions = db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and db.auraPositionOffsets
+    local offset = type(positions) == "table" and positions[kind]
+    if type(offset) ~= "table" then return 0, 0 end
+    local x, y = offset.x, offset.y
+    if type(x) ~= "number" or type(y) ~= "number"
+        or not (x >= -500 and x <= 500 and y >= -500 and y <= 500) then return 0, 0 end
+    return x, y
+end
+
+local function AuraOffset(kind)
+    local offset = auraOffsets and auraOffsets[kind]
+    if offset then return offset.x, offset.y end
+    return 0, 0
+end
+
+-- Cache only clean profile offsets. Compare values so a profile swap or import
+-- reanchors the active plates even when the slot settings are identical.
+local function RefreshAuraOffsets(db)
+    db = db or ns.NP_GetProfile()
+    if not auraOffsets and not (db and db.independentAuraPositions == true) then return false end
+    local changed = false
+    for _, kind in ipairs(KINDS) do
+        local x, y = ns.NP_AuraPosition(db, kind)
+        local oldX, oldY = AuraOffset(kind)
+        if x ~= oldX or y ~= oldY then changed = true end
+    end
+    if not changed then return false end
+    auraOffsets = nil
+    for _, kind in ipairs(KINDS) do
+        local x, y = ns.NP_AuraPosition(db, kind)
+        if x ~= 0 or y ~= 0 then
+            auraOffsets = auraOffsets or {}
+            auraOffsets[kind] = { x = x, y = y }
+        end
+    end
+    return true
+end
+
 ------------------------------------------------------------------------------
 -- Styles. Duration text = our formatter-driven FontString styled like the
 -- legacy cooldown countdown text; stacks mirror the legacy count strings.
@@ -629,6 +671,10 @@ function ns.NPF_FP()
     -- correctness bug -- toggling MINE must not no-op the reload).
     ListPart("na", ns.NPF_IncludeAny("debuff"))
     ListPart("cna", ns.NPF_IncludeAny("cc"))
+    -- One Icon per Spell moves the any-caster ids between npinc and their own
+    -- groups. Marked only while off, so a default print stays.
+    if not ns.NPF_OneIcon("debuff") then parts[#parts + 1] = "o1" end
+    if not ns.NPF_OneIcon("cc") then parts[#parts + 1] = "co1" end
     return table.concat(parts, ";")
 end
 
@@ -692,6 +738,18 @@ function ns.NPF_IncludeAny(side)
     local key = (side == "cc") and "ccIncludeAnyCaster" or "includeAnyCaster"
     if not t[key] then t[key] = {} end
     return t[key]
+end
+
+-- One Icon per Spell (Tracked Auras popup switch, per side; unset = on): each
+-- included spell shown from any caster renders through a single-frame group of
+-- its own ("npinc1:<id>", the Blood Plague way below) instead of npinc, so
+-- several casters' copies show once.
+function ns.NPF_OneIconKey(side)
+    return (side == "cc") and "ccIncludeOneIcon" or "includeOneIcon"
+end
+function ns.NPF_OneIcon(side)
+    local t = ns.NPF_Root()
+    return not (t and t[ns.NPF_OneIconKey(side)] == false)
 end
 
 -- Debuffs the player can stack MANY copies of on one target under one spell
@@ -905,6 +963,32 @@ local function NPF_ApplyContainer(container, kindKey, styleKey, cap)
             end
         end
     end
+    -- One Icon per Spell (ns.NPF_OneIcon): each any-caster included id gets a
+    -- single-frame group of its own ("npinc1:<id>", the engine keeps its top
+    -- sorted candidate) and npinc parks (incm cleared for it below). NPF_Cand
+    -- already keeps every other group off the included ids.
+    local incm, incmm = NPF_ActiveIncludes(side)
+    if incm and ns.NPF_OneIcon(side) then
+        for id in pairs(incm) do
+            local gkey = "npinc1:" .. id
+            wanted[gkey] = true
+            if not declared[gkey] then
+                AK.AddGroupToContainer(container, {
+                    key = gkey, filter = { "HARMFUL", "INCLUDE_NAME_PLATE_ONLY" },
+                    maxFrameCount = 1,
+                    candidateFilters = { includeSpellIDs = { [id] = true } },
+                    sortMethod = SORT_IMPORTANT, style = styleKey,
+                    layout = { elementWidth = 24, elementHeight = 24,
+                               elementSpacing = 4, lineSpacing = 4 },
+                })
+                declared[gkey] = true
+                declaredNew = true
+            else
+                EllesmereUI.AuraKit.SetGroupCap(container, gkey, 1)
+            end
+        end
+        incm = nil
+    end
     for gkey in pairs(declared) do
         if gkey ~= "npinc" and gkey ~= "npincmine" and not wanted[gkey] then
             EllesmereUI.AuraKit.SetGroupCap(container, gkey, 0)
@@ -929,7 +1013,6 @@ local function NPF_ApplyContainer(container, kindKey, styleKey, cap)
     -- whether any entry is active. Two groups because caster scope lives
     -- in the filter STRING (fixed at declaration): npinc = any caster,
     -- npincmine = PLAYER token for entries flagged Only My Casts.
-    local incm, incmm = NPF_ActiveIncludes(side)
     if incm and not declared.npinc then
         AK.AddGroupToContainer(container, {
             key = "npinc", filter = { "HARMFUL", "INCLUDE_NAME_PLATE_ONLY" },
@@ -965,6 +1048,10 @@ local function NPF_ApplyContainer(container, kindKey, styleKey, cap)
         end
         EllesmereUI.AuraKit.SetGroupCap(container, "npincmine", incmm and cap or 0)
     end
+    -- A new group carries the declaration's placeholder sizing until an anchor
+    -- pass reaches it, and that pass skips containers whose layout stamp is
+    -- current, so drop the stamp (as NPB.Apply does).
+    if declaredNew then container._npcGeoGen = nil end
     -- One parse covers every group declared this pass. Only for containers
     -- bound to a live unit (BindContainer's stamp): at pool build the unit
     -- is "none" and the attach-time SetUnit/UpdateAllAuras pair owns it.
@@ -1086,6 +1173,30 @@ local function BuffCand()
     return { isStealable = true }
 end
 
+-- Frame caps of the buff groups: Magic (every dispellable buff while unsplit),
+-- non-Magic, plain. Unset = 4 per group. A picked Max Buffs is dealt out one
+-- slot at a time: the type the player can dispel, the other type, plain.
+local function BuffCaps()
+    local split = NPB.Split()
+    local plain = BuffFilterPlain() ~= nil
+    local total = PVal("maxBuffs")
+    if not total then return 4, split and 4 or 0, plain and 4 or 0 end
+    local groups = 1 + (split and 1 or 0) + (plain and 1 or 0)
+    local first = math.ceil(total / groups)
+    local plainCap = plain and math.floor(total / groups) or 0
+    if not split then return first, 0, plainCap end
+    local second = total - first - plainCap
+    local magic, enrage = ns.GetOffensiveDispelTypes()
+    if enrage and not magic then return second, first, plainCap end
+    return first, second, plainCap
+end
+
+-- The most enemy buffs a plate shows now (the Max Buffs slider).
+function ns.NPC_MaxBuffs()
+    local magic, other, plain = BuffCaps()
+    return magic + other + plain
+end
+
 local function AddBundleDebuffs(b)
     b.containers.debuffs = BundleContainer(b, "debuffs", {
         key = "np",
@@ -1105,6 +1216,7 @@ end
 -- candidate differs.
 function NPB.GlowSpec(idx)
     local styleKey = (idx == 2) and "np:buffs2" or "np:buffs"
+    local glow1, glow2 = BuffCaps()
     local cand
     if NPB.Split() then
         cand = (idx == 2) and NPB.NONMAGIC or NPB.MAGIC
@@ -1114,7 +1226,7 @@ function NPB.GlowSpec(idx)
     return {
         key = (idx == 2) and "np2" or "np",
         filter = BuffFilterGlow(),
-        maxFrameCount = 4,
+        maxFrameCount = (idx == 2) and glow2 or glow1,
         sortMethod = SORT_IMPORTANT,
         candidateFilters = cand,
         style = styleKey,
@@ -1149,8 +1261,17 @@ function NPB.Apply(container)
         -- the next SetUnit unless this container is asked to re-parse now.
         if container._npcBoundUnit then container:UpdateAllAuras() end
     elseif container._npbSplit then
-        EllesmereUI.AuraKit.SetGroupCap(container, "np2", split and 4 or 0)
+        local _, glow2 = BuffCaps()
+        EllesmereUI.AuraKit.SetGroupCap(container, "np2", glow2)
     end
+end
+
+-- The dispel split ends in restricted content, where group "np" gets more of Max
+-- Buffs and its buttons refuse the glow: dressed here, before the split's lower cap.
+function NPB.WarmGlow(container)
+    local total = PVal("maxBuffs")
+    if not (total and NPB.Split()) then return end
+    EllesmereUI.AuraKit.SetGroupCap(container, "np", math.ceil(total / (BuffFilterPlain() and 2 or 1)))
 end
 
 local function AddBundleBuffs(b)
@@ -1167,17 +1288,20 @@ local function AddBundleBuffs(b)
         plainDecl = { "HELPFUL", "INCLUDE_NAME_PLATE_ONLY" }
         if DISPELLABLE then plainDecl[#plainDecl + 1] = "!" .. DISPELLABLE end
     end
+    local _, _, plainCap = BuffCaps()
     local specs = { NPB.GlowSpec(1) }
     if NPB.Split() then specs[#specs + 1] = NPB.GlowSpec(2) end
     specs[#specs + 1] = {
         key = "npnb",
         filter = plainDecl,
-        maxFrameCount = plainToks and 4 or 0,
+        maxFrameCount = plainCap,
         sortMethod = SORT_IMPORTANT,
         style = "np:buffsplain",
         layout = { elementWidth = 24, elementHeight = 24, elementSpacing = 4, lineSpacing = 4, layoutIndex = 3 },
     }
     b.containers.buffs = BundleContainer(b, "buffs", specs)
+    NPB.WarmGlow(b.containers.buffs)
+    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", specs[1].maxFrameCount)
     if #specs > 2 then b.containers.buffs._npbSplit = true end
 end
 
@@ -1406,6 +1530,154 @@ local function AnchorNPContainer(container, kind, plate, slotVal)
     ns.NP_CoreChain(plate, slotVal)
 end
 
+Positions.anchorOff = AnchorNPContainer
+function Positions.Buildanchor()
+return function(container, kind, plate, slotVal)
+    if not container then return end
+    container:ClearAllPoints()
+    if not slotVal or slotVal == "none" then
+        container:SetShown(false)
+        return
+    end
+    container:SetShown(kind ~= "buffs" or container._npcAttackable ~= false)
+
+    local size = NPSize(kind)
+    local height = NPHeight(kind, size)
+    local spacing = (ns.GetAuraSpacing and ns.GetAuraSpacing(kind == "cc" and "ccs" or kind)) or 4
+    local dx, dy = 0, 0
+    if auraOffsets then dx, dy = AuraOffset(kind) end
+    local elPos = ns.NP_ElementPositions
+    local prof = ns.NP_GetProfile and ns.NP_GetProfile()
+    local explicitGrowth = elPos and elPos.HasExplicitGrowth and elPos.HasExplicitGrowth(prof, kind)
+    local growth = (elPos and elPos.ElementGrowth)
+        and elPos.ElementGrowth(prof, kind, slotVal)
+        or (PVal(slotVal .. "SlotGrowth") or (slotVal == "topleft" and "left" or "right"))
+    local anchorPoint, gH, gV, rowWidth
+    if slotVal == "top" then
+        container:SetPoint("BOTTOM", plate.health, "TOP", dx, dy)
+        anchorPoint, gH, gV = "BOTTOMLEFT", "RIGHT", "UP"
+    elseif slotVal == "bottom" then
+        container:SetPoint("TOP", plate.health, "BOTTOM", dx, dy)
+        anchorPoint, gH, gV = "TOPLEFT", "RIGHT", "DOWN"
+    elseif slotVal == "left" then
+        container:SetPoint("BOTTOMRIGHT", plate.health, "BOTTOMLEFT", dx, dy)
+        anchorPoint, gH, gV = "BOTTOMRIGHT", "LEFT", "UP"
+    elseif slotVal == "right" then
+        container:SetPoint("BOTTOMLEFT", plate.health, "BOTTOMRIGHT", dx, dy)
+        anchorPoint, gH, gV = "BOTTOMLEFT", "RIGHT", "UP"
+    elseif slotVal == "topleft" or slotVal == "topright" then
+        local corner = (slotVal == "topleft") and "BOTTOMLEFT" or "BOTTOMRIGHT"
+        local healthCorner = (slotVal == "topleft") and "TOPLEFT" or "TOPRIGHT"
+        container:SetPoint(corner, plate.health, healthCorner, dx, dy)
+        anchorPoint = corner
+        if growth == "up" then
+            gH = (slotVal == "topleft") and "RIGHT" or "LEFT"
+            gV, rowWidth = "UP", size + 0.4
+        else
+            gH, gV = (growth == "left") and "LEFT" or "RIGHT", "UP"
+        end
+    else
+        container:SetShown(false)
+        return
+    end
+    if explicitGrowth and slotVal ~= "topleft" and slotVal ~= "topright" then
+        if growth == "up" then
+            gH = (slotVal == "left") and "LEFT" or "RIGHT"
+            gV, rowWidth = "UP", size + 0.4
+        elseif growth == "left" then
+            gH, gV, rowWidth = "LEFT", (slotVal == "bottom") and "DOWN" or "UP", nil
+        else
+            gH, gV, rowWidth = "RIGHT", (slotVal == "bottom") and "DOWN" or "UP", nil
+        end
+    end
+    container._npcPush = 0
+
+    -- Active cast lockout: the lockout icon holds the CC row's first position, so the
+    -- CC container chains off its far edge instead of the health anchor (top/bottom
+    -- rows trade their centering for the lockout's few seconds -- accepted).
+    if kind == "cc" then
+        local lk = plate.npcLockout
+        if lk and lk:IsShown() then
+            container:ClearAllPoints()
+            if explicitGrowth or slotVal == "topleft" or slotVal == "topright" then
+                if growth == "up" then
+                    local side = (slotVal == "topleft" or slotVal == "left") and "LEFT" or "RIGHT"
+                    container:SetPoint("BOTTOM" .. side, lk, "TOP" .. side, 0, spacing)
+                elseif growth == "left" then
+                    container:SetPoint("BOTTOMRIGHT", lk, "BOTTOMLEFT", -spacing, 0)
+                else
+                    container:SetPoint("BOTTOMLEFT", lk, "BOTTOMRIGHT", spacing, 0)
+                end
+            elseif slotVal == "left" then
+                container:SetPoint("BOTTOMRIGHT", lk, "BOTTOMLEFT", -spacing, 0)
+            else -- top, bottom, right: chain rightward
+                container:SetPoint("BOTTOMLEFT", lk, "BOTTOMRIGHT", spacing, 0)
+            end
+        end
+    end
+
+    -- Everything below derives from slot/geometry settings alone (never
+    -- from the plate), so a bundle whose stamp matches the current layout
+    -- generation already carries this exact engine state from its last
+    -- attach -- skip the setters (plate churn re-attaches bundles
+    -- constantly; unconditional re-drives were per-spawn dirty marks).
+    if container._npcGeoGen ~= geoGen or container._npcSlotVal ~= slotVal then
+        container._npcGeoGen = geoGen
+        container._npcSlotVal = slotVal
+
+        AK.SetContainerAnchor(container, anchorPoint)
+        AK.SetContainerGrowth(container, FlowDir(gH), FlowDir(gV))
+        AK.SetContainerRowWidth(container, rowWidth)
+        local gLayout = {
+            elementWidth = size, elementHeight = height,
+            elementSpacing = spacing, lineSpacing = spacing,
+        }
+        -- A layout replaces the group's whole layout, its layoutIndex too: the
+        -- buff row's groups keep their row order (Magic, enrages, plain; see
+        -- NPB.GlowSpec) through every pass.
+        local buffs = kind == "buffs"
+        if buffs then gLayout.layoutIndex = 1 end
+        container:SetAuraGroupLayout("np", gLayout)
+        -- The buff row's non-Magic glow group shares the row's element sizing.
+        if container._npbSplit then
+            gLayout.layoutIndex = 2
+            container:SetAuraGroupLayout("np2", gLayout)
+        end
+        -- So does its plain remainder group (always declared on the buff row).
+        if buffs then
+            gLayout.layoutIndex = 3
+            container:SetAuraGroupLayout("npnb", gLayout)
+            gLayout.layoutIndex = nil
+        end
+        -- NPF record groups share the row's element sizing.
+        if container._npfGroups then
+            for gkey in pairs(container._npfGroups) do
+                container:SetAuraGroupLayout(gkey, gLayout)
+            end
+        end
+
+        -- Aura tier of the flattened plate render order (text 900 > auras 800),
+        -- honoring per-element Raise Strata override in Independent mode.
+        local raise
+        if elPos and elPos.ElementRaiseStrata then
+            raise = elPos.ElementRaiseStrata(prof, kind)
+        else
+            raise = ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(slotVal)
+        end
+        container:SetFrameStrata(raise and "HIGH" or "MEDIUM")
+        container:SetFrameLevel(800)
+    end
+
+    -- Elements sharing the slot: with the row at its own spot, the chain places them (and
+    -- the row itself, unless it is the slot's first shown element). One count for a slot
+    -- that holds nothing else.
+    ns.NP_CoreChain(plate, slotVal)
+    if elPos and elPos.Anchors and elPos.Anchors.ApplyAuraContainer then
+        elPos.Anchors.ApplyAuraContainer(plate, container, kind, prof)
+    end
+end
+end
+
 -- Cast-lockout pseudo-aura (kick lockout displayed as a CC icon): armed by
 -- the core's cast machinery (ShowCastLockout -- readable, cast-driven, no
 -- aura reads), rendered here since the legacy CC row is gone. The frame is
@@ -1438,6 +1710,27 @@ local function PositionLockout(plate, f, slotVal)
         local hc = (slotVal == "topleft") and "TOPLEFT" or "TOPRIGHT"
         f:SetPoint(corner, plate.health, hc, xOff, debuffY + cpPush + ns.NP_TopCornerLift(slotVal) + yOff)
     end
+end
+
+Positions.lockoutOff = PositionLockout
+function Positions.Buildlockout()
+return function(plate, f, slotVal)
+    f:ClearAllPoints()
+    local dx, dy = AuraOffset("cc")
+    if slotVal == "top" then
+        f:SetPoint("BOTTOM", plate.health, "TOP", dx, dy)
+    elseif slotVal == "bottom" then
+        f:SetPoint("TOP", plate.health, "BOTTOM", dx, dy)
+    elseif slotVal == "left" then
+        f:SetPoint("BOTTOMRIGHT", plate.health, "BOTTOMLEFT", dx, dy)
+    elseif slotVal == "right" then
+        f:SetPoint("BOTTOMLEFT", plate.health, "BOTTOMRIGHT", dx, dy)
+    elseif slotVal == "topleft" then
+        f:SetPoint("BOTTOMLEFT", plate.health, "TOPLEFT", dx, dy)
+    elseif slotVal == "topright" then
+        f:SetPoint("BOTTOMRIGHT", plate.health, "TOPRIGHT", dx, dy)
+    end
+end
 end
 
 ------------------------------------------------------------------------------
@@ -1553,6 +1846,13 @@ local function ChainMembers(pos)
     end
     for i = n + 1, #m do m[i] = nil end
     return n
+end
+
+Positions.membersOff = ChainMembers
+function Positions.Buildmembers()
+return function()
+    return 0
+end
 end
 
 -- Whether the slot holds two or more members (the chain places its elements).
@@ -1728,6 +2028,11 @@ local function ChainPlaceAfter(plate, pos, i, j, prev, s, dir, sp)
             c:SetPoint("BOTTOMLEFT", lead, "BOTTOMRIGHT", sp, 0)
         end
     end
+end
+
+Positions.chainOff = ChainPlaceAfter
+function Positions.Buildchain()
+    return Positions.chainOff
 end
 
 -- One pass over the plate's shown members of the slot (Chain.busy set: the passes it
@@ -1956,6 +2261,36 @@ function ns.NPC_SideRow(plate, side, a0, a1)
     return b.containers[kind], y or 0, (NPHeight(kind, NPSize(kind)))
 end
 
+Positions.sideOff = ns.NPC_SideRow
+function Positions.Buildside()
+return function()
+    return nil
+end
+end
+
+-- Independent Element Positions' Automatic target arrows: this plate's shown aura row in
+-- side's slot, beside the bar (not anchored to another element), that meets the arrows'
+-- span a0..a1 over the bar's bottom, with its bottom over the bar's bottom; the first in
+-- Slot Based's order. Only the arrows ask (the Kick Tracker keeps NPC_SideRow, off under
+-- Independent).
+local ARROW_ROWS = { "debuffs", "buffs", "cc" }
+function ns.NPC_ArrowSideRow(plate, side, a0, a1)
+    local b = active[plate]
+    local elPos = ns.NP_ElementPositions
+    if not (b and elPos and elPos.ArrowRowMeets) then return nil end
+    local prof = ns.NP_GetProfile and ns.NP_GetProfile()
+    local ds, bs, cs = ns.GetAuraSlots()
+    for i = 1, 3 do
+        local kind = ARROW_ROWS[i]
+        local slotVal = (i == 1 and ds) or (i == 2 and bs) or cs
+        if IsSideRow(b, kind, slotVal, side) then
+            local meets, y = elPos.ArrowRowMeets(prof, kind, side, a0, a1, (NPHeight(kind, NPSize(kind))))
+            if meets then return b.containers[kind], y end
+        end
+    end
+    return nil
+end
+
 -- Whether the full-size spell icon's push on a side row moved since AnchorNPContainer last
 -- placed it (container._npcPush).
 local function SidePushMoved(c, kind, key, plate, side)
@@ -1997,12 +2332,18 @@ local waiting = setmetatable({}, { __mode = "k" })
 
 local function ServiceWaiting()
     for plate in pairs(waiting) do
+        -- A plate that just appeared may have taken the bundle first: the rest keep waiting.
+        if #pool == 0 then return end
         waiting[plate] = nil
-        if plate.unit and #pool > 0 then
+        if plate.unit then
             ns.NPC_AttachPlate(plate, plate.unit)
         end
-        if #pool == 0 then return end
     end
+end
+
+function ns.NP_GetPlateAuraContainer(plate, kind)
+    local b = active[plate]
+    return b and b.containers and b.containers[kind] or nil
 end
 
 function ns.NPC_AttachPlate(plate, unit)
@@ -2199,9 +2540,21 @@ local function GeoFP()
         ns.NP_TopCornerLift("topleft"), ns.NP_TopCornerLift("topright"),
         -- Raise Strata feeds the (generation-guarded) layout pass, so its
         -- toggles must flip the geometry fingerprint like everything else.
-        ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(ds) or false,
-        ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(bs) or false,
-        ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(cs) or false,
+        (Positions.enabled and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementRaiseStrata)
+            and ns.NP_ElementPositions.ElementRaiseStrata(ns.NP_GetProfile(), "debuffs")
+            or (ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(ds) or false),
+        (Positions.enabled and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementRaiseStrata)
+            and ns.NP_ElementPositions.ElementRaiseStrata(ns.NP_GetProfile(), "buffs")
+            or (ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(bs) or false),
+        (Positions.enabled and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementRaiseStrata)
+            and ns.NP_ElementPositions.ElementRaiseStrata(ns.NP_GetProfile(), "cc")
+            or (ns.GetSlotRaiseStrata and ns.GetSlotRaiseStrata(cs) or false),
+        (Positions.enabled and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementGrowth)
+            and ns.NP_ElementPositions.ElementGrowth(ns.NP_GetProfile(), "debuffs", ds) or "",
+        (Positions.enabled and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementGrowth)
+            and ns.NP_ElementPositions.ElementGrowth(ns.NP_GetProfile(), "buffs", bs) or "",
+        (Positions.enabled and ns.NP_ElementPositions and ns.NP_ElementPositions.ElementGrowth)
+            and ns.NP_ElementPositions.ElementGrowth(ns.NP_GetProfile(), "cc", cs) or "",
         -- The Core Positions chains (order and spacing per slot) and the other members'
         -- slots: ReanchorActive runs every chain again.
         PVal("topSlotOrder"), PVal("rightSlotOrder"), PVal("leftSlotOrder"),
@@ -2222,7 +2575,7 @@ local function CfgFP()
     -- with the container config rather than with the styles.
     return FP(PVal("maxDebuffs"), PVal("showAllDebuffs"), BuffMode(), NPB.Split(),
         PVal("debuffIncludeCC"), ns.NPF_FP(), PVal("hideBloodPlagueCopies") ~= false,
-        NPF_SunderOn(), BuffDispelByMe())
+        NPF_SunderOn(), BuffDispelByMe(), BuffCaps())
 end
 
 local function ReanchorActive()
@@ -2240,6 +2593,55 @@ local function ReanchorActive()
         end
         ns.PositionArrowsOutsideAuras(plate)
     end
+end
+
+local function SyncCorePositions()
+    Positions.slots = Positions.slots or { "top", "bottom", "left", "right", "topleft", "topright" }
+    for plate in pairs(active) do
+        for _, pos in ipairs(Positions.slots) do
+            local n = ChainMembers(pos)
+            local k = ChainShown(plate, pos, n)
+            if k > 0 then
+                Chain.busy = true
+                local ok, err = pcall(function()
+                    for i = 1, k do ChainPlaceOwn(plate, pos, i) end
+                end)
+                Chain.busy = false
+                if not ok then error(err, 0) end
+                ns.NP_CoreChain(plate, pos)
+            end
+        end
+    end
+end
+
+local function SyncPositions(resetCore)
+    local _, _, cs = ns.GetAuraSlots()
+    for plate in pairs(active) do
+        if cs and cs ~= "none" and plate.npcLockout and plate.npcLockout:IsShown() then
+            PositionLockout(plate, plate.npcLockout, cs)
+        end
+    end
+    if resetCore then SyncCorePositions() end
+    ReanchorActive()
+    local reg = EllesmereUI._ModuleNS
+    local kt = reg and reg.EllesmereUIMythicTimer
+    if kt and kt.KT_RefreshAuraPositions then kt.KT_RefreshAuraPositions() end
+end
+
+function ns.NP_RefreshAuraPositions()
+    local state = ns.NP_PrepareAuraProfile(ns.NP_GetProfile())
+    ns.NP_PublishAuraProfile(state)
+    SyncPositions(state.modeChanged)
+end
+
+function ns.NP_ConfigureAuraProfile()
+    if ns.NPO_CancelAuraPositionEdit then ns.NPO_CancelAuraPositionEdit() end
+    local db = ns.NP_GetProfile()
+    if Positions.enabled == false and Positions.profile == db
+        and not (db and db.independentAuraPositions == true and db.auraPositionSchema == 2) then return end
+    local state = ns.NP_PrepareAuraProfile(db)
+    ns.NP_PublishAuraProfile(state)
+    if state.changed then SyncPositions(state.modeChanged) end
 end
 
 -- Rewires freshly-ensured containers on active plates (attackability,
@@ -2392,7 +2794,13 @@ function ns.NPC_ReloadAll()
                     end
                 end
                 if b.containers.buffs.SetAuraGroupMaxFrameCount then
-                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "npnb", buffFilterPlain and 4 or 0)
+                    local glow1, glow2, plainCap = BuffCaps()
+                    NPB.WarmGlow(b.containers.buffs)
+                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np", glow1)
+                    if b.containers.buffs._npbSplit then
+                        EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "np2", glow2)
+                    end
+                    EllesmereUI.AuraKit.SetGroupCap(b.containers.buffs, "npnb", plainCap)
                 end
             end
             -- NPF record groups + np counts: declares run on the queued,
@@ -2418,6 +2826,61 @@ function ns.NPC_ReloadAll()
         if plate.npcLockout then NPLockoutBorder(plate.npcLockout) end
     end
 end
+
+Positions.reloadOff = ns.NPC_ReloadAll
+function Positions.ReloadIndependent()
+    local state = ns.NP_PrepareAuraProfile(ns.NP_GetProfile())
+    ns.NP_PublishAuraProfile(state)
+    Positions.reloadOff()
+    if state.changed then SyncPositions(state.modeChanged) end
+end
+
+function ns.NP_PrepareAuraProfile(db)
+    local enabled = db and db.independentAuraPositions == true and db.auraPositionSchema == 2 or false
+    if enabled and not Positions.anchorOn then
+        Positions.anchorOn = Positions.Buildanchor()
+        Positions.lockoutOn = Positions.Buildlockout()
+        Positions.chainOn = Positions.Buildchain()
+        Positions.sideOn = Positions.Buildside()
+        Positions.membersOn = Positions.Buildmembers()
+    end
+    local previous = auraOffsets
+    local changed = RefreshAuraOffsets(db)
+    local cache = auraOffsets
+    auraOffsets = previous
+    local ax, ay = ns.NP_AuraPosition(db, "arrows")
+    local kx, ky = ns.NP_AuraPosition(db, "kick")
+    local arrow = (ns.NP_ElementPositions and ns.NP_ElementPositions.PrepareArrowPosition)
+        and ns.NP_ElementPositions.PrepareArrowPosition(enabled, db, ax, ay)
+        or ns.NP_PrepareArrowPosition()
+    return { enabled = enabled, profile = db, cache = cache, arrow = arrow,
+        modeChanged = enabled ~= (Positions.enabled == true),
+        kickX = kx, kickY = ky,
+        members = enabled and Positions.membersOn or Positions.membersOff,
+        changed = changed or enabled ~= Positions.enabled or arrow ~= Positions.arrow
+            or kx ~= Positions.kickX or ky ~= Positions.kickY,
+        anchor = enabled and Positions.anchorOn or Positions.anchorOff,
+        lockout = enabled and Positions.lockoutOn or Positions.lockoutOff,
+        chain = enabled and Positions.chainOn or Positions.chainOff,
+        side = enabled and Positions.sideOn or Positions.sideOff,
+        reload = enabled and Positions.ReloadIndependent or Positions.reloadOff }
+end
+
+function ns.NP_PublishAuraProfile(state)
+    auraOffsets = state.cache
+    ChainMembers = state.members
+    AnchorNPContainer, PositionLockout, ChainPlaceAfter = state.anchor, state.lockout, state.chain
+    ns.NPC_SideRow, ns.NPC_ReloadAll = state.side, state.reload
+    ns.NP_PublishArrowPosition(state.arrow)
+    Positions.enabled, Positions.profile, Positions.arrow = state.enabled, state.profile, state.arrow
+    Positions.kickX, Positions.kickY = state.kickX, state.kickY
+    local reg = EllesmereUI._ModuleNS
+    local kt = reg and reg.EllesmereUIMythicTimer
+    if kt and kt.KT_SetAuraPositionMode then kt.KT_SetAuraPositionMode(state.enabled, state.kickX, state.kickY) end
+    if ns.NP_ElementPositions then ns.NP_ElementPositions.Configure(ns.NP_GetProfile()) end
+end
+
+
 
 -- Colors page edits (swatches, darken, resets, profile switches) all end in
 -- ApplyColorsToOUF. Once a Class-mode aura glow was printed, a changed class
@@ -2495,6 +2958,9 @@ function QueueBundleBuild() -- forward-declared local (pool growth + login build
                 return "again"
             end
             ServiceWaiting()
+            -- A plate that appeared between the two stages takes the bundle without queuing
+            -- one: with no build left to come, a plate still waiting needs its own.
+            if next(waiting) and built == queuedBundles then QueueBundleBuild() end
             if built == POOL_SIZE then ns.NPC_ReloadAll() end
         end, "np:cc+pool")
     end

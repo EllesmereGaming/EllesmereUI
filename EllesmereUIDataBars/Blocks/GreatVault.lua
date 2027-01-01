@@ -306,6 +306,7 @@ end
 ns.BlockFactories.greatvault = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }
 
     local mouseOver = false

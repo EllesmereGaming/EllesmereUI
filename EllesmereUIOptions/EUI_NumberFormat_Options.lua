@@ -35,6 +35,18 @@ for _, t in ipairs(EllesmereUI.NUMBER_FORMAT_TYPES) do
         if t == "health" then TYPES[#TYPES + 1] = "power" end
     end
 end
+-- A standalone build: the types its module writes (EllesmereUI._Offers,
+-- EllesmereUI_Panel.lua; a single one takes no picker), and the custom text
+-- tags' parts only in a module that has them.
+local IS_STANDALONE = EllesmereUI._IS_STANDALONE
+local HAS_TAGS = EllesmereUI._Offers("fullNumbers")
+local HAS_ABSORB = EllesmereUI._Offers("numbers", "absorb") or not IS_STANDALONE
+if IS_STANDALONE then
+    for i = #TYPES, 1, -1 do
+        if not EllesmereUI._Offers("numbers", TYPES[i]) then table.remove(TYPES, i) end
+    end
+    if not HAS_ABSORB then table.remove(FULL_EXAMPLES) end
+end
 
 local TYPE_LABELS = {
     health = "Health", maxHealth = "Max Health", absorb = "Absorb",
@@ -57,6 +69,17 @@ local PRECISION_TIPS = {
         and "Damage Meters and the threat meter. Smart shows three digits (1.23M, 12.3M, 123M)."
         or "Damage Meters and the Mythic+ run summary. Smart shows three digits (1.23M, 12.3M, 123M).",
 }
+if IS_STANDALONE then
+    PRECISION_LABELS.meter = "Precision"
+    PRECISION_TIPS = {
+        health = "Current health values. Smart shows three digits (1.23M, 12.3M, 123M).",
+        maxHealth = "Maximum health values. Smart shows three digits (1.23M, 12.3M, 123M).",
+        absorb = "Absorb and heal absorb values. Smart shows three digits (1.23M, 12.3M, 123M).",
+        bossHealth = "Current and maximum health on the boss frames. Smart shows three digits (1.23M, 12.3M, 123M).",
+        power = "Current and maximum power values. Smart shows three digits (1.23M, 12.3M, 123M).",
+        meter = "Smart shows three digits (1.23M, 12.3M, 123M).",
+    }
+end
 
 -- The type the section shows; also set by a search jump (each type's
 -- Precision entry carries its type as selector key).
@@ -96,7 +119,8 @@ local function AllStandard()
 end
 
 -- Only a change made on this section flashes the preview values it changed
--- (not a type pick, a cache restore, a profile switch or an undo).
+-- (not a type pick, a cache restore or a profile switch). An undo replays the
+-- row's setter, so it flashes too.
 local flashArmed = false
 
 -- True when the shown type's override note differs from what the live build
@@ -263,15 +287,20 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
     parent._showRowDivider = true
 
-    -- Two parts (owner 2026-12-03): abbreviated texts (text modes, :abr tags)
+    -- Two parts: abbreviated texts (text modes, :abr tags)
     -- follow the per-type Precision; the full-number custom text tags follow
     -- Thousands Separators. Each header says which texts it reaches.
     local hdr
-    hdr, h = W:SectionHeader(parent, "ABBREVIATED NUMBERS", y,
-        L("Health, power and absorb text modes, and custom text tags ending in :abr.") .. " "
+    local abrTip = L("Health, power and absorb text modes, and custom text tags ending in :abr.") .. " "
         .. L("Text modes are the ready-made choices of the modules' text dropdowns, every one except Custom.") .. " "
-        .. L("For thousands separators here, set Precision to Blizzard."));  y = y - h
-    AddHeaderHint(hdr, EllesmereUI.L("Text Modes"), "[tag:abr]")
+        .. L("For thousands separators here, set Precision to Blizzard.")
+    if IS_STANDALONE then
+        abrTip = HAS_TAGS and (L("Text modes, and custom text tags ending in :abr.") .. " "
+            .. L("Text modes are the ready-made choices of the text dropdowns, every one except Custom.") .. " "
+            .. L("For thousands separators here, set Precision to Blizzard.")) or nil
+    end
+    hdr, h = W:SectionHeader(parent, "ABBREVIATED NUMBERS", y, abrTip);  y = y - h
+    if HAS_TAGS then AddHeaderHint(hdr, EllesmereUI.L("Text Modes"), "[tag:abr]") end
 
     -- Search: the Precision row shows one type at a time, so every type's label
     -- is registered here, before the row, with its type as selector key: a jump
@@ -289,7 +318,8 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
     -- The type picker and the preview: one block of our own frames (the search
     -- prebuild only advances y). The preview shows each value small above its
     -- result under the picked type.
-    local BLOCK_H = 12 + PICK_H + 18 + 40 + 12
+    local pickH = #TYPES > 1 and PICK_H + 18 or 0
+    local BLOCK_H = 12 + pickH + 40 + 12
     if not EllesmereUI._prebuilding then
         local block = CreateFrame("Frame", nil, parent)
         PP.Size(block, parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2, BLOCK_H)
@@ -298,31 +328,34 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
         local labels = {}
         for i = 1, #TYPES do labels[TYPES[i]] = TYPE_LABELS[TYPES[i]] end
-        local seg, _, segRefresh = EllesmereUI.BuildSegmentedControl({
-            parent     = block,
-            keys       = TYPES,
-            labels     = labels,
-            autoWidth  = true,
-            square     = true,
-            undo       = false,
-            getChecked = function(key) return key == selectedType end,
-            onToggle   = function(key)
-                if key == selectedType then return end
-                selectedType = key
-                RegisterView()
-                EllesmereUI:RefreshPage(NoteMismatch())
-            end,
-        })
-        seg:SetFrameLevel(block:GetFrameLevel() + 5)
-        PP.Point(seg, "TOP", block, "TOP", 0, -12)
+        local seg, segRefresh, _
+        if #TYPES > 1 then
+            seg, _, segRefresh = EllesmereUI.BuildSegmentedControl({
+                parent     = block,
+                keys       = TYPES,
+                labels     = labels,
+                autoWidth  = true,
+                square     = true,
+                undo       = false,
+                getChecked = function(key) return key == selectedType end,
+                onToggle   = function(key)
+                    if key == selectedType then return end
+                    selectedType = key
+                    RegisterView()
+                    EllesmereUI:RefreshPage(NoteMismatch())
+                end,
+            })
+            seg:SetFrameLevel(block:GetFrameLevel() + 5)
+            PP.Point(seg, "TOP", block, "TOP", 0, -12)
+        end
 
         -- The four values, then after a divider the [tag:abr] column; the row
-        -- is centred with the column. No :abr tag reads the Damage Meter type,
+        -- is centered with the column. No :abr tag reads the Damage Meter type,
         -- so there the column hides and the four stay where they are.
         local accent = EllesmereUI.ELLESMERE_GREEN
-        local top = -(12 + PICK_H + 18)
+        local top = -(12 + pickH)
         local n = #PREVIEW_VALUES
-        local shift = (PREVIEW_COL_W + PREVIEW_DIV_GAP) / 2
+        local shift = HAS_TAGS and (PREVIEW_COL_W + PREVIEW_DIV_GAP) / 2 or 0
         local sets = {}
         for i = 1, n do
             local x = (i - (n + 1) / 2) * PREVIEW_COL_W - shift
@@ -347,7 +380,7 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
             for i = 1, n do
                 sets[i](EllesmereUI.AbbreviateValue(PREVIEW_VALUES[i], t), flash)
             end
-            local tagged = t ~= "meter"
+            local tagged = HAS_TAGS and t ~= "meter"
             div:SetShown(tagged)
             tagRaw:SetShown(tagged)
             tagRes:SetShown(tagged)
@@ -463,11 +496,14 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
 
     _, h = W:Spacer(parent, y, 20);  y = y - h
 
+    if not HAS_TAGS then return y end
+
     -- FULL NUMBERS: the custom text tags without :abr. Each example tag shows
     -- its full value (what the toggle changes) over its :abr twin (what it
     -- leaves to the Precision above).
     hdr, h = W:SectionHeader(parent, "FULL NUMBERS", y,
-        L("Custom text tags without :abr: [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb]."));  y = y - h
+        HAS_ABSORB and L("Custom text tags without :abr: [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb].")
+        or L("Custom text tags without :abr: [hp], [hp:max], [hp:missing], [pp] and [pp:max]."));  y = y - h
     AddHeaderHint(hdr, EllesmereUI.L("Custom Text"), "[tag]")
 
     local FULL_H = 12 + 16 + 24 + 6 + 14 + 12
@@ -503,7 +539,8 @@ function _G._EUI_BuildNumberFormatSection(parent, yOffset)
     -- Thousands Separators: every value type at once, so a row of its own.
     _, h = W:DualRow(parent, y,
         { type = "toggle", text = "Thousands Separators",
-          tooltip = "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb]: 832,846 instead of 832846.",
+          tooltip = HAS_ABSORB and "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp], [pp:max], [absorb] and [healabsorb]: 832,846 instead of 832846."
+              or "Adds thousands separators to the custom text tags [hp], [hp:max], [hp:missing], [pp] and [pp:max]: 832,846 instead of 832846.",
           getValue = function()
               local nf = EllesmereUI.GetNumberFormatDB()
               return nf ~= nil and nf.separators == true

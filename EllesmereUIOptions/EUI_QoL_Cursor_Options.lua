@@ -164,12 +164,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 { tooltip = "Class Colored",
                   hasAlpha = false,
-                  getValue = function()
-                      local _, classFile = UnitClass("player")
-                      local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                      if cc then return cc.r, cc.g, cc.b end
-                      return 12/255, 210/255, 157/255
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetRawClassColor) end,
                   setValue = function() end,
                   onClick = function()
                       local p = DB(); if not p then return end
@@ -224,6 +219,64 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.RegisterWidgetRefresh(UpdateCircleBlock)
         end
 
+        -- Shared by the three sections: the Only Show When / Extra Visuals
+        -- checkbox dropdowns are views over the old toggle keys (each entry
+        -- reads and writes its own key in its section's table, nothing
+        -- migrated), and every section ends in a Frame Strata row (unset
+        -- reads TOOLTIP, where every circle always stood).
+        -- label: the row's text, Compare Profiles' name for the boxes.
+        local function CBDropdown(rgn, getDB, items, onSet, label)
+            local function On(key) local t = getDB(); return t and t[key] and true or false end
+            -- Compare Profiles reads the boxes, frameless pass included.
+            EllesmereUI.CompareCheckItems(rgn, label, items, On)
+            if EllesmereUI._prebuilding then return end
+            if rgn._control then rgn._control:Hide() end
+            local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                rgn, 210, rgn:GetFrameLevel() + 2, items,
+                On,
+                function(key, v)
+                    local t = getDB(); if not t then return end
+                    t[key] = v and true or false
+                    onSet(key)
+                end,
+                nil, nil, nil, nil, nil, { undo = true })
+            EllesmereUI.PanelPP.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+            rgn._control = dd
+            rgn._lastInline = nil
+            EllesmereUI.RegisterWidgetRefresh(ddRefresh)
+        end
+        local function CBPlaceholder(text)
+            return { type="dropdown", text=text,
+                values={ __placeholder = "..." }, order={ "__placeholder" },
+                getValue=function() return "__placeholder" end,
+                setValue=function() end }
+        end
+        local function StrataRow(getDB, apply)
+            return { type="dropdown", text="Frame Strata",
+              tooltip="Higher shows above other elements.",
+              values = EllesmereUI.FRAME_STRATA_LABELS,
+              order = EllesmereUI.FRAME_STRATA_ORDER_FULL,
+              getValue=function() local t = getDB(); return t and t.strata or "TOOLTIP" end,
+              setValue=function(v)
+                local t = getDB(); if not t then return end
+                t.strata = v
+                apply()
+              end }
+        end
+        -- The visibility side effects of In Combat / In Instances (all three
+        -- sections share them).
+        local function ShowWhenSet(key)
+            if key == "combatOnly" and _G._ECL_ApplyCombatOnlyEvents then
+                _G._ECL_ApplyCombatOnlyEvents()
+            end
+            if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
+        end
+        -- A fresh list per dropdown (a builder may keep state on its items).
+        local function ShowWhenItems(extra)
+            return { { key = "combatOnly", label = "In Combat" },
+                     { key = "instanceOnly", label = "In Instances" }, extra }
+        end
+
         -- Rows below are HIDDEN entirely while the Cursor Circle is off (the
         -- toggle's DependentSetValue forces the rebuild on flips).
         if DB() and DB().enabled ~= false then
@@ -247,8 +300,10 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         );  y = y - h
 
-        -- Circle Opacity ---- Cursor Trail
-        _, h = W:DualRow(parent, y,
+        -- Circle Opacity ---- Only Show When (Combat Only, Only Show in
+        -- Instances, Only Show When Hidden)
+        local showRow
+        showRow, h = W:DualRow(parent, y,
             { type="slider", text="Circle Opacity", min=0, max=100, step=1,
               getValue=function() local p = DB(); return p and (p.alpha or 100) end,
               setValue=function(v)
@@ -256,52 +311,39 @@ initFrame:SetScript("OnEvent", function(self)
                 p.alpha = v
                 RefreshAddon()
               end },
-            { type="toggle", text="Cursor Trail",
-              getValue=function() local p = DB(); return p and p.trail or false end,
-              setValue=function(v)
-                local p = DB(); if not p then return end
-                p.trail = v
-                if _G._ECL_ApplyTrail then _G._ECL_ApplyTrail() end
-              end }
-        );  y = y - h
-
-        -- Only Show in Instances ---- Only Show When Hidden
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Only Show in Instances",
-              getValue=function() local p = DB(); return p and p.instanceOnly end,
-              setValue=function(v)
-                local p = DB(); if not p then return end
-                p.instanceOnly = v
-                if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
-              end },
-            { type="toggle", text="Only Show When Hidden",
-              tooltip="Shows only while you hold a mouse button to turn the camera.",
-              getValue=function() local p = DB(); return p and p.onlyWhenHidden or false end,
-              setValue=function(v)
-                local p = DB(); if not p then return end
-                p.onlyWhenHidden = v
+            CBPlaceholder("Only Show When")
+        )
+        CBDropdown(showRow._rightRegion, DB, ShowWhenItems(
+            { key = "onlyWhenHidden", label = "When Mouse is Hidden",
+              tooltip = "Shows only while you hold a mouse button to turn the camera." }
+        ), function(key)
+            if key == "onlyWhenHidden" then
                 if _G._ECL_ApplyOnlyWhenHidden then _G._ECL_ApplyOnlyWhenHidden() end
-              end }
-        );  y = y - h
+            else
+                ShowWhenSet(key)
+            end
+        end, "Only Show When")
+        y = y - h
 
-        -- Combat Only ---- Center Reticle
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Combat Only",
-              getValue=function() local p = DB(); return p and p.combatOnly or false end,
-              setValue=function(v)
-                local p = DB(); if not p then return end
-                p.combatOnly = v
-                if _G._ECL_ApplyCombatOnlyEvents then _G._ECL_ApplyCombatOnlyEvents() end
-                if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
-              end },
-            { type="toggle", text="Center Reticle",
-              getValue=function() local p = DB(); return p and p.reticle or false end,
-              setValue=function(v)
-                local p = DB(); if not p then return end
-                p.reticle = v
+        -- Extra Visuals (Cursor Trail, Center Reticle) ---- Frame Strata
+        local extraRow
+        extraRow, h = W:DualRow(parent, y,
+            CBPlaceholder("Extra Visuals"),
+            StrataRow(DB, function()
+                if _G._ECL_ApplyStrata then _G._ECL_ApplyStrata() end
+            end)
+        )
+        CBDropdown(extraRow._leftRegion, DB, {
+            { key = "trail", label = "Cursor Trail" },
+            { key = "reticle", label = "Center Reticle" },
+        }, function(key)
+            if key == "trail" then
+                if _G._ECL_ApplyTrail then _G._ECL_ApplyTrail() end
+            else
                 RefreshAddon()
-              end }
-        );  y = y - h
+            end
+        end, "Extra Visuals")
+        y = y - h
         end   -- close Cursor Circle hidden-while-disabled gate
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -361,12 +403,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 { tooltip = "Class Colored",
                   hasAlpha = false,
-                  getValue = function()
-                      local _, classFile = UnitClass("player")
-                      local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                      if cc then return cc.r, cc.g, cc.b end
-                      return 12/255, 210/255, 157/255
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetRawClassColor) end,
                   setValue = function() end,
                   onClick = function()
                       local g = GCD_DB()
@@ -449,22 +486,14 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         );  y = y - h
 
-        -- Only Show in Instances ---- Combat Only
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Only Show in Instances",
-              getValue=function() return GCD_DB().instanceOnly or false end,
-              setValue=function(v)
-                GCD_DB().instanceOnly = v
-                if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
-              end },
-            { type="toggle", text="Combat Only",
-              getValue=function() return GCD_DB().combatOnly or false end,
-              setValue=function(v)
-                GCD_DB().combatOnly = v
-                if _G._ECL_ApplyCombatOnlyEvents then _G._ECL_ApplyCombatOnlyEvents() end
-                if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
-              end }
-        );  y = y - h
+        -- Only Show When (Combat Only, Only Show in Instances) ---- Frame Strata
+        local gcdShowRow
+        gcdShowRow, h = W:DualRow(parent, y,
+            CBPlaceholder("Only Show When"),
+            StrataRow(GCD_DB, RefreshGCD)
+        )
+        CBDropdown(gcdShowRow._leftRegion, GCD_DB, ShowWhenItems(), ShowWhenSet, "Only Show When")
+        y = y - h
         end   -- close GCD Circle hidden-while-disabled gate
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -523,12 +552,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end },
                 { tooltip = "Class Colored",
                   hasAlpha = false,
-                  getValue = function()
-                      local _, classFile = UnitClass("player")
-                      local cc = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile]
-                      if cc then return cc.r, cc.g, cc.b end
-                      return 12/255, 210/255, 157/255
-                  end,
+                  getValue = function() return EllesmereUI.PlayerClassRGB(EllesmereUI.GetRawClassColor) end,
                   setValue = function() end,
                   onClick = function()
                       local c = Cast_DB()
@@ -629,22 +653,14 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         );  y = y - h
 
-        -- Only Show in Instances ---- Combat Only
-        _, h = W:DualRow(parent, y,
-            { type="toggle", text="Only Show in Instances",
-              getValue=function() return Cast_DB().instanceOnly or false end,
-              setValue=function(v)
-                Cast_DB().instanceOnly = v
-                if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
-              end },
-            { type="toggle", text="Combat Only",
-              getValue=function() return Cast_DB().combatOnly or false end,
-              setValue=function(v)
-                Cast_DB().combatOnly = v
-                if _G._ECL_ApplyCombatOnlyEvents then _G._ECL_ApplyCombatOnlyEvents() end
-                if _G._ECL_UpdateVisibility then _G._ECL_UpdateVisibility() end
-              end }
-        );  y = y - h
+        -- Only Show When (Combat Only, Only Show in Instances) ---- Frame Strata
+        local castShowRow
+        castShowRow, h = W:DualRow(parent, y,
+            CBPlaceholder("Only Show When"),
+            StrataRow(Cast_DB, RefreshCast)
+        )
+        CBDropdown(castShowRow._leftRegion, Cast_DB, ShowWhenItems(), ShowWhenSet, "Only Show When")
+        y = y - h
         end   -- close Cast Bar Circle hidden-while-disabled gate
 
         return math.abs(y)

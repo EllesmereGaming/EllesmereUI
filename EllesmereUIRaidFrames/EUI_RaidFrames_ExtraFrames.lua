@@ -27,6 +27,7 @@ local allButtons, ApplyFont, GetFFD = I.allButtons, I.ApplyFont, I.GetFFD
 local IsPowerBarEnabled, PixelSnap = I.IsPowerBarEnabled, I.PixelSnap
 local unitToButton, StyleButton, UpdateButton = I.unitToButton, I.StyleButton, I.UpdateButton
 local UpdateReadyCheck, LayoutTopNameBar = I.UpdateReadyCheck, I.LayoutTopNameBar
+local UpdateDistance = I.UpdateDistance
 
 local db
 I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
@@ -70,8 +71,8 @@ XF.CAP = 20
 
 -- Effective growth axes: primary run direction + perpendicular wrap.
 -- Attached modes stack group-sized runs of 5 like additional raid groups:
--- units along the raid unit growth, each full run slotting further out along
--- the group growth axis AWAY from the raid ("left" attaches before the first
+-- units along the active raid size's unit growth, each full run slotting further
+-- out along its group growth axis AWAY from the raid ("left" attaches before the first
 -- group, so runs extend against the group growth). Free Move reads Grow
 -- Direction (falling back to the legacy Horizontal toggle) and wraps along
 -- Wrap Direction. Wrap values not perpendicular to the primary run (stale
@@ -82,8 +83,7 @@ XF.GrowInfo = function(set, s)
         grow = set.growDirection or (set.freeHorizontal and "RIGHT" or "DOWN")
         wrap = set.wrapDirection
     else
-        grow = (s and s.unitGrowth) or "DOWN"
-        wrap = (s and s.groupGrowth) or "RIGHT"
+        grow, wrap = ns._RFSizeGrowth(ns._activeTierOverride, s, s.mergeGroups)
         -- Attached runs wrap along the frames' group axis, and the grid flow's
         -- column advance runs right like a plain RIGHT run (FB.Anchor reads it
         -- the same way). Read raw it would miss every branch below: the left
@@ -112,7 +112,7 @@ end
 XF.FreeAnchor = function(c, set)
     local r = set and set.freeRect
     if not r then return false end
-    local grow, wrap, horizontal = XF.GrowInfo(set, db and db.profile)
+    local grow, wrap, horizontal = XF.GrowInfo(set, db.profile)
     local corner, x, y = FB.CornerPin(horizontal and grow or wrap, horizontal and wrap or grow, r)
     FB.FreePin(c, corner, x, y)
     return true
@@ -275,10 +275,12 @@ XF.Layout = function()
         -- the extra proxy (mirrors ReloadFrames per-button styling) so texts/
         -- indicators/auras/BM buffs auto-resize. Bounded to the built slots.
         local xs = ns._scaledExtraProxy
-        if xs.topNameBarDivider == true or (d.topNameBar and d.topNameBar._divider) then
+        -- A slot built since the last ReloadFrames still has its Top Name Bar hidden.
+        if xs.topNameBarDivider == true or (d.topNameBar and (d.topNameBar._divider
+            or (xs.topNameBarEnabled and not d.topNameBar:IsShown()))) then
             LayoutTopNameBar(xs, h, (d.power and d.power:IsShown()) and powerH or 0,
                 d.health, d.topNameBar, d.topNameBarBg, d.topNameBarText, d.power)
-            if xs.topNameBarDividerMatchColor == true and d.topNameBar and d.topNameBar._divider
+            if (xs.topNameBarDividerMatchColor == true or xs.borderClassColored) and d.topNameBar and d.topNameBar._divider
                 and d.topNameBar._divider._powerArtMode == "divider" then
                 d.ApplyBorderColor()
             end
@@ -297,6 +299,10 @@ XF.Layout = function()
             local riSz = PixelSnap(xs.roleIconSize or 14)
             d.roleIcon:SetSize(riSz, riSz)
             if d.AnchorRoleIcon then d.AnchorRoleIcon() end
+            -- Attach Role Icons: ReloadFrames left the name room for the raid frames' icon size.
+            if xs.roleIconOnNameBar and xs.topNameBarEnabled and d.topNameBar then
+                ns.RF_PlaceTopNameText(d.topNameBarText, d.topNameBar, xs)
+            end
         end
         if d.leaderIcon then
             local liSz = PixelSnap(xs.leaderIconSize or 14)
@@ -314,6 +320,7 @@ XF.Layout = function()
             local rcSz = PixelSnap(xs.readyCheckSize or 20)
             d.readyCheck:SetSize(rcSz, rcSz)
             if d.AnchorReadyCheck then d.AnchorReadyCheck() end
+            if d.ToggleReadyCheckMouseHandlers then d.ToggleReadyCheckMouseHandlers() end
         end
         if d.combatIcon then
             local cciSz = PixelSnap(xs.combatIndicatorSize or 16)
@@ -369,8 +376,11 @@ XF.EnsureBuilt = function(count)
         -- mirroring the central hub's per-unit reactions for this duplicate.
         -- Bounded to the built slots; zero registrations while a slot is empty.
         local t = ns.TakeShell()
+        -- True once an event was dropped while the slot was hidden with the whole
+        -- interface (Alt+Z, a cinematic): the OnShow below repaints it once.
+        local stale = false
         t:SetScript("OnEvent", function(_, event, unit, updateInfo)
-            if not b:IsVisible() then return end
+            if not b:IsVisible() then stale = true; return end
             if event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
                 ns._UpdateButtonHealth(b, unit)
                 if event == "UNIT_MAXHEALTH" then
@@ -445,6 +455,12 @@ XF.EnsureBuilt = function(count)
                 ns.RF_PaintThreat(d, d._isExtra and ns._scaledExtraProxy or ns._scaledProfile, unit, M)
             elseif event == "UNIT_IN_RANGE_UPDATE" then
                 ns._UpdateButtonRange(unit, b)
+            elseif event == "UNIT_DISTANCE_CHECK_UPDATE" then
+                if UpdateDistance(b, unit) then
+                    UpdateReadyCheck(b, unit)
+                end
+            elseif event == "UNIT_OTHER_PARTY_CHANGED" then
+                UpdateReadyCheck(b, unit)
             elseif event == "UNIT_FLAGS" then
                 ns._UpdateCombatIconFor(unit, b)
             elseif event == "READY_CHECK_CONFIRM" then
@@ -465,6 +481,16 @@ XF.EnsureBuilt = function(count)
                 if event == "UNIT_CONNECTION" then ns._UpdateButtonRange(unit, b) end
             end
         end)
+        b:HookScript("OnShow", function(self)
+            if not stale then return end
+            stale = false
+            local unit = self:GetAttribute("unit")
+            ns._RefreshAssignedButton(self, unit)
+            -- The full paint leaves the dead / offline edges (Power Text, the debuffs
+            -- on a corpse) to the health tick, and a corpse may send no other one.
+            ns._UpdateButtonHealth(self)
+            ns._UpdateButtonRange(unit, self)
+        end)
         XF.trackers[i] = t
 
         XF.buttons[i] = b
@@ -478,7 +504,8 @@ end
 -- swaps. The SetAttribute write triggers the StyleButton OnAttributeChanged
 -- hook, which repaints in full (UpdateButton + auras + dispel + BM), seeds
 -- range and re-registers private auras -- same path as a real header assignment.
-function ns.XF_Apply()
+-- fromReload: ReloadFrames, which runs the aura container pass itself afterwards.
+function ns.XF_Apply(fromReload)
     if not db or not db.profile then return end
     local set = XF.Settings()
     if not set then return end
@@ -489,6 +516,9 @@ function ns.XF_Apply()
     if #units == 0 then
         if XF.built then
             for _, b in ipairs(XF.buttons) do b:Hide() end
+            -- Nothing paints a hidden slot: forget its occupant, so the next
+            -- assignment repaints in full even for the same player.
+            ns._RFForgetOccupants(XF.buttons)
             XF.container:Hide()
             for i = 1, #XF.trackers do XF.trackers[i]:UnregisterAllEvents() end
         end
@@ -503,6 +533,11 @@ function ns.XF_Apply()
 
     XF.EnsureBuilt(#units)
     XF.Layout()
+    -- The aura icons bake their size in: re-drive them only when the scale
+    -- differs from the one their last pass used.
+    if not fromReload and (ns._xfExtraRatio ~= ns._rfcXfRatio or ns._xfBmScale ~= ns._rfcXfBmScale) then
+        ns.RFC_ReloadAll()
+    end
     FB.Anchor(XF)
     XF.container:Show()
     wipe(ns._xfUnitToButton)
@@ -541,6 +576,12 @@ function ns.XF_Apply()
             if db.profile.showCombatIndicator then
                 t:RegisterUnitEvent("UNIT_FLAGS", unit)
             end
+            if db.profile.showInOtherPhase then
+                t:RegisterUnitEvent("UNIT_DISTANCE_CHECK_UPDATE", unit)
+            end
+            if db.profile.showInOtherParty then
+                t:RegisterUnitEvent("UNIT_OTHER_PARTY_CHANGED", unit)
+            end
             -- UNIT_LEVEL is opt-in too: only while a view shows the level.
             if ns.RF_TextWanted("level") then
                 t:RegisterUnitEvent("UNIT_LEVEL", unit)
@@ -554,6 +595,7 @@ function ns.XF_Apply()
             b:Show()
         else
             b:Hide()
+            GetFFD(b)._lastGuid = nil -- as ns._RFForgetOccupants above
         end
     end
     -- Re-evaluate the boss group's chain now that this container is shown
@@ -633,6 +675,7 @@ do
     ev:RegisterEvent("PLAYER_LOGIN")
     ev:RegisterEvent("GROUP_ROSTER_UPDATE")
     ev:RegisterEvent("PLAYER_ROLES_ASSIGNED")
+    ev:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
     ev:RegisterEvent("PLAYER_REGEN_ENABLED")
     -- No PLAYER_TARGET_CHANGED / RAID_TARGET_UPDATE here: the duplicates ride
     -- the central broadcast closures via ns._xfUnitToButton.
@@ -649,8 +692,9 @@ do
         if event == "PLAYER_REGEN_ENABLED" then
             if XF.applyDirty then XF.applyDirty = nil; ns.XF_Apply() end
             if XF.anchorDirty then XF.anchorDirty = nil; FB.Anchor(XF) end
-        else -- GROUP_ROSTER_UPDATE / PLAYER_ROLES_ASSIGNED
-            -- Raid indices and the tank set both shift with the roster
+        else -- GROUP_ROSTER_UPDATE / PLAYER_ROLES_ASSIGNED / your own spec
+            -- Raid indices and the tank set both shift with the roster; your
+            -- own role comes from your spec
             if XF.ShouldBeActive() or XF.built then ns.XF_Apply() end
         end
     end)

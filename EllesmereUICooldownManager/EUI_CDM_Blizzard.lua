@@ -192,6 +192,7 @@ local function ShowManualEditModeFixPopup()
             confirmText = "Disable CDM & Reload",
             cancelText = "Not Now",
             reload = true,
+            outsidePanel = true,
             onConfirm = function()
                 C_AddOns.DisableAddOn("EllesmereUICooldownManager")
             end,

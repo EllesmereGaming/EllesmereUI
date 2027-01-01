@@ -142,6 +142,7 @@ initFrame:SetScript("OnEvent", function(self)
     local _previewIcons = {}
     local _previewContainer
     local _previewHintFS
+    local _rcwEyeOff  -- puts out the mana warning preview's eye on the built page
 
     local function IsPreviewHintDismissed()
         return EllesmereUIDB and EllesmereUIDB.previewHintDismissed
@@ -179,10 +180,10 @@ initFrame:SetScript("OnEvent", function(self)
     --- Collect all potential preview icons for the player's class/spec
     local function CollectPreviewIcons()
         local icons = {}
-        if FOREVER then return icons end  -- no preview on WoW Forever (and the spec lookups below are retail-only globals)
+        if FOREVER then return icons end  -- no preview on WoW Forever (and no specs for the lookups below)
         local _, playerClass = UnitClass("player")
-        local specIdx = GetSpecialization()
-        local specID = specIdx and GetSpecializationInfo(specIdx) or nil
+        local specIdx = C_SpecializationInfo.GetSpecialization()
+        local specID = specIdx and C_SpecializationInfo.GetSpecializationInfo(specIdx) or nil
         local rb = RDB()
         local au = ADB()
         local co = CDB()
@@ -408,6 +409,12 @@ initFrame:SetScript("OnEvent", function(self)
     local function RebuildPreviewHeader()
         if FOREVER then return end  -- no preview header on WoW Forever
         EllesmereUI:SetContentHeader(_previewHeaderBuilder)
+    end
+    -- Compare Profiles' peek builds the preview header again under the other
+    -- profile: which reminders show is decided by the build, as the setters'.
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIAuraBuffReminders = function()
+        if EllesmereUI:GetActivePage() == PAGE_REMINDERS then RebuildPreviewHeader() end
     end
 
     --- Lightweight relayout: reposition existing preview icons without
@@ -826,6 +833,11 @@ initFrame:SetScript("OnEvent", function(self)
               values={ _placeholder="..." }, order={ "_placeholder" },
               getValue=function() return "_placeholder" end, setValue=function() end },
             rightCfg or { type="label", text="" })
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(row._leftRegion, "Where to Show", cfg.whereItems or WHERE_ITEMS, WhereGet(cfg.whereStore))
+        if cfg.showWhenStore then
+            EllesmereUI.CompareCheckItems(row._rightRegion, "Show When", SHOWWHEN_ITEMS, WhenGet(cfg.showWhenStore))
+        end
         -- The dropdowns make frames; the sound cog stays outside so the index pass reads its rows.
         if not EllesmereUI._prebuilding then
             local lrgn = row._leftRegion
@@ -894,6 +906,18 @@ initFrame:SetScript("OnEvent", function(self)
 
     local function BuildCheckboxGrid(parent, y, items, refreshFn, cellRefTable)
         local totalRows = math.ceil(#items / GRID_COLS)
+        -- Compare Profiles: each box is a slot of its own, on its cell. A
+        -- hidden build makes no frames: its cells are bare tables.
+        local function CompareCell(cell, item)
+            EllesmereUI.CompareGridCell(cell, item.label, item.getVal, function(v)
+                item.setVal(v)
+                if refreshFn then refreshFn() end
+            end)
+        end
+        if EllesmereUI._prebuilding then
+            for i = 1, #items do CompareCell({}, items[i]) end
+            return totalRows * GRID_ROW_H
+        end
         local totalW = parent:GetWidth() - GRID_PAD * 2
         local colW = math.floor(totalW / GRID_COLS)
         local eg = EllesmereUI.ELLESMERE_GREEN or {r=0, g=0.82, b=0.62}
@@ -904,6 +928,7 @@ initFrame:SetScript("OnEvent", function(self)
             PP.Size(rowFrame, totalW, GRID_ROW_H)
             PP.Point(rowFrame, "TOPLEFT", parent, "TOPLEFT", GRID_PAD, y - row * GRID_ROW_H)
             rowFrame._skipRowDivider = true
+            rowFrame._isOptionRow, rowFrame._sectionHeader = true, parent._currentSection
             EllesmereUI.RowBg(rowFrame, parent)
 
             -- 1px dividers at column boundaries (full height, matching _showRowDivider style)
@@ -926,6 +951,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local cell = CreateFrame("Frame", nil, rowFrame)
                 cell:SetSize(colW, GRID_ROW_H)
                 cell:SetPoint("TOPLEFT", rowFrame, "TOPLEFT", col * colW, 0)
+                CompareCell(cell, item)
 
                 -- Class color for label
                 local cr, cg, cb = 1, 1, 1
@@ -977,10 +1003,17 @@ initFrame:SetScript("OnEvent", function(self)
                 end
                 ApplyVisual()
 
-                btn:SetScript("OnClick", function()
-                    item.setVal(not item.getVal())
+                -- What a click writes, and its undo or redo.
+                local function Set(v)
+                    item.setVal(v)
                     ApplyVisual()
                     if refreshFn then refreshFn() end
+                end
+                btn:SetScript("OnClick", function()
+                    local u = EllesmereUI._UndoBegin(cell, item.getVal, Set, "toggle")
+                    if u then u.label = item.label end
+                    Set(not item.getVal())
+                    if u then EllesmereUI._UndoEnd(u) end
                 end)
                 btn:SetScript("OnEnter", function()
                     if not item.getVal() then label:SetAlpha(0.8) end
@@ -1019,22 +1052,31 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     --  Auras, Buffs & Consumables page
     ---------------------------------------------------------------------------
+    -- Appends what an Add ... input accepted to a tracked list as one undo step
+    -- (rgn: the input's row half; its getter always reads "", so the row's own
+    -- step sees no change), refreshes the reminders, and rebuilds the page once
+    -- the edit box has finished its commit.
+    local function AddTracked(rgn, list, entry)
+        local box = rgn._control
+        local u = EllesmereUI._UndoInputBegin(box, box, nil, RefreshAll, "diff", nil, FDB, true)
+        list[#list + 1] = entry
+        EllesmereUI._UndoInputEnd(u)
+        RefreshAll()
+        C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+    end
     -- Adds the spell ID typed into an Add ... Spell input to list: digits only,
     -- a spell the client knows, no duplicates.
-    local function AddSpellIDToList(list, text)
+    local function AddSpellIDToList(rgn, list, text)
         local spellID = tonumber((text or ""):match("^%s*(%d+)%s*$"))
         if not (spellID and C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(spellID)) then return end
         for _, existingSpellID in ipairs(list) do
             if existingSpellID == spellID then return end
         end
-        list[#list + 1] = spellID
-        RefreshAll()
-        -- Rebuilds the page once the edit box has finished its commit.
-        C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
+        AddTracked(rgn, list, spellID)
     end
 
-    -- Names a new spell group (group nil) or renames group.
-    local function PromptSpellGroupName(group)
+    -- Names a new spell group (group nil) or renames group. parent: the page.
+    local function PromptSpellGroupName(parent, group)
         EllesmereUI:ShowInputPopup({
             title = group and "Rename Spell Group" or "New Spell Group",
             message = "Enter a name for the group:",
@@ -1045,11 +1087,13 @@ initFrame:SetScript("OnEvent", function(self)
                 local name = strtrim(text or "")
                 local f = FDB()
                 if name == "" or not f then return end
-                if group then
-                    group.name = name
-                else
-                    f.customGroups[#f.customGroups + 1] = { name = name, ids = {} }
-                end
+                EllesmereUI._UndoDo(parent, group and "Rename Group" or "New Spell Group", name, FDB, RefreshAll, function()
+                    if group then
+                        group.name = name
+                    else
+                        f.customGroups[#f.customGroups + 1] = { name = name, ids = {} }
+                    end
+                end)
                 RefreshAll()
                 C_Timer.After(0, function() EllesmereUI:RefreshPage(true) end)
             end,
@@ -1064,39 +1108,46 @@ initFrame:SetScript("OnEvent", function(self)
         local f = FDB()
         local W = EllesmereUI.Widgets
         for groupIndex, group in ipairs(f.customGroups) do
+            local addRgn
             local slots = {
                 { type="input", text="Add Spell ID", inputStyle="popup", placeholder="Spell ID", inputWidth=110,
                   tooltip="Press Enter to add. The icon is the first spell in the list you know.",
                   getValue=function() return "" end,
-                  setValue=function(text) AddSpellIDToList(group.ids, text) end },
+                  setValue=function(text) AddSpellIDToList(addRgn, group.ids, text) end },
                 { type="labeledButton", text="Rename Group", buttonText="Rename", width=90,
-                  onClick=function() PromptSpellGroupName(group) end },
+                  onClick=function() PromptSpellGroupName(parent, group) end },
             }
             for spellIndex, spellID in ipairs(group.ids) do
+                local spellName = _G._EABR_SpellName(spellID, tostring(spellID))
                 slots[#slots + 1] = { type="labeledButton", buttonText="Remove", width=90,
-                    text=_G._EABR_SpellName(spellID, tostring(spellID)) .. " " .. EllesmereUI.COLOR_CODES.DIM .. spellID .. "|r",
+                    text=spellName .. " " .. EllesmereUI.COLOR_CODES.DIM .. spellID .. "|r",
                     onClick=function()
-                        table.remove(group.ids, spellIndex)
-                        if group.castSpellID == spellID then group.castSpellID = nil end
-                        if group.castRanks then
-                            group.castRanks[spellID] = nil
-                            if not next(group.castRanks) then group.castRanks = nil end
-                        end
+                        EllesmereUI._UndoDo(parent, "Remove", spellName, FDB, RefreshAll, function()
+                            table.remove(group.ids, spellIndex)
+                            if group.castSpellID == spellID then group.castSpellID = nil end
+                            if group.castRanks then
+                                group.castRanks[spellID] = nil
+                                if not next(group.castRanks) then group.castRanks = nil end
+                            end
+                        end)
                         RefreshAll()
                         EllesmereUI:RefreshPage(true)
                     end }
             end
             slots[#slots + 1] = { type="labeledButton", text="Remove Group", buttonText="Remove", width=90,
                 onClick=function()
-                    table.remove(f.customGroups, groupIndex)
+                    EllesmereUI._UndoDo(parent, "Remove Group", group.name, FDB, RefreshAll, function()
+                        table.remove(f.customGroups, groupIndex)
+                    end)
                     RefreshAll()
                     EllesmereUI:RefreshPage(true)
                 end }
             local _, headerHeight = W:SectionHeader(parent, EllesmereUI.Lf("SPELL GROUP: %1$s", group.name), y)
             y = y - headerHeight
             for slotIndex = 1, #slots, 2 do
-                local _, rowHeight = W:DualRow(parent, y, slots[slotIndex],
+                local row, rowHeight = W:DualRow(parent, y, slots[slotIndex],
                     slots[slotIndex + 1] or EllesmereUI.BlankRowCfg())
+                addRgn = addRgn or row._leftRegion
                 y = y - rowHeight
             end
         end
@@ -1108,7 +1159,7 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     local SCROLL_STAT_KEYS = { "intellect", "strength", "agility", "stamina", "spirit", "protection" }
     local ELIXIR_STAT_KEYS = { "spellPower", "manaRegen", "healthRegen", "healingDone", "attackPower",
-        "shadowPower", "firePower", "frostPower", "naturePower", "holyPower" }
+        "criticalStrike", "shadowPower", "firePower", "frostPower", "naturePower", "holyPower" }
     local STAT_CLASSES = {
         shadowPower = { PRIEST = true, WARLOCK = true }, firePower = { MAGE = true, WARLOCK = true },
         frostPower = { MAGE = true }, naturePower = { DRUID = true, SHAMAN = true },
@@ -1154,8 +1205,87 @@ initFrame:SetScript("OnEvent", function(self)
         EllesmereUI.RegisterWidgetRefresh(refresh)
         return dd, refresh
     end
+    -- Compare Profiles: a stat dropdown's boxes (its class's items, as above)
+    local function StatCompare(rgn, class, label, items, locks)
+        local list = {}
+        for _, it in ipairs(items) do
+            local only = STAT_CLASSES[it.key]
+            if not only or only[class] then list[#list + 1] = it end
+        end
+        EllesmereUI.CompareCheckItems(rgn, label, list, function(key)
+            local f = FDB()
+            return f and class and StatTicked(f, class, key, locks) or false
+        end)
+    end
+    -- A reminder's own conditions: Solo / Party / Raid in one checkbox dropdown
+    -- (an unticked kind is stored as false, a ticked one leaves no key), then
+    -- the Instance pick.
+    local function CustomConditionCogRows(rows, getCond, setField)
+        rows[#rows + 1] = { type="reordercheck", label="Show When", ddWidth=160, undo=true,
+            items={
+                { key="solo",  label="Solo",  fixed=true },
+                { key="party", label="Party", fixed=true },
+                { key="raid",  label="Raid",  fixed=true },
+            },
+            get=function(key) local c = getCond(); return not (c and c[key] == false) end,
+            set=function(key, v)
+                if v then setField(key, nil) else setField(key, false) end
+            end }
+        rows[#rows + 1] = { type="dropdown", label="Instance", ddWidth=160,
+            tooltip="Applies on top of the section's Where to Show.",
+            values={ default="Section Default", instance="Inside Instance", dungeon="Dungeons Only", raid="Raids Only" },
+            order={ "default", "instance", "dungeon", "raid" },
+            get=function() local c = getCond(); return c and c.instance or "default" end,
+            set=function(v)
+                setField("instance", v ~= "default" and v or nil)
+            end }
+    end
+
+    local function SetForeverCondField(key, field, val)
+        local f = FDB(); if not f then return end
+        if val == nil then
+            local cond = f[key]
+            if cond then
+                cond[field] = nil
+                if not next(cond) then f[key] = nil end
+            end
+        else
+            local cond = f[key]
+            if not cond then cond = {}; f[key] = cond end
+            cond[field] = val
+        end
+        RefreshAll()
+    end
+
     -- tips: the item kind's own words for the Separate Reminders, Show Stronger Buffs and Show Below rows.
     local function BuildStatReminderCog(rgn, class, title, keys, prefix, tips, locks)
+        local condKey = prefix .. "Condition"
+        local rows = {
+            { type="toggle", label=EllesmereUI.L("Separate Reminders"),
+              tooltip=tips.separate,
+              get=function() local f = FDB(); return f and f[prefix .. "SeparateReminders"] == true end,
+              set=function(v) local f = FDB(); if f then f[prefix .. "SeparateReminders"] = v == true; RefreshAll() end end },
+            { type="toggle", label=EllesmereUI.L("Show Stronger Buffs"),
+              tooltip=tips.stronger,
+              get=function() local f = FDB(); return f and f[prefix .. "ShowUpgrades"] == true end,
+              set=function(v) local f = FDB(); if f then f[prefix .. "ShowUpgrades"] = v == true; RefreshAll() end end },
+            { type="toggle", label="Show When None in Bags",
+              tooltip="Shows a grey reminder with a 0 count when you have none.",
+              get=function() local f = FDB(); return f and f[prefix .. "ShowWithoutItem"] == true end,
+              set=function(v) local f = FDB(); if f then f[prefix .. "ShowWithoutItem"] = v == true; RefreshAll() end end },
+            { type="dropdown", label="Rank to Use", ddWidth=200,
+              values={ high = "Highest Owned", low = "Lowest Owned" }, order={ "high", "low" },
+              tooltip=EllesmereUI.L("An eligible Action Picker choice takes priority."),
+              get=function() local f = FDB(); return f and f[prefix .. "LowRank"] and "low" or "high" end,
+              set=function(v) local f = FDB(); if f then f[prefix .. "LowRank"] = v == "low"; RefreshAll() end end },
+            { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
+              tooltip=tips.below,
+              get=function() local f = FDB(); return f and f[prefix .. "ShowBelow"] or 0 end,
+              set=function(v) local f = FDB(); if f then f[prefix .. "ShowBelow"] = v; RefreshAll() end end },
+        }
+        CustomConditionCogRows(rows,
+            function() local f = FDB(); return f and f[condKey] end,
+            function(field, val) SetForeverCondField(condKey, field, val) end)
         EllesmereUI.BuildInlineCog(rgn, {
             title = title,
             disabled = function()
@@ -1167,25 +1297,7 @@ initFrame:SetScript("OnEvent", function(self)
             end,
             disabledTooltip = title,
             minWidth = 320,
-            rows = {
-                { type="toggle", label=EllesmereUI.L("Separate Reminders"),
-                  tooltip=tips.separate,
-                  get=function() local f = FDB(); return f and f[prefix .. "SeparateReminders"] == true end,
-                  set=function(v) local f = FDB(); if f then f[prefix .. "SeparateReminders"] = v == true; RefreshAll() end end },
-                { type="toggle", label=EllesmereUI.L("Show Stronger Buffs"),
-                  tooltip=tips.stronger,
-                  get=function() local f = FDB(); return f and f[prefix .. "ShowUpgrades"] == true end,
-                  set=function(v) local f = FDB(); if f then f[prefix .. "ShowUpgrades"] = v == true; RefreshAll() end end },
-                { type="dropdown", label="Rank to Use", ddWidth=200,
-                  values={ high = "Highest Owned", low = "Lowest Owned" }, order={ "high", "low" },
-                  tooltip=EllesmereUI.L("An eligible Action Picker choice takes priority."),
-                  get=function() local f = FDB(); return f and f[prefix .. "LowRank"] and "low" or "high" end,
-                  set=function(v) local f = FDB(); if f then f[prefix .. "LowRank"] = v == "low"; RefreshAll() end end },
-                { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
-                  tooltip=tips.below,
-                  get=function() local f = FDB(); return f and f[prefix .. "ShowBelow"] or 0 end,
-                  set=function(v) local f = FDB(); if f then f[prefix .. "ShowBelow"] = v; RefreshAll() end end },
-            },
+            rows = rows,
         })
     end
     local function ElixirsSlot()
@@ -1193,25 +1305,32 @@ initFrame:SetScript("OnEvent", function(self)
             tooltip=EllesmereUI.L("Click the icon to use the item. Right-click picks another with Action Picker.") }
     end
     local function DressElixirsSlot(rgn, class, slotCfg)
+        local items = {
+            { key = "spellPower", label = EllesmereUI.L("Spell Power"), tooltip = EllesmereUI.L("Arcane Elixirs") },
+            { key = "manaRegen", label = EllesmereUI.L("Mana Regen"),
+              tooltip = EllesmereUI.L("Mageblood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
+                  .. "\n\n" .. EllesmereUI.L("Mageblood Elixirs do not stack with Elixir of Wicked Regeneration.") },
+            { key = "healthRegen", label = EllesmereUI.L("Health Regen"),
+              tooltip = EllesmereUI.L("Troll's Blood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
+                  .. "\n\n" .. EllesmereUI.L("Health Regen from Troll's Blood and Elixir of Wicked Regeneration does not stack.") },
+            { key = "healingDone", label = EllesmereUI.L("Healing Done"), tooltip = EllesmereUI.L("Cleric's Elixirs") },
+            { key = "attackPower", label = EllesmereUI.L("Attack Power"),
+              tooltip = EllesmereUI.L("Distilled Firewater") .. "\n" .. EllesmereUI.L("Winterfall Firewater")
+                  .. "\n\n" .. EllesmereUI.L("Can stack with Blessing of Might and Battle Shout.") },
+            { key = "criticalStrike", label = EllesmereUI.L("Critical Strike"),
+              tooltip = EllesmereUI.L("Elixir of the Owl") .. "\n" .. EllesmereUI.L("Elixir of Sages") .. "\n"
+                  .. EllesmereUI.L("Elixir of the Whale") .. "\n" .. EllesmereUI.L("Elixir of the Grizzly") .. "\n"
+                  .. EllesmereUI.L("Elixir of the Mongoose") .. "\n\n"
+                  .. EllesmereUI.L("These do not stack: any one counts.") },
+            { key = "shadowPower", label = EllesmereUI.L("Shadow Power"), tooltip = EllesmereUI.L("Elixir of Shadow Power") },
+            { key = "firePower", label = EllesmereUI.L("Fire Power"), tooltip = EllesmereUI.L("Elixir of Fire Power") },
+            { key = "frostPower", label = EllesmereUI.L("Frost Power"), tooltip = EllesmereUI.L("Elixir of Frost Power") },
+            { key = "naturePower", label = EllesmereUI.L("Nature Power"), tooltip = EllesmereUI.L("Elixir of Nature Power") },
+            { key = "holyPower", label = EllesmereUI.L("Holy Power"), tooltip = EllesmereUI.L("Elixir of Holy Power") },
+        }
+        StatCompare(rgn, class, "Elixirs", items)
         if not EllesmereUI._prebuilding then
-            AttachStatDropdown(rgn, class, slotCfg, {
-                { key = "spellPower", label = EllesmereUI.L("Spell Power"), tooltip = EllesmereUI.L("Arcane Elixirs") },
-                { key = "manaRegen", label = EllesmereUI.L("Mana Regen"),
-                  tooltip = EllesmereUI.L("Mageblood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
-                      .. "\n\n" .. EllesmereUI.L("Mageblood Elixirs do not stack with Elixir of Wicked Regeneration.") },
-                { key = "healthRegen", label = EllesmereUI.L("Health Regen"),
-                  tooltip = EllesmereUI.L("Troll's Blood Elixirs") .. "\n" .. EllesmereUI.L("Elixir of Wicked Regeneration")
-                      .. "\n\n" .. EllesmereUI.L("Health Regen from Troll's Blood and Elixir of Wicked Regeneration does not stack.") },
-                { key = "healingDone", label = EllesmereUI.L("Healing Done"), tooltip = EllesmereUI.L("Cleric's Elixirs") },
-                { key = "attackPower", label = EllesmereUI.L("Attack Power"),
-                  tooltip = EllesmereUI.L("Distilled Firewater") .. "\n" .. EllesmereUI.L("Winterfall Firewater")
-                      .. "\n\n" .. EllesmereUI.L("Can stack with Blessing of Might and Battle Shout.") },
-                { key = "shadowPower", label = EllesmereUI.L("Shadow Power"), tooltip = EllesmereUI.L("Elixir of Shadow Power") },
-                { key = "firePower", label = EllesmereUI.L("Fire Power"), tooltip = EllesmereUI.L("Elixir of Fire Power") },
-                { key = "frostPower", label = EllesmereUI.L("Frost Power"), tooltip = EllesmereUI.L("Elixir of Frost Power") },
-                { key = "naturePower", label = EllesmereUI.L("Nature Power"), tooltip = EllesmereUI.L("Elixir of Nature Power") },
-                { key = "holyPower", label = EllesmereUI.L("Holy Power"), tooltip = EllesmereUI.L("Elixir of Holy Power") },
-            })
+            AttachStatDropdown(rgn, class, slotCfg, items)
         end
         BuildStatReminderCog(rgn, class, "Elixirs", ELIXIR_STAT_KEYS, "elixirConsumable", {
             stronger = EllesmereUI.L("Suggests an elixir that beats your current buff."),
@@ -1227,38 +1346,39 @@ initFrame:SetScript("OnEvent", function(self)
         local function StaminaLocked() return ns.FvStatConsumableLocked("fort", class) end
         local function SpiritLocked() return ns.FvStatConsumableLocked("spirit", class) end
         local locks = { intellect = IntellectLocked, stamina = StaminaLocked, spirit = SpiritLocked }
-        if not EllesmereUI._prebuilding then
-            local items = {
-                { key = "intellect", label = EllesmereUI.L("Intellect"),
-                  lockedFn = IntellectLocked,
-                  lockedTooltip = EllesmereUI.L("Disabled because you already know Arcane Intellect."),
-                  tooltip = EllesmereUI.L("Scrolls of Intellect I-IV") .. "\n" .. EllesmereUI.L("Intellect Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Does not stack with Arcane Intellect, Arcane Brilliance and Incense Candle.") },
-                { key = "strength", label = EllesmereUI.L("Strength"),
-                  tooltip = EllesmereUI.L("Scrolls of Strength I-IV") .. "\n" .. EllesmereUI.L("Strength Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Can stack with Sharpening Wheel and Strength of Earth Totem.") },
-                { key = "agility", label = EllesmereUI.L("Agility"),
-                  tooltip = EllesmereUI.L("Scrolls of Agility I-IV") .. "\n" .. EllesmereUI.L("Agility Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Can stack with Grace of Air Totem.") },
-                { key = "stamina", label = EllesmereUI.L("Stamina"),
-                  lockedFn = StaminaLocked,
-                  lockedTooltip = EllesmereUI.L("Disabled because you already know Power Word: Fortitude."),
-                  tooltip = EllesmereUI.L("Scrolls of Stamina I-IV") .. "\n" .. EllesmereUI.L("Elixirs of Fortitude") .. "\n\n"
-                      .. EllesmereUI.L("Stamina scrolls do not stack with Power Word: Fortitude, Prayer of Fortitude and First Aid Kit.\nElixirs of Fortitude stack with any Stamina buff.") },
-                { key = "spirit", label = EllesmereUI.L("Spirit"),
-                  lockedFn = SpiritLocked,
-                  lockedTooltip = EllesmereUI.L("Disabled because you already know Divine Spirit."),
-                  tooltip = EllesmereUI.L("Scrolls of Spirit I-IV") .. "\n" .. EllesmereUI.L("Spirit Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Does not stack with Divine Spirit and Prayer of Spirit.") },
-                { key = "protection", label = EllesmereUI.L("Protection"),
-                  tooltip = EllesmereUI.L("Scrolls of Protection I-IV") .. "\n" .. EllesmereUI.L("Armor Elixirs") .. "\n\n"
-                      .. EllesmereUI.L("Can stack with Devotion Aura.") },
-            }
-            for _, item in ipairs(items) do
-                if item.lockedTooltip then
-                    item.lockedTooltip = item.lockedTooltip .. "\n\n" .. item.tooltip
-                end
+        local items = {
+            { key = "intellect", label = EllesmereUI.L("Intellect"),
+              lockedFn = IntellectLocked,
+              lockedTooltip = EllesmereUI.L("Disabled because you already know Arcane Intellect."),
+              tooltip = EllesmereUI.L("Scrolls of Intellect I-IV") .. "\n" .. EllesmereUI.L("Intellect Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Does not stack with Arcane Intellect, Arcane Brilliance and Incense Candle.") },
+            { key = "strength", label = EllesmereUI.L("Strength"),
+              tooltip = EllesmereUI.L("Scrolls of Strength I-IV") .. "\n" .. EllesmereUI.L("Strength Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Can stack with Sharpening Wheel and Strength of Earth Totem.") },
+            { key = "agility", label = EllesmereUI.L("Agility"),
+              tooltip = EllesmereUI.L("Scrolls of Agility I-IV") .. "\n" .. EllesmereUI.L("Agility Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Can stack with Grace of Air Totem.") },
+            { key = "stamina", label = EllesmereUI.L("Stamina"),
+              lockedFn = StaminaLocked,
+              lockedTooltip = EllesmereUI.L("Disabled because you already know Power Word: Fortitude."),
+              tooltip = EllesmereUI.L("Scrolls of Stamina I-IV") .. "\n" .. EllesmereUI.L("Elixirs of Fortitude") .. "\n\n"
+                  .. EllesmereUI.L("Stamina scrolls do not stack with Power Word: Fortitude, Prayer of Fortitude and First Aid Kit.\nElixirs of Fortitude stack with any Stamina buff.") },
+            { key = "spirit", label = EllesmereUI.L("Spirit"),
+              lockedFn = SpiritLocked,
+              lockedTooltip = EllesmereUI.L("Disabled because you already know Divine Spirit."),
+              tooltip = EllesmereUI.L("Scrolls of Spirit I-IV") .. "\n" .. EllesmereUI.L("Spirit Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Does not stack with Divine Spirit and Prayer of Spirit.") },
+            { key = "protection", label = EllesmereUI.L("Protection"),
+              tooltip = EllesmereUI.L("Scrolls of Protection I-IV") .. "\n" .. EllesmereUI.L("Armor Elixirs") .. "\n\n"
+                  .. EllesmereUI.L("Can stack with Devotion Aura.") },
+        }
+        for _, item in ipairs(items) do
+            if item.lockedTooltip then
+                item.lockedTooltip = item.lockedTooltip .. "\n\n" .. item.tooltip
             end
+        end
+        StatCompare(rgn, class, "Scrolls and Elixirs", items, locks)
+        if not EllesmereUI._prebuilding then
             local dd, refresh = AttachStatDropdown(rgn, class, slotCfg, items, locks)
             ns.RefreshStatConsumableOptions = function()
                 if dd:IsVisible() then refresh() end
@@ -1271,23 +1391,110 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     ---------------------------------------------------------------------------
-    --  WoW Forever custom spells: the lead slot (the Add Custom Spell entry),
-    --  the New Spell Group slot, then one slot per tracked spell (its icon,
-    --  name and ID, and a checkbox dropdown of the classes it reminds, each
-    --  ticked until unticked, forever.customClasses[id][CLASS] = false, with
-    --  Remove at its top), filled left to right, a blank label in an odd last
-    --  slot. The page rebuilds on add and remove, so the slots never need
-    --  in-place updates.
+    --  WoW Forever custom spells and custom consumables:
+    --  Custom spells have the lead Add Custom Spell slot, New Spell Group,
+    --  and one slot per tracked spell with an inline condition cog and class
+    --  dropdown. Custom consumables have Add Custom Consumable and one slot
+    --  per tracked item with Bag/Buff/Countdown/Condition cog and class
+    --  dropdown. The page rebuilds on add and remove.
     ---------------------------------------------------------------------------
+    local function AddCustomConsumableToList(rgn, list, text)
+        local raw = text or ""
+        local idStr = raw:match("^%s*(%d+)%s*$") or raw:match("|Hitem:(%d+)")
+        local itemID = tonumber(idStr)
+        if not (itemID and C_Item.GetItemInfoInstant(itemID)) then return end
+        for _, entry in ipairs(list) do
+            if type(entry) == "table" and entry.itemID == itemID then return end
+        end
+        if not C_Item.IsItemDataCachedByID(itemID) then C_Item.RequestLoadItemDataByID(itemID) end
+        AddTracked(rgn, list, { itemID = itemID })
+    end
+
+    -- A tracked entry's slot (a custom spell or a custom consumable): its icon
+    -- before the label, and a class dropdown (Remove at the top) on the right.
+    -- classKey: the Forever store's map of unticked classes per entry key.
+    -- text: the slot's label, Compare Profiles' name for its class boxes.
+    local function DressTrackedSlot(rgn, key, texture, classKey, onRemove, text)
+        local PPx = EllesmereUI.PanelPP
+        -- Remove records its own step inside the menu pick's: undo then puts the
+        -- entry's own table back, which the older steps hold, not a copy of it.
+        -- The page rebuilds after that step has closed: the rebuild commits an ID
+        -- still typed in an Add ... box, which would take an open step over.
+        local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
+            onClick = function()
+                EllesmereUI._UndoDo(rgn, nil, nil, FDB, RefreshAll, function() onRemove(key) end)
+                RefreshAll()
+                EllesmereUI:RefreshPage(true)
+            end } }
+        local classes = EllesmereUI.ForeverClasses()
+        for i = 1, #classes do
+            local token = classes[i]
+            local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+            local name = EllesmereUI.ForeverClassName(token)
+            items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
+        end
+        local function On(token)
+            local fo = FDB()
+            local map = fo and fo[classKey]
+            local off = map and map[key]
+            return not (off and off[token] == false)
+        end
+        local function Put(token, v)
+            local fo = FDB(); if not fo then return end
+            local map = fo[classKey]
+            if not map then map = {}; fo[classKey] = map end
+            local off = map[key]
+            if v then
+                if off then
+                    off[token] = nil
+                    if not next(off) then map[key] = nil end
+                end
+            else
+                if not off then off = {}; map[key] = off end
+                off[token] = false
+            end
+            RefreshAll()
+        end
+        -- Compare Profiles reads the boxes, frameless pass included.
+        EllesmereUI.CompareCheckItems(rgn, text, items, On, nil, Put)
+        if EllesmereUI._prebuilding then return end
+        local lbl = rgn._label
+        local setIcon = EllesmereUI.RowLabelIcon(rgn)
+        if setIcon then setIcon(texture) end
+        local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
+            On, Put, nil, nil, nil, nil, nil,
+            -- Remove takes the entry out of the list: a step over the whole
+            -- Forever store, like a class click.
+            -- The entry's own class table comes and goes with its last untick: one
+            -- value per entry, not the map, whose table a Remove step holds.
+            { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end,
+              undoWhole = { [key] = true } })
+        PPx.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
+        if lbl then
+            PPx.Point(lbl, "RIGHT", dd, "LEFT", -38, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetWordWrap(false)
+        end
+        rgn._control = dd
+        rgn._lastInline = nil
+        EllesmereUI.RegisterWidgetRefresh(ddRefresh)
+    end
+
     local function BuildForeverCustomRows(parent, y, lead)
         local f = FDB()
         local ids = f and f.customIDs
+        local addRgn
+        lead.setValue = function(text)
+            local fo = FDB()
+            if not fo then return end
+            fo.customIDs = fo.customIDs or {}
+            AddSpellIDToList(addRgn, fo.customIDs, text)
+        end
         local newGroupSlot = { type="labeledButton", text="New Spell Group", buttonText="Create", width=90,
             tooltip="Reminds you when none of the group's auras are active.",
-            onClick=function() PromptSpellGroupName() end }
+            onClick=function() PromptSpellGroupName(parent) end }
         local n = 2 + (ids and #ids or 0)
         local W = EllesmereUI.Widgets
-        local PPx = EllesmereUI.PanelPP
         local function Slot(id)
             return { type="label",
                 text=_G._EABR_SpellName(id, tostring(id)) .. " " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r",
@@ -1307,67 +1514,203 @@ initFrame:SetScript("OnEvent", function(self)
                 if list[j] == id then table.remove(list, j) end
             end
             if fo.customClasses then fo.customClasses[id] = nil end
-            RefreshAll()
-            EllesmereUI:RefreshPage(true)
+            if fo.customConditions then fo.customConditions[id] = nil end
         end
-        -- A tracked spell's slot: its icon before the name, and its classes
-        -- (Remove at the top) on the right.
+        -- A tracked spell's slot: its icon before the name, and its condition
+        -- cog + class dropdown (Remove at the top) on the right.
         local function DressSlot(rgn, id)
             if not id then return end
-            local lbl = rgn._label
-            if lbl then
-                local ico = rgn:CreateTexture(nil, "ARTWORK")
-                ico:SetSize(22, 22)
-                ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                ico:SetTexture(Tex(id))
-                PPx.Point(ico, "LEFT", rgn, "LEFT", 20, 0)
-                lbl:ClearAllPoints()
-                PPx.Point(lbl, "LEFT", ico, "RIGHT", 8, 0)
-            end
-            local items = { { key = "_remove", label = "Remove", isTopAction = true, undo = true,
-                onClick = function() Remove(id) end } }
-            local classes = EllesmereUI.ForeverClasses()
-            for i = 1, #classes do
-                local token = classes[i]
-                local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
-                local name = EllesmereUI.ForeverClassName(token)
-                items[#items + 1] = { key = token, label = c and c.colorStr and ("|c" .. c.colorStr .. name .. "|r") or name }
-            end
-            local dd, ddRefresh = EllesmereUI.BuildVisOptsCBDropdown(rgn, 170, rgn:GetFrameLevel() + 2, items,
-                function(token)
+            DressTrackedSlot(rgn, id, Tex(id), "customClasses", Remove, Slot(id).text)
+            local condRows = {}
+            CustomConditionCogRows(condRows,
+                function()
                     local fo = FDB()
-                    local off = fo and fo.customClasses and fo.customClasses[id]
-                    return not (off and off[token] == false)
+                    return fo and fo.customConditions and fo.customConditions[id]
                 end,
-                function(token, v)
+                function(field, val)
                     local fo = FDB(); if not fo then return end
-                    local cc = fo.customClasses
-                    if not cc then cc = {}; fo.customClasses = cc end
-                    local off = cc[id]
-                    if v then
-                        if off then
-                            off[token] = nil
-                            if not next(off) then cc[id] = nil end
+                    if val == nil then
+                        local conds = fo.customConditions
+                        local cond = conds and conds[id]
+                        if cond then
+                            cond[field] = nil
+                            if not next(cond) then conds[id] = nil end
                         end
                     else
-                        if not off then off = {}; cc[id] = off end
-                        off[token] = false
+                        fo.customConditions = fo.customConditions or {}
+                        fo.customConditions[id] = fo.customConditions[id] or {}
+                        fo.customConditions[id][field] = val
                     end
                     RefreshAll()
-                end, nil, nil, nil, nil, nil,
-                -- Remove takes the spell out of the list: a step over the
-                -- whole Forever store, like a class click.
-                { undoDeep = function() return FDB() end, undoAfter = function() RefreshAll() end })
-            PPx.Point(dd, "RIGHT", rgn, "RIGHT", -20, 0)
-            rgn._control = dd
-            rgn._lastInline = nil
-            EllesmereUI.RegisterWidgetRefresh(ddRefresh)
+                end)
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = _G._EABR_SpellName(id, tostring(id)),
+                minWidth = 280,
+                rows = condRows,
+            })
         end
         for k = 1, n, 2 do
             local row, h = W:DualRow(parent, y, SlotAt(k), SlotAt(k + 1))
-            if ids and not EllesmereUI._prebuilding then
+            addRgn = addRgn or row._leftRegion
+            if ids then
                 DressSlot(row._leftRegion, ids[k - 2])
                 DressSlot(row._rightRegion, ids[k - 1])
+            end
+            -- Compare Profiles: the spell groups (their sections are buttons,
+            -- no values) as elements of the New Spell Group slot, by name.
+            if k == 1 and EllesmereUI.CompareItems then
+                EllesmereUI.CompareItems(row._rightRegion, "Spell Groups", function()
+                    local fo, out = FDB(), {}
+                    for _, g in ipairs(fo and fo.customGroups or {}) do
+                        if type(g) == "table" and g.name ~= nil then
+                            out[#out + 1] = { key = g.name, value = g.ids or {}, copy = g,
+                                text = EllesmereUI.Lf("SPELL GROUP: %1$s", g.name), chip = tostring(#(g.ids or {})) }
+                        end
+                    end
+                    return out
+                end, function(name, g)
+                    -- an import replaces or adds the group of that name (nil: removes it)
+                    local fo = FDB()
+                    if not fo then return end
+                    fo.customGroups = fo.customGroups or {}
+                    local list, at = fo.customGroups, nil
+                    for n, x in ipairs(list) do
+                        if type(x) == "table" and x.name == name then at = n; break end
+                    end
+                    if g then list[at or (#list + 1)] = g
+                    elseif at then table.remove(list, at) end
+                    RefreshAll()
+                end)
+            end
+            y = y - h
+        end
+        return y
+    end
+
+    -- first / dressFirst: the slot that opens the rows (the Elixirs row), so
+    -- Add Custom Consumable fills its right half.
+    local function BuildForeverCustomConsumableRows(parent, y)
+        local f = FDB()
+        local entries = f and f.customConsumables
+        local addRgn
+        local lead = { type="input", text="Add Custom Consumable", inputStyle="popup",
+            placeholder="Item ID", inputWidth=110,
+            tooltip="Type an item ID or paste an item link, then press Enter.",
+            getValue=function() return "" end,
+            setValue=function(text)
+                local fo = FDB()
+                if not fo then return end
+                fo.customConsumables = fo.customConsumables or {}
+                AddCustomConsumableToList(addRgn, fo.customConsumables, text)
+            end }
+        local n = 1 + (entries and #entries or 0)
+        local W = EllesmereUI.Widgets
+        local function FindEntry(itemID)
+            local fo = FDB()
+            local list = fo and fo.customConsumables
+            if not list then return end
+            for j = 1, #list do
+                local e = list[j]
+                if e and e.itemID == itemID then return e end
+            end
+        end
+        local function SlotText(id, name)
+            return (name or EllesmereUI.L("Item")) .. " " .. EllesmereUI.COLOR_CODES.DIM .. id .. "|r"
+        end
+        local function Slot(entry)
+            local id = entry and entry.itemID
+            if not id then return EllesmereUI.BlankRowCfg() end
+            return { type="label", text=SlotText(id, C_Item.GetItemInfo(id)),
+                tooltip="Reminds you when this consumable's buff is missing, for the ticked classes." }
+        end
+        local function SlotAt(k)
+            if k == 1 then return lead end
+            local entry = entries and entries[k - 1]
+            return entry and Slot(entry) or EllesmereUI.BlankRowCfg()
+        end
+        local function Remove(itemID)
+            local fo = FDB()
+            local list = fo and fo.customConsumables
+            if not list then return end
+            for j = #list, 1, -1 do
+                if list[j] and list[j].itemID == itemID then table.remove(list, j) end
+            end
+            if fo.customConsumableClasses then fo.customConsumableClasses[itemID] = nil end
+        end
+        local function DressSlot(rgn, entry)
+            local itemID = entry and entry.itemID
+            if not itemID then return end
+            DressTrackedSlot(rgn, itemID, C_Item.GetItemIconByID(itemID) or 134400,
+                "customConsumableClasses", Remove, Slot(entry).text)
+            if not EllesmereUI._prebuilding then
+                -- Not cached at build: name the slot once the item loads, unless
+                -- the label shows something else by then (a later page build).
+                local lbl = rgn._label
+                if lbl and not C_Item.GetItemInfo(itemID) then
+                    local placeholder = SlotText(itemID)
+                    Item:CreateFromItemID(itemID):ContinueOnItemLoad(function()
+                        local name = C_Item.GetItemInfo(itemID)
+                        if name and lbl:GetText() == placeholder then lbl:SetText(SlotText(itemID, name)) end
+                    end)
+                end
+            end
+            local rows = {
+                { type="input", label="Buff Spell ID", inputWidth=84,
+                  tooltip="Blank uses the item's own buff.",
+                  get=function()
+                      local e = FindEntry(itemID)
+                      return e and e.buffSpellID and tostring(e.buffSpellID) or ""
+                  end,
+                  set=function(text)
+                      local e = FindEntry(itemID); if not e then return end
+                      local trimmed = (text or ""):match("^%s*(.-)%s*$")
+                      if trimmed == "" then
+                          e.buffSpellID = nil
+                          RefreshAll()
+                          return
+                      end
+                      local sid = tonumber(trimmed:match("^(%d+)$"))
+                      if sid and C_Spell.GetSpellInfo(sid) then
+                          e.buffSpellID = sid
+                          RefreshAll()
+                      end
+                  end },
+                { type="toggle", label="Show When None in Bags",
+                  tooltip="Shows a grey reminder with a 0 count when you have none.",
+                  get=function() local e = FindEntry(itemID); return e and e.showWithoutItem == true end,
+                  set=function(v)
+                      local e = FindEntry(itemID); if not e then return end
+                      e.showWithoutItem = v and true or nil
+                      RefreshAll()
+                  end },
+                { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
+                  tooltip="0 = only once it has expired.",
+                  get=function() local e = FindEntry(itemID); return e and e.showBelow or 0 end,
+                  set=function(v)
+                      local e = FindEntry(itemID); if not e then return end
+                      e.showBelow = v and v > 0 and v or nil
+                      RefreshAll()
+                  end },
+            }
+            CustomConditionCogRows(rows,
+                function() return FindEntry(itemID) end,
+                function(field, val)
+                    local e = FindEntry(itemID); if not e then return end
+                    e[field] = val
+                    RefreshAll()
+                end)
+            EllesmereUI.BuildInlineCog(rgn, {
+                title = C_Item.GetItemInfo(itemID) or tostring(itemID),
+                minWidth = 310,
+                rows = rows,
+            })
+        end
+        for k = 1, n, 2 do
+            local row, h = W:DualRow(parent, y, SlotAt(k), SlotAt(k + 1))
+            addRgn = addRgn or row._leftRegion
+            if entries then
+                DressSlot(row._leftRegion, entries[k - 1])
+                DressSlot(row._rightRegion, entries[k])
             end
             y = y - h
         end
@@ -1486,11 +1829,12 @@ initFrame:SetScript("OnEvent", function(self)
         -- the Cooldown Manager's Buffs bar while that module is loaded; then, on
         -- both clients, how a reminder is clicked and that none shows in a rested
         -- area (Refresh hides every reminder there). Each banner advances alone in
-        -- the search prebuild.
+        -- the search prebuild. A standalone has no Cooldown Manager to send
+        -- players to, so not the first.
         do
             local INFO_ICON = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-info.png"
             y = y - 14
-            if FOREVER then
+            if FOREVER and not EllesmereUI._IS_STANDALONE then
                 local openCDM
                 if EllesmereUI._ModuleNS["EllesmereUICooldownManager"] then
                     openCDM = { text = EllesmereUI.L("Open Cooldown Manager"), onClick = function()
@@ -1590,9 +1934,11 @@ initFrame:SetScript("OnEvent", function(self)
                       setValue=function(v)
                           local f = FDB(); if not f then return end; f.pickerEnabled = v
                           RefreshAll()
+                          EllesmereUI:RefreshPage()
                       end }
                 end
-                if not BeaconRowShown(parent) then return EllesmereUI.BlankRowCfg() end
+                -- It glows on the Raid & Party Frames module, which a standalone does not have.
+                if EllesmereUI._IS_STANDALONE or not BeaconRowShown(parent) then return EllesmereUI.BlankRowCfg() end
                 return { type="toggle", text="Beacon M+ Reminders",
                   tooltip="Shows a red glow on your tank's raid frame in Mythic+ boss fights.",
                   disabled=function() return not EllesmereUI._ModuleNS["EllesmereUIRaidFrames"] end,
@@ -1612,7 +1958,7 @@ initFrame:SetScript("OnEvent", function(self)
                 disabledTooltip = "Action Picker",
                 rows = {
                     { type="toggle", label="Show Spell Ranks",
-                      tooltip="Shows spell ranks and lets you scroll to pick a rank. Turning this off uses the highest known rank.",
+                      tooltip="Scroll over a spell to pick its rank. Off casts the highest rank you know.",
                       get=function() local f = FDB(); return not f or f.pickerSpellRanks ~= false end,
                       set=function(v) local f = FDB(); if f then f.pickerSpellRanks = v; RefreshAll() end end },
                 },
@@ -1990,18 +2336,21 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local textColorGet = function()
+                local d = DDB()
+                local tc = d and d.textColor or {r=1, g=1, b=1}
+                return tc.r, tc.g, tc.b, 1
+            end
+            local textColorSet = function(r, g, b)
+                local d = DDB(); if not d then return end
+                d.textColor = {r=r, g=g, b=b}
+                RefreshAll(); UpdatePreviewHeader()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, textColorGet, textColorSet)
             if not EllesmereUI._prebuilding then
                 local swatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel()+5,
-                    function()
-                        local d = DDB()
-                        local tc = d and d.textColor or {r=1, g=1, b=1}
-                        return tc.r, tc.g, tc.b, 1
-                    end,
-                    function(r, g, b)
-                        local d = DDB(); if not d then return end
-                        d.textColor = {r=r, g=g, b=b}
-                        RefreshAll(); UpdatePreviewHeader()
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    textColorGet,
+                    textColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
 
@@ -2112,6 +2461,101 @@ initFrame:SetScript("OnEvent", function(self)
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
         -----------------------------------------------------------------------
+        --  RAID BUFF OVERVIEW section (retail)
+        -----------------------------------------------------------------------
+        if not FOREVER then
+            local function ODB() local p = DB(); return p and p.raidOverview end
+            local function OverviewOff() local o = ODB(); return not (o and o.enabled) end
+            local OVERVIEW_TIP = "Enable Raid Buff Overview"
+            local overviewHdr
+            overviewHdr, h = W:SectionHeader(parent, "RAID BUFF OVERVIEW", y);  y = y - h
+            EllesmereUI.BuildSectionUnlockJump(overviewHdr, { key = "EABR_RaidBuffOverview",
+                disabled = OverviewOff, disabledTooltip = OVERVIEW_TIP })
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Enable Raid Buff Overview",
+                  tooltip="Shows each raid buff with how many group members have it. Updates out of combat. Move it in Unlock Mode.",
+                  getValue=function() local o = ODB(); return o and o.enabled == true end,
+                  setValue=function(v)
+                      local o = ODB(); if not o then return end
+                      o.enabled = v
+                      RefreshAll()
+                      EllesmereUI:RefreshPage()
+                  end },
+                { type="dropdown", text="Show In",
+                  values={ raid="Raid Only", group="Party and Raid", always="Always" },
+                  order={ "raid", "group", "always" },
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.showIn or "group" end,
+                  setValue=function(v) local o = ODB(); if o then o.showIn = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="slider", text="Icon Size", min=16, max=64, step=1,
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.iconSize or 32 end,
+                  setValue=function(v) local o = ODB(); if o then o.iconSize = v; RefreshAll() end end },
+                { type="toggle", text="Hide in Combat",
+                  tooltip="Off keeps the last counts on screen, dimmed.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.hideInCombat == true end,
+                  setValue=function(v) local o = ODB(); if o then o.hideInCombat = v; RefreshAll() end end }
+            );  y = y - h
+            _, h = W:DualRow(parent, y,
+                { type="toggle", text="Hide Complete Buffs",
+                  tooltip="Hides a buff once everyone has it.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.hideComplete == true end,
+                  setValue=function(v) local o = ODB(); if o then o.hideComplete = v; RefreshAll() end end },
+                { type="toggle", text="Show Unavailable Buffs",
+                  tooltip="Also shows buffs no one in the group can cast, dimmed.",
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.showUnavailable == true end,
+                  setValue=function(v) local o = ODB(); if o then o.showUnavailable = v; RefreshAll() end end }
+            );  y = y - h
+            local countRow
+            countRow, h = W:DualRow(parent, y,
+                { type="dropdown", text="Count Text",
+                  values={ below="Below Icon", center="Centered" }, order={ "below", "center" },
+                  disabled=OverviewOff, disabledTooltip=OVERVIEW_TIP,
+                  getValue=function() local o = ODB(); return o and o.countPos or "below" end,
+                  setValue=function(v) local o = ODB(); if o then o.countPos = v; RefreshAll() end end },
+                EllesmereUI.BlankRowCfg()
+            );  y = y - h
+            do
+                local fontValues, fontOrder = EllesmereUI.BuildFontDropdownData()
+                EllesmereUI.BuildInlineCog(countRow._leftRegion, {
+                    title = "Count Text Settings",
+                    disabled = OverviewOff,
+                    disabledTooltip = OVERVIEW_TIP,
+                    rows = {
+                        { type="dropdown", label="Font",
+                          values=fontValues, order=fontOrder,
+                          get=function() local o = ODB(); return (o and o.countFont) or "__global" end,
+                          set=function(v) local o = ODB(); if o then o.countFont = (v ~= "__global") and v or nil; RefreshAll() end end },
+                        { type="slider", label="Text Size", min=6, max=30, step=1,
+                          get=function() return _G._EABR_OverviewCountSize() end,
+                          set=function(v) local o = ODB(); if o then o.countSize = v; RefreshAll() end end },
+                        { type="slider", label="X Offset", min=-50, max=50, step=1,
+                          get=function() local o = ODB(); return o and o.countX or 0 end,
+                          set=function(v) local o = ODB(); if o then o.countX = v; RefreshAll() end end },
+                        { type="slider", label="Y Offset", min=-50, max=50, step=1,
+                          get=function() local o = ODB(); return o and o.countY or 0 end,
+                          set=function(v) local o = ODB(); if o then o.countY = v; RefreshAll() end end },
+                        { type="colorpicker", label="Complete Color",
+                          get=function() local c = ODB().colorFull; return c.r, c.g, c.b end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorFull = { r = r, g = g, b = b }; RefreshAll() end end },
+                        { type="colorpicker", label="Partial Color",
+                          get=function() local c = ODB().colorPart; return c.r, c.g, c.b end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorPart = { r = r, g = g, b = b }; RefreshAll() end end },
+                        { type="colorpicker", label="Missing Color",
+                          get=function() local c = ODB().colorNone; return c.r, c.g, c.b end,
+                          set=function(r, g, b) local o = ODB(); if o then o.colorNone = { r = r, g = g, b = b }; RefreshAll() end end },
+                    },
+                })
+            end
+            _, h = W:Spacer(parent, y, 20);  y = y - h
+        end
+
+        -----------------------------------------------------------------------
         --  WoW Forever sections: on that client the rest of the page.
         --  SELF BUFFS: Mage Armors or Class Buffs | Weapon Imbues, Gathering
         --  Tracking | Find Treasure, then the custom spells and spell groups.
@@ -2150,7 +2594,7 @@ initFrame:SetScript("OnEvent", function(self)
                       RefreshAll()
                   end }
             end
-            local function BuildWeaponCog(rgn, title, enabledField, rows)
+            local function BuildWeaponCog(rgn, title, enabledField, rows, condKey)
                 rows[#rows + 1] = { type="dropdown", label="Rank to Use", ddWidth=200,
                   values={ high = "Highest Owned", low = "Lowest Owned" }, order={ "high", "low" },
                   get=function() local f = FDB(); return f and f.weaponLowRank and "low" or "high" end,
@@ -2163,6 +2607,11 @@ initFrame:SetScript("OnEvent", function(self)
                   tooltip="0 = only once it has run out.",
                   get=function() local f = FDB(); return f and f.weaponShowBelow or 1 end,
                   set=function(v) local f = FDB(); if f then f.weaponShowBelow = v; RefreshAll() end end }
+                if condKey then
+                    CustomConditionCogRows(rows,
+                        function() local f = FDB(); return f and f[condKey] end,
+                        function(field, val) SetForeverCondField(condKey, field, val) end)
+                end
                 EllesmereUI.BuildInlineCog(rgn, {
                     title = title,
                     disabled = function() local f = FDB(); return not (f and f[enabledField] == true) end,
@@ -2280,8 +2729,14 @@ initFrame:SetScript("OnEvent", function(self)
 
             -- Class Buffs: one checkbox per buff of the class (ticked: its own
             -- default until picked, EABR.FvClassBuffOn)
-            if classBuffs and not EllesmereUI._prebuilding then
-                local items, byKey = {}, {}
+            if classBuffs then
+                local items, byKey, treeRows = {}, {}, {}
+                local _, _, trees = EllesmereUI.ForeverTalentTrees(nil, true)
+                local treeItems = {}
+                for i, tree in ipairs(trees or {}) do
+                    treeItems[i] = { key = i, label = tree.name, fixed = true,
+                        tooltip = "Hides the reminder while an unticked tree has the most points." }
+                end
                 for _, b in ipairs(classBuffs) do
                     local text, tip
                     if b.label then
@@ -2300,6 +2755,21 @@ initFrame:SetScript("OnEvent", function(self)
                     end
                     items[#items + 1] = { key = b.key, label = text, tooltip = tip }
                     byKey[b.key] = b
+                    local key = b.key
+                    treeRows[#treeRows + 1] = { type="reordercheck", label=text, ddWidth=160, undo=true,
+                      items=treeItems,
+                      get=function(i)
+                          local f = FDB(); local t = f and f.classBuffTrees and f.classBuffTrees[key]
+                          return not (t and t[i] == false)
+                      end,
+                      set=function(i, v)
+                          local f = FDB(); if not f then return end
+                          f.classBuffTrees = f.classBuffTrees or {}
+                          local t = f.classBuffTrees[key] or {}
+                          if v then t[i] = nil else t[i] = false end
+                          f.classBuffTrees[key] = next(t) ~= nil and t or nil
+                          RefreshAll()
+                      end }
                 end
                 if class == "HUNTER" then
                     items[#items + 1] = { key = "hunterTracking", label = "Target Tracking",
@@ -2307,44 +2777,51 @@ initFrame:SetScript("OnEvent", function(self)
                     items[#items + 1] = { key = "huntersMark", label = _G._EABR_SpellName(1130, "Hunter's Mark"),
                         tooltip = "Only out of combat." }
                 end
-                local isOn = _G._EABR_FvClassBuffOn
                 local rgn = selfRegions[classIdx]
-                local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
-                    rgn, 170, rgn:GetFrameLevel() + 2, items,
-                    function(key)
-                        local f = FDB()
-                        if key == "hunterTracking" then return f and f.hunterTracking == true end
-                        if key == "huntersMark" then return f and f.huntersMark == true end
-                        return isOn(byKey[key], f and f.classBuffPicks)
-                    end,
-                    function(key, v)
-                        local f = FDB(); if not f then return end
-                        if key == "hunterTracking" then
-                            f.hunterTracking = v and true or false
-                        elseif key == "huntersMark" then
-                            f.huntersMark = v and true or false
-                        else
-                            f.classBuffPicks = f.classBuffPicks or {}
-                            f.classBuffPicks[key] = v and true or false
-                        end
-                        RefreshAll()
-                    end, nil, nil, nil, nil, nil, { undo = true })
-                EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
-                rgn._control = cbDD
-                rgn._lastInline = nil
-                EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+                local isOn = _G._EABR_FvClassBuffOn
+                local function BuffOn(key)
+                    local f = FDB()
+                    if key == "hunterTracking" then return f and f.hunterTracking == true end
+                    if key == "huntersMark" then return f and f.huntersMark == true end
+                    return isOn(byKey[key], f and f.classBuffPicks)
+                end
+                -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+                EllesmereUI.CompareCheckItems(rgn, "Class Buffs", items, BuffOn)
+                if not EllesmereUI._prebuilding then
+                    local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
+                        rgn, 170, rgn:GetFrameLevel() + 2, items,
+                        BuffOn,
+                        function(key, v)
+                            local f = FDB(); if not f then return end
+                            if key == "hunterTracking" then
+                                f.hunterTracking = v and true or false
+                            elseif key == "huntersMark" then
+                                f.huntersMark = v and true or false
+                            else
+                                f.classBuffPicks = f.classBuffPicks or {}
+                                f.classBuffPicks[key] = v and true or false
+                            end
+                            RefreshAll()
+                        end, nil, nil, nil, nil, nil, { undo = true })
+                    EllesmereUI.PanelPP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
+                    rgn._control = cbDD
+                    rgn._lastInline = nil
+                    EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
+                end
+
+                if treeItems[1] then
+                    EllesmereUI.BuildInlineCog(rgn, {
+                        title = "Class Buff Conditions",
+                        rows = treeRows,
+                        minWidth = 320,
+                    })
+                end
             end
 
             y = BuildForeverCustomRows(parent, y,
                 { type="input", text="Add Custom Spell", inputStyle="popup", placeholder="Spell ID", inputWidth=110,
                   tooltip="Press Enter to add. Unknown IDs are ignored.",
-                  getValue=function() return "" end,
-                  setValue=function(text)
-                      local f = FDB()
-                      if not f then return end
-                      f.customIDs = f.customIDs or {}
-                      AddSpellIDToList(f.customIDs, text)
-                  end })
+                  getValue=function() return "" end })
             y = BuildForeverGroupSections(parent, y)
 
             _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -2415,28 +2892,81 @@ initFrame:SetScript("OnEvent", function(self)
                       set=function(v) local f = FDB(); if f then f.sleepingBagShowProgress = v and true or false; RefreshAll() end end },
                 },
             })
-            EllesmereUI.BuildInlineCog(fedRow._leftRegion, {
-                title = _G._EABR_SpellName(19705, "Well Fed"),
-                disabled = function() local f = FDB(); return not (f and f.wellFed) end,
-                disabledTooltip = _G._EABR_SpellName(19705, "Well Fed"),
-                rows = {
+            do
+                local fedRows = {
+                    { type="toggle", label="Hide When None in Bags",
+                      tooltip="Hide Well Fed when you carry no usable food.",
+                      get=function() local f = FDB(); return f and f.wellFedHideNoItem == true end,
+                      set=function(v) local f = FDB(); if f then f.wellFedHideNoItem = v == true; RefreshAll() end end },
                     { type="slider", label="Show Below (Minutes)", min=0, max=10, step=1,
                       get=function() local f = FDB(); return f and f.wellFedShowBelow or 0 end,
                       set=function(v) local f = FDB(); if f then f.wellFedShowBelow = v > 0 and v or nil; RefreshAll() end end },
-                },
-            })
+                }
+                CustomConditionCogRows(fedRows,
+                    function() local f = FDB(); return f and f.wellFedCondition end,
+                    function(field, val) SetForeverCondField("wellFedCondition", field, val) end)
+                EllesmereUI.BuildInlineCog(fedRow._leftRegion, {
+                    title = _G._EABR_SpellName(19705, "Well Fed"),
+                    disabled = function() local f = FDB(); return not (f and f.wellFed) end,
+                    disabledTooltip = _G._EABR_SpellName(19705, "Well Fed"),
+                    minWidth = 300,
+                    rows = fedRows,
+                })
+            end
             do
                 local tempValues, tempOrder = WeaponChoices(false)
                 local rows = { HandRow("Main Hand Stone or Oil", "mhTemp", tempValues, tempOrder) }
                 if offHand then rows[2] = HandRow("Off Hand Stone or Oil", "ohTemp", tempValues, tempOrder) end
-                BuildWeaponCog(stonesRow._rightRegion, "Weapon Stones and Oils", "weapon", rows)
+                BuildWeaponCog(stonesRow._rightRegion, "Weapon Stones and Oils", "weapon", rows, "weaponCondition")
             end
 
             local elixirs = ElixirsSlot()
             local elixirsRow
-            elixirsRow, h = W:DualRow(parent, y, elixirs, EllesmereUI.BlankRowCfg())
-            DressElixirsSlot(elixirsRow._leftRegion, class, elixirs)
+            elixirsRow, h = W:DualRow(parent, y, elixirs,
+                WeaponToggle("Flask", "Click the icon to drink one from your bags.", "flask"))
             y = y - h
+            DressElixirsSlot(elixirsRow._leftRegion, class, elixirs)
+            do
+                local flasks = _G._EABR_FV_FLASKS or {}
+                local values, order = { auto = "Auto", off = "Off" }, { "auto", "off" }
+                for _, fl in ipairs(flasks) do
+                    values[fl.key] = C_Item.GetItemNameByID(fl.item) or fl.name
+                    order[#order + 1] = fl.key
+                end
+                local rows = {
+                    { type="dropdown", label="Flask", values=values, order=order, ddWidth=220,
+                      tooltip="Auto drinks the first flask you carry.",
+                      get=function()
+                          local f = FDB(); local t = f and f.flaskByClass
+                          return t and t[class] or "auto"
+                      end,
+                      set=function(v)
+                          local f = FDB(); if not f then return end
+                          f.flaskByClass = f.flaskByClass or {}
+                          f.flaskByClass[class] = v ~= "auto" and v or nil
+                          RefreshAll()
+                      end },
+                    { type="toggle", label="Hide When None in Bags",
+                      tooltip="Off: a flask you do not carry still shows, greyed out.",
+                      get=function() local f = FDB(); return not f or f.flaskHideNoItem ~= false end,
+                      set=function(v) local f = FDB(); if f then f.flaskHideNoItem = v; RefreshAll() end end },
+                    { type="slider", label="Show Below (Minutes)", min=0, max=30, step=1,
+                      tooltip="0 = only once it has run out.",
+                      get=function() local f = FDB(); return f and f.flaskShowBelow or 0 end,
+                      set=function(v) local f = FDB(); if f then f.flaskShowBelow = v; RefreshAll() end end },
+                }
+                CustomConditionCogRows(rows,
+                    function() local f = FDB(); return f and f.flaskCondition end,
+                    function(field, val) SetForeverCondField("flaskCondition", field, val) end)
+                EllesmereUI.BuildInlineCog(elixirsRow._rightRegion, {
+                    title = "Flask",
+                    disabled = function() local f = FDB(); return not (f and f.flask == true) end,
+                    disabledTooltip = "Flask",
+                    minWidth = 320,
+                    rows = rows,
+                })
+            end
+            y = BuildForeverCustomConsumableRows(parent, y)
 
             -- No preview header here, so no click-to-scroll mappings to wire.
             return math.abs(y)
@@ -2573,7 +3103,13 @@ initFrame:SetScript("OnEvent", function(self)
                     tooltip = shield.key == "es_ally"
                         and "Out of combat, when no groupmate has your Earth Shield."
                         or nil,
-                    getVal = function() local c = CDB(); return c and c.enabled and c.enabled[shield.key] end,
+                    -- An unset key reminds, except Earth Shield (Ally), which is opt-in.
+                    getVal = function()
+                        local c = CDB()
+                        if not (c and c.enabled) then return end
+                        if shield.key == "es_ally" then return c.enabled.es_ally end
+                        return c.enabled[shield.key] ~= false
+                    end,
                     setVal = function(v) local c = CDB(); if c and c.enabled then c.enabled[shield.key] = v end end,
                 }
             end
@@ -2670,12 +3206,14 @@ initFrame:SetScript("OnEvent", function(self)
             if warlockRow._rightRegion._label then warlockRow._rightRegion._label:SetTextColor(wcc.r, wcc.g, wcc.b, 1) end
         end
 
+        local function PetAllowed(k) local c = CDB(); return c and c.wrongPetAllowed and c.wrongPetAllowed[k] end
+        EllesmereUI.CompareCheckItems(warlockCtrlRow._rightRegion, "Allowed Demons", WARLOCK_PET_ITEMS, PetAllowed)
         if not EllesmereUI._prebuilding then
             local rrgn = warlockCtrlRow._rightRegion
             if rrgn._control then rrgn._control:Hide() end
             local petDD, petDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rrgn, 220, rrgn:GetFrameLevel() + 2, WARLOCK_PET_ITEMS,
-                function(k) local c = CDB(); return c and c.wrongPetAllowed and c.wrongPetAllowed[k] end,
+                PetAllowed,
                 function(k, v)
                     local c = CDB()
                     if c then
@@ -2801,6 +3339,13 @@ initFrame:SetScript("OnEvent", function(self)
         row = inkyRow
 
         -- Inline "Choose Zones" button on the right region (Inky Black)
+        local function SetZones(text)
+            local c = CDB(); if c then c.inkyBlackZones = text or ""; RefreshAll() end
+        end
+        EllesmereUI.CompareSetting(row._rightRegion, { type="input", text="Inky Black Potion Zone IDs",
+            getValue=function() local c = CDB(); return c and c.inkyBlackZones or "" end,
+            setValue=SetZones,
+            cmpUsed=function() local c = CDB(); return c ~= nil and c.enabled ~= nil and c.enabled.inky_black end })
         if not EllesmereUI._prebuilding then
             local rgn = row._rightRegion
             local eg = EllesmereUI.ELLESMERE_GREEN or {r=0, g=0.82, b=0.62}
@@ -2869,7 +3414,8 @@ initFrame:SetScript("OnEvent", function(self)
                         end,
                     },
                     onConfirm = function(text)
-                        local cc = CDB(); if cc then cc.inkyBlackZones = text or ""; RefreshAll() end
+                        if not CDB() then return end
+                        EllesmereUI._UndoDo(zoneBtn, "Choose Zones", false, CDB, RefreshAll, function() SetZones(text) end)
                     end,
                 })
             end)
@@ -2929,6 +3475,8 @@ initFrame:SetScript("OnEvent", function(self)
             -- Offset edits force the preview on (and light the eye) so the
             -- warning is visible while moving it.
             local function ShowPreviewFromCog()
+                -- A drag cut off by the window closing still writes its value after the close.
+                if not EllesmereUI:IsShown() then return end
                 rcwPreviewShown = true
                 if RefreshRcwEye then RefreshRcwEye() end
                 if _G._EABR_RCWarnPreview then _G._EABR_RCWarnPreview() end
@@ -2963,25 +3511,29 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
 
+            local rcManaWarnColorGet = function()
+                local c = CDB()
+                local col = c and c.rcManaWarnColor
+                if col then return col.r, col.g, col.b, 1 end
+                local mc = EllesmereUI.GetPowerColor("MANA")
+                if mc then
+                    return math.min(mc.r * 1.5, 1), math.min(mc.g * 1.5, 1), math.min(mc.b * 1.5, 1), 1
+                end
+                return 0, 0.825, 1, 1
+            end
+            local rcManaWarnColorSet = function(r, g, b)
+                local c = CDB(); if not c then return end
+                EllesmereUI._PickerKeys(c, nil, "rcManaWarnColor")
+                c.rcManaWarnColor = { r = r, g = g, b = b }
+                if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
+            end
+            EllesmereUI.PrebuildSwatchCapture(leftRgn, rcManaWarnColorGet, rcManaWarnColorSet)
             if not EllesmereUI._prebuilding then
                 -- Color swatch (left of the cog). Default shows the brightened
                 -- mana color the warning uses when no custom is set.
                 local swatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5,
-                    function()
-                        local c = CDB()
-                        local col = c and c.rcManaWarnColor
-                        if col then return col.r, col.g, col.b, 1 end
-                        local mc = EllesmereUI.GetPowerColor("MANA")
-                        if mc then
-                            return math.min(mc.r * 1.5, 1), math.min(mc.g * 1.5, 1), math.min(mc.b * 1.5, 1), 1
-                        end
-                        return 0, 0.825, 1, 1
-                    end,
-                    function(r, g, b)
-                        local c = CDB(); if not c then return end
-                        c.rcManaWarnColor = { r = r, g = g, b = b }
-                        if _G._EABR_RCWarnApply then _G._EABR_RCWarnApply() end
-                    end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                    rcManaWarnColorGet,
+                    rcManaWarnColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                 swatch:SetPoint("RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
                 leftRgn._lastInline = swatch
 
@@ -3009,6 +3561,10 @@ initFrame:SetScript("OnEvent", function(self)
                     eyeTex:SetTexture(rcwPreviewShown and EYE_INVISIBLE or EYE_VISIBLE)
                 end
                 RefreshRcwEye()
+                _rcwEyeOff = function()
+                    rcwPreviewShown = false
+                    RefreshRcwEye()
+                end
                 eyeBtn:SetScript("OnEnter", function(self)
                     EllesmereUI.SetGlyphAlpha(self, 0.7)
                     EllesmereUI.ShowWidgetTooltip(self, "Preview mana warning")
@@ -3099,6 +3655,8 @@ initFrame:SetScript("OnEvent", function(self)
     -- reminders, so it builds again where it shows, or as it is next shown
     -- from the page cache (TRShare.listStale, onPageCacheRestore).
     ns.TR_ListChanged = function()
+        -- Undo steps hold the very reminders the split replaced: none fits now.
+        EllesmereUI._UndoWipe()
         if EllesmereUI:GetActiveModule() == "EllesmereUIAuraBuffReminders"
             and EllesmereUI:GetActivePage() == PAGE_TALENTS then
             EllesmereUI:RefreshPage(true)
@@ -3197,6 +3755,10 @@ initFrame:SetScript("OnEvent", function(self)
         local list = p.talentReminders
         local valid = {}
         for _, k in ipairs(ns.ActivityKeys()) do valid[k] = true end
+        -- The import is one undo step of its own (Add Reminder's step holds its
+        -- place in the list, so it must never be undone from under an import).
+        local u = EllesmereUI._UndoDoBegin(_G.EllesmereUIFrame, "Import Reminders", false, DB,
+            _G._EABR_TR_RequestRefresh)
         local added, updated, skipped = 0, 0, 0
         for i, e in ipairs(data.r) do
             if i > TRShare.MAX then break end
@@ -3228,6 +3790,13 @@ initFrame:SetScript("OnEvent", function(self)
                     added = added + 1
                 end
             end
+        end
+        if u then
+            EllesmereUI._UndoEnd(u)
+        elseif added + updated > 0 then
+            -- No step is recorded while the panel is hidden (closed by hand under
+            -- this popup) or overrides are edited: the steps before go instead.
+            EllesmereUI._UndoWipe()
         end
         if added + updated == 0 then
             EllesmereUI:ShowInfoPopup({ title = EllesmereUI.L("Import Talent Reminders"),
@@ -3527,16 +4096,20 @@ initFrame:SetScript("OnEvent", function(self)
                     return inGroup >= ActCount(r)
                 end,
                 groupLockedTooltip = "A reminder needs at least one activity.",
-                -- The delete is a step over every reminder: undo brings it back.
+                -- The delete is its own step (ReminderStep), which takes over the
+                -- pick's: undo puts the very reminders back in their places, which
+                -- the steps before it (Add, Import) look for.
                 top = { { label = "Delete Reminder", undo = true,
                     undoDeep = function() local p2 = DB(); return p2 and p2.talentReminders end,
                     undoAfter = function() Changed() end,
                     onClick = function()
                     local _, i = ReminderAt()
                     if not i then return end
+                    local u = ReminderStep("Delete Reminder")
                     table.remove(DB().talentReminders, i)
                     Changed()
                     EllesmereUI:RefreshPage(true)
+                    if u then EllesmereUI._UndoEnd(u) end
                 end } },
                 mplusTip = DUNGEON_TIP,
                 maxVisible = 10,
@@ -3737,7 +4310,12 @@ initFrame:SetScript("OnEvent", function(self)
                                 _trCardOpen[g.key] = nil
                                 if _G._EABR_TR_RequestRefresh then _G._EABR_TR_RequestRefresh() end
                                 EllesmereUI:RefreshPage(true)
-                                if u then EllesmereUI._UndoEnd(u) end
+                                if u then
+                                    EllesmereUI._UndoEnd(u)
+                                else
+                                    -- Confirmed with the panel hidden, as in TRShare.Import.
+                                    EllesmereUI._UndoWipe()
+                                end
                             end,
                         })
                         end },
@@ -3899,8 +4477,18 @@ initFrame:SetScript("OnEvent", function(self)
         -- Tears down the Ready Check Mana Warning preview on module switch.
         onModuleLeave = function()
             if _G._EABR_RCWarnHidePreview then _G._EABR_RCWarnHidePreview() end
+            if _rcwEyeOff then _rcwEyeOff() end
         end,
     })
+
+    -- Closing the window ends the Ready Check Mana Warning preview too
+    -- (onModuleLeave does not run then).
+    if not FOREVER then
+        EllesmereUI:RegisterOnHide(function()
+            if _G._EABR_RCWarnHidePreview then _G._EABR_RCWarnHidePreview() end
+            if _rcwEyeOff then _rcwEyeOff() end
+        end)
+    end
 
     -- Register unlock elements after a short delay
     C_Timer.After(0.5, function()

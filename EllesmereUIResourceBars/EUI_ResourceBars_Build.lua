@@ -523,6 +523,9 @@ local function BuildBars()
         -- and the overlays, so overlays built by this pass join the body:
         -- nothing at radius 0 or under the stock styles.
         ns.ERB_RoundBar(healthBar, hp)
+        -- The base colors above cover a live threshold or band color, and not every
+        -- caller updates the health bar after a rebuild.
+        I.UpdateHealthBar()
         end
     end
 
@@ -542,10 +545,10 @@ local function BuildBars()
        and not EllesmereUI._erbExpandSuppressed and not EllesmereUI._unlockActive then
         local sp2 = _G._ERB_ResolveSecondaryCfg(p) or FALLBACK.secondary
         -- The class resource leaves an empty slot to expand into when "Show Class
-        -- Resource" is off, spec-disabled, or the spec has none. Mirrors the
-        -- "Shift Elements if No Resource" checks (IsSpecDisabled +
-        -- GetSecondaryResource) plus the master-disable case.
-        if sp2.enabled == false or IsSpecDisabled(sp2) or not GetSecondaryResource() then
+        -- Resource" is off, it is disabled for the spec or the current druid form,
+        -- or the spec has none. Mirrors the "Shift Elements if No Resource" checks.
+        if sp2.enabled == false or IsSpecDisabled(sp2) or _G._ERB_BarHiddenByForm(sp2)
+           or not GetSecondaryResource() then
             ppExpandDelta = math.max(0, (sp2.pipHeight or 20) + (pp.expandIfNoResourceExtraY or 0))
             ppHeight = ppHeight + ppExpandDelta
             ppDirSign = ResolveExpandDirSign(pp, sp2)
@@ -697,6 +700,9 @@ local function BuildBars()
             else
                 ApplyBarFlat(pft, fR, fG, fB, fA)
             end
+            -- The base covers a live threshold or band color: the next update repaints
+            -- it even at an unchanged value.
+            primaryBar._colCur = nil
             -- Background and its Gradient, as the health bar's.
             ns.ERB_PaintBarBg(primaryBar._bg, pp.bgGradientEnabled, pp.bgGradientDir, pp.bgGradientColor,
                 pp.bgR, pp.bgG, pp.bgB, pp.bgA, g.barTextureBg and (pp.fillOpacity or 100) >= 100
@@ -719,7 +725,8 @@ local function BuildBars()
             primaryBar._text:SetTextColor(pp.textFillR or 1, pp.textFillG or 1, pp.textFillB or 1, pp.textFillA or 1)
         end
         primaryBar:Show()
-        local hidePower = p.secondary and p.secondary.hidePowerIfResource and p.secondary.enabled ~= false and cachedSecondary
+        local hidePower = p.secondary and p.secondary.hidePowerIfResource and p.secondary.enabled ~= false
+            and not _G._ERB_BarHiddenByForm(p.secondary) and cachedSecondary
         if hidePower then
             EllesmereUI.SetElementVisibility(primaryBar, false)
         else
@@ -1025,6 +1032,9 @@ local function BuildBars()
                 -- moving duration hash line is drawn separately via IP.UpdateHash.
                 HideResourceBarTicks(secondaryBarTicks, secondaryBar)
             else
+                -- The bar is shared: UpdateIronfurBar, which hides leftover Ironfur
+                -- hash lines, does not run for any other resource.
+                for i = 1, #ironfurTickTex do ironfurTickTex[i]:Hide() end
                 -- Resolve hash lines from thresholdSpecs entry (falls back to legacy tickValues)
                 local _buildTsEntry = ResolveThresholdSpecEntry(sp)
                 local _buildTickStr = (_buildTsEntry and _buildTsEntry.hashValues ~= "") and _buildTsEntry.hashValues or sp.tickValues
@@ -1099,13 +1109,7 @@ local function BuildBars()
                 rf["_barAnim_ph"] = pipH
                 ApplyRunePos()
                 if sp.borderOnPips then
-                    -- Each rune's border carries the color mode and the whole Gradient.
-                    local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
-                    runeFrames[i]:ApplyBorder(sp.borderSize, sbr, sbg, sbb, sba,
-                        sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
-                        sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
-                        EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture))
-                    ns.ERB_BorderGradient(runeFrames[i]._border._frame, sp, sbr, sbg, sbb, sba)
+                    ns.ERB_StylePipBorder(runeFrames[i]._border, sp)
                 else
                     runeFrames[i]:ApplyBorder(0, 0, 0, 0, 0)
                 end
@@ -1188,13 +1192,7 @@ local function BuildBars()
                 pip["_barAnim_ph"] = pipH
                 ApplyPipPos()
                 if sp.borderOnPips then
-                    -- Each pip's border carries the color mode and the whole Gradient.
-                    local sbr, sbg, sbb, sba = ns.ERB_BorderRGBA(sp)
-                    pips[i]:ApplyBorder(sp.borderSize, sbr, sbg, sbb, sba,
-                        sp.borderTexture, sp.borderTextureOffset, sp.borderTextureOffsetY,
-                        sp.borderTextureShiftX, sp.borderTextureShiftY, "resourcebars", sp.borderSize,
-                        EllesmereUI.BorderPx(sp.borderSizePx, sp.borderSize, sp.borderTexture))
-                    ns.ERB_BorderGradient(pips[i]._border._frame, sp, sbr, sbg, sbb, sba)
+                    ns.ERB_StylePipBorder(pips[i]._border, sp)
                 else
                     pips[i]:ApplyBorder(0, 0, 0, 0, 0)
                 end
@@ -1473,7 +1471,9 @@ local function BuildBars()
         -- at zero alpha so anchored elements have a valid target.
         local pipH = sp.pipHeight or 20
         local pipW = sp.pipWidth or ((pp.width or 214))
-        secondaryFrame:SetSize(pipW, pipH)
+        -- Same axes as the drawn bar: anything not HORIZONTAL is vertical.
+        secondaryFrame:SetSize(OrientedSize(pipW, pipH,
+            (sp.pipOrientation or "HORIZONTAL") ~= "HORIZONTAL" and "VERTICAL_UP" or "HORIZONTAL"))
         secondaryFrame:Show()
         if not (EllesmereUI._TryOverrideAnchor and EllesmereUI._TryOverrideAnchor("ERB_ClassResource", secondaryFrame))
            and not EllesmereUI.IsUnlockAnchored("ERB_ClassResource") then
@@ -1488,6 +1488,7 @@ local function BuildBars()
             end
         end
         EllesmereUI.SetElementVisibility(secondaryFrame, false)
+        if ns.WC_Sync then ns.WC_Sync(secondaryFrame, sp, nil) end
         if ns.ERB_FireBlastSync then ns.ERB_FireBlastSync(secondaryFrame, sp, nil) end
     end
 

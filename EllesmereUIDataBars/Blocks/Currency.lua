@@ -45,6 +45,7 @@ end
 ns.BlockFactories.currency = function(blockCfg, slot, content, barCtx)
     local inst = { cfg = blockCfg, slot = slot, content = content, ctx = barCtx }
     inst.key = InstKey(barCtx, blockCfg)
+    function inst:Rebind(b) blockCfg, self.cfg = b, b end
     inst.events = { "CURRENCY_DISPLAY_UPDATE" }
 
     local mouseOver = false
@@ -259,7 +260,10 @@ ns.BlockFactories.currency = function(blockCfg, slot, content, barCtx)
         end
     end)
 
-    inst.eventFrame = MakeEventFrame(inst, function(self)
+    -- Payload-gated: an update naming another currency is skipped;
+    -- a nil currencyType (bulk update) refreshes.
+    inst.eventFrame = MakeEventFrame(inst, function(self, _, currencyType)
+        if currencyType and currencyType ~= D().currencyId then return end
         self:Refresh()
     end)
 

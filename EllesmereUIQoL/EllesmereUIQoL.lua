@@ -14,7 +14,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  shared with Cursor/BattleRes/Bloodlust: each NewDB merges its own defaults
 --  into the SAME profile table, repointed by the profile system on swap.
 -------------------------------------------------------------------------------
-if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK)
+if not (EllesmereUI and EllesmereUI._ModuleNS and EllesmereUI.NewCombatQueue and EllesmereUI.SetFramePlacer and EllesmereUI.RAID_PREP_IDS and EllesmereUI.SetFontFamily and EllesmereUI.CharData and EllesmereUI.IsZeroValue and EllesmereUI.PlainString and EllesmereUI.IsSecret and EllesmereUI.Gradient and EllesmereUI.GetBorderGradientPainter and EllesmereUI.GradientEndColor and EllesmereUI.CropHeight and EllesmereUI.CropTexCoords and EllesmereUI.RoundAuraCorners and EllesmereUI.TrackRoundedBorderColor and EllesmereUI.RoundCorners and EllesmereUI.RoundedStyleOK and EllesmereUI.MakeTooltipLook and EllesmereUI.ShowTooltipFrame and EllesmereUI.HideTooltipFrame and EllesmereUI.TooltipFontScale and EllesmereUI.Motion and EllesmereUI.Motion.Toast and EllesmereUI.CloseWindow and EllesmereUI._IsItemKnown and EllesmereUI._SetKnownItemsActive and EllesmereUI._RegisterKnownItemsChanged and EllesmereUI._NotifyKnownItemsColorChanged and EllesmereUI._SyncKnownItemsColor and EllesmereUI._KNOWN_ITEM_COLOR and EllesmereUI.GetOwnClassColor and EllesmereUI.OnClassColorChanged and EllesmereUI.UnlockAnchorPlaces and EllesmereUI.CoinString) then EUI_CLIENT_BLOCKED = true; return end -- stale-parent guard (Tint Known Items asks the parent's known-item lookup, EllesmereUI_KnownItems.lua: _IsItemKnown, its switch, listeners and color; the Raid Tools tip takes the tooltip look and its show and hide through MakeTooltipLook, ShowTooltipFrame, HideTooltipFrame and TooltipFontScale; the Upgrade Calculator's close fades it out through CloseWindow, and its toggle and opens ask Motion whether it is fading out; the level-up toast animates through Motion.Toast):a partially updated install (old parent, new child) goes dormant via the line-1 failsafe instead of erroring (the Shifter's loot windows use the parent's frame placer; Raid Buff Check reads the parent's buff lists; the group death alert, /keys and Raid Buff Check names take the parent's font families; its per-character data is in the parent's roster: CharData; Self Combat Text's power gains read the parent's secret helpers: IsZeroValue, PlainString, IsSecret; the loot roll timer bar's fill and the Battle Res and Bloodlust shape outlines paint their Gradients through the parent's Gradient painter, their edge borders through its GetBorderGradientPainter, their End modes through its GradientEndColor; the Battle Res and Bloodlust icons take their Adjust Crop from its CropHeight and CropTexCoords and their Corner Radius from its RoundAuraCorners and TrackRoundedBorderColor; the loot roll bars round through its RoundCorners and RoundedStyleOK; Raid Tools, the Target Distance text and the detached cursor circles whose Unlock Mode anchor target is away stand at their saved spot through its UnlockAnchorPlaces; Class Colored elements read GetOwnClassColor and repaint through OnClassColorChanged; the repair and trainer costs read CoinString)
 local ns = select(2, ...)
 EllesmereUI._ModuleNS["EllesmereUIQoL"] = ns  -- LOD options files read this module ns via the registry
 ns.CombatQueue = EllesmereUI.NewCombatQueue(CreateFrame("Frame"))
@@ -91,9 +91,15 @@ function EllesmereUI.QoLExtrasGet(k)
     if p and p[k] ~= nil then return p[k] end
     return EllesmereUIDB and EllesmereUIDB[k]
 end
-function EllesmereUI.QoLExtrasSet(k, v)
+-- A color tried in the picker and cancelled leaves an unset key unset; after
+-- (optional) is the repaint that needs, where unset looks unlike its swatch.
+function EllesmereUI.QoLExtrasSet(k, v, after)
     local p = QoLExtrasProfile()
-    if p then p[k] = v; return end
+    if p then
+        if EllesmereUI._PickerKeys then EllesmereUI._PickerKeys(p, after, k) end
+        p[k] = v
+        return
+    end
     if not EllesmereUIDB then EllesmereUIDB = {} end
     EllesmereUIDB[k] = v
 end
@@ -114,6 +120,8 @@ qolFrame:SetScript("OnEvent", function(self)
     if EllesmereUI._applyUpgradeTooltips then EllesmereUI._applyUpgradeTooltips() end
     -- Dialog Keys (EllesmereUIQoL_DialogKeys.lua): nothing is built while off.
     if EllesmereUIDB.dialogKeys and EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+    -- Tint Known Items (EllesmereUIQoL_KnownItems.lua): nothing is built while off.
+    if EllesmereUIDB.tintKnownItems and EllesmereUI._applyTintKnownItems then EllesmereUI._applyTintKnownItems() end
 
     ---------------------------------------------------------------------------
     -- Bonus roll confirmation. Addon-owned overlays intercept Roll/Pass clicks;
@@ -193,6 +201,7 @@ qolFrame:SetScript("OnEvent", function(self)
                 disclaimer = isRoll and EllesmereUI.Lf("Loot specialization: %s", specName) or nil,
                 confirmText = isRoll and ROLL or PASS,
                 cancelText = CANCEL,
+                outsidePanel = true,
                 onCancel = request.cancel,
                 -- Blizzard's button is clicked by the popup's secure overlay:
                 -- a Click() from here taints AcceptSpellConfirmationPrompt.
@@ -486,11 +495,15 @@ qolFrame:SetScript("OnEvent", function(self)
         end
         local function BankOpen()
             if not (C_PlayerInteractionManager and C_PlayerInteractionManager.IsInteractingWithNpcOfType) then return false end
-            -- Both bank types: character banker and the warband (account) bank.
+            -- Every bank: character banker, the warband (account) bank and the guild bank.
             local PIT, IsAt = Enum.PlayerInteractionType, C_PlayerInteractionManager.IsInteractingWithNpcOfType
             -- some bankers open the character bank as CharacterBanker
             return (IsAt(PIT.Banker) or (PIT.CharacterBanker and IsAt(PIT.CharacterBanker))
-                or IsAt(PIT.AccountBanker)) and true or false
+                or IsAt(PIT.AccountBanker) or IsAt(PIT.GuildBanker)) and true or false
+        end
+        -- An open trade turns UseContainerItem into putting the item in the offer.
+        local function TradeOpen()
+            return (TradeFrame and TradeFrame:IsShown()) and true or false
         end
         -- "Exclude Warbound Containers": checks the item's own bind type
         -- instead of asking the bank if it would accept a deposit right now --
@@ -606,6 +619,7 @@ qolFrame:SetScript("OnEvent", function(self)
                 -- MAIL_CLOSED no longer fires on retail (kept for older clients) -- interaction-manager HIDE drives resume.
                 containerFrame:RegisterEvent("MAIL_CLOSED")
                 containerFrame:RegisterEvent("BANKFRAME_CLOSED")
+                containerFrame:RegisterEvent("TRADE_CLOSED")
                 if C_PlayerInteractionManager then
                     containerFrame:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
                 end
@@ -635,6 +649,7 @@ qolFrame:SetScript("OnEvent", function(self)
                 containerFrame:UnregisterEvent("MERCHANT_CLOSED")
                 containerFrame:UnregisterEvent("MAIL_CLOSED")
                 containerFrame:UnregisterEvent("BANKFRAME_CLOSED")
+                containerFrame:UnregisterEvent("TRADE_CLOSED")
                 if C_PlayerInteractionManager then
                     containerFrame:UnregisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
                 end
@@ -685,6 +700,7 @@ qolFrame:SetScript("OnEvent", function(self)
             if not skipMerchantGate and MerchantOpen() then return end
             if not skipMailGate and MailOpen() then return end
             if not skipBankGate and BankOpen() then return end
+            if TradeOpen() then return end
             if PlayerIsCasting() then _missedScan = true; return end
             -- Loot window up: LOOT_CLOSED restarts once the payout container leaves the bag.
             if _lootOpen then return end
@@ -700,7 +716,10 @@ qolFrame:SetScript("OnEvent", function(self)
                         if _openableCache[info.itemID] == nil then
                             IsOpenableByID(info.itemID, bag, slot)
                         end
-                        if _openableCache[info.itemID] and not _failedItems[info.itemID] then
+                        -- An excluded warbound container stays off the list, so one kept in the
+                        -- bags starts no cycle on every bag update (step() still re-checks).
+                        if _openableCache[info.itemID] and not _failedItems[info.itemID]
+                            and not IsWarboundExcluded(bag, slot) then
                             toOpen[#toOpen + 1] = { bag = bag, slot = slot }
                         end
                     end
@@ -721,7 +740,8 @@ qolFrame:SetScript("OnEvent", function(self)
                 _openBusy = false
                 if (madeProgress or _missedScan) and IsEnabled()
                     and not InCombatLockdown()
-                    and not MerchantOpen() and not MailOpen() and not BankOpen() and not _lootOpen then
+                    and not MerchantOpen() and not MailOpen() and not BankOpen()
+                    and not TradeOpen() and not _lootOpen then
                     _missedScan = false
                     C_Timer.After(0.3, function() ScanAndOpen(false, false, false) end)
                 end
@@ -731,7 +751,8 @@ qolFrame:SetScript("OnEvent", function(self)
             local function step(idx)
                 if myGen ~= _cycleGen then return end
                 if idx > #toOpen then return finish() end
-                if not IsEnabled() or InCombatLockdown() or MerchantOpen() or MailOpen() or BankOpen() then return finish() end
+                if not IsEnabled() or InCombatLockdown() or MerchantOpen() or MailOpen() or BankOpen()
+                    or TradeOpen() then return finish() end
                 -- Re-checked per step: the cycle paces itself across seconds of timers, so a cast can start long after the entry gate passed.
                 if PlayerIsCasting() then _missedScan = true; return finish() end
                 -- Loot window opened mid-cycle: stop; LOOT_CLOSED restarts cleanly.
@@ -873,6 +894,11 @@ qolFrame:SetScript("OnEvent", function(self)
                 C_Timer.After(0.5, function() ScanAndOpen(false, false, true) end)
                 return
             end
+            if event == "TRADE_CLOSED" then
+                -- Settle first: a traded item is still arriving, and Blizzard's window may not have hidden yet.
+                C_Timer.After(0.5, function() ScanAndOpen(false) end)
+                return
+            end
             if event == "MAIL_CLOSED" then
                 -- Legacy, doesn't fire on retail (kept for older clients).
                 C_Timer.After(0.5, function() ScanAndOpen(false, true, false) end)
@@ -884,9 +910,9 @@ qolFrame:SetScript("OnEvent", function(self)
                     C_Timer.After(0.5, function() ScanAndOpen(false, true, false) end)
                 elseif interactionType == Enum.PlayerInteractionType.Banker
                     or interactionType == Enum.PlayerInteractionType.CharacterBanker
-                    or interactionType == Enum.PlayerInteractionType.AccountBanker then
-                    -- AccountBanker: the warband bank signals its own type, and
-                    -- BankOpen() gates both (same BankFrame).
+                    or interactionType == Enum.PlayerInteractionType.AccountBanker
+                    or interactionType == Enum.PlayerInteractionType.GuildBanker then
+                    -- The warband and guild banks signal their own types; BankOpen() gates them all.
                     C_Timer.After(0.5, function() ScanAndOpen(false, false, true) end)
                 end
                 return
@@ -1010,7 +1036,7 @@ qolFrame:SetScript("OnEvent", function(self)
             trainBtn:SetScript("OnEnter", function(self)
                 local n, gold = TrainableSummary()
                 if n <= 0 then return end
-                local goldStr = C_CurrencyInfo.GetCoinTextureString(gold)
+                local goldStr = EllesmereUI.CoinString(gold)
                 local msg = (n == 1)
                     and EllesmereUI.Lf("Learn %1$d skill for %2$s", n, goldStr)
                     or  EllesmereUI.Lf("Learn %1$d skills for %2$s", n, goldStr)
@@ -1102,7 +1128,7 @@ qolFrame:SetScript("OnEvent", function(self)
     -- (L translates g/s -> o/a in frFR; copper "c" is untranslated).
     local function RepairCostString(cost)
         if EllesmereUIDB and EllesmereUIDB.repairCoinIcons then
-            return C_CurrencyInfo.GetCoinTextureString(cost)
+            return EllesmereUI.CoinString(cost)
         end
         local g = floor(cost / 10000)
         local s = floor((cost % 10000) / 100)
@@ -1131,10 +1157,17 @@ qolFrame:SetScript("OnEvent", function(self)
         local MAX_STALLS  = 3
         local pending, passes, lastCount, stalls, warned, delay
 
+        -- A bag the player left out of junk selling (Blizzard's bag menu)
+        -- keeps its greys: SellAllJunkItems passes it by, so nothing counts there.
+        local function SaleOff(bag)
+            if bag == BACKPACK_CONTAINER then return C_Container.GetBackpackSellJunkDisabled() end
+            return C_Container.GetBagSlotFlag(bag, Enum.BagSlotFlags.ExcludeJunkSell)
+        end
+
         local function CountJunk()
             local junk, unknown = 0, 0
             for bag = BACKPACK_CONTAINER, NUM_BAG_SLOTS do
-                for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                for slot = 1, SaleOff(bag) and 0 or C_Container.GetContainerNumSlots(bag) do
                     local info = C_Container.GetContainerItemInfo(bag, slot)
                     if info and info.itemID then
                         if info.quality == nil then
@@ -1219,6 +1252,11 @@ qolFrame:SetScript("OnEvent", function(self)
             if bags and bags.SellJunk and cats and cats:IsJunkMarkerEnabled() then
                 return bags:SellJunk(merchantOpen)
             end
+            -- Bags' protected and pinned items: Blizzard's sweep would sell
+            -- one that is grey, so Bags sells the other greys one by one.
+            if bags and bags.HasProtectedJunk and bags:HasProtectedJunk() then
+                return bags:SellJunk(merchantOpen, true)
+            end
             if not (C_MerchantFrame and C_MerchantFrame.SellAllJunkItems) then return end
             StopJunkSweep()
             passes, lastCount, stalls, warned = 0, math.huge, 0, false
@@ -1282,22 +1320,29 @@ qolFrame:SetScript("OnEvent", function(self)
         end
     end
 
-    local function StartRepairTopUp(remainCost)
+    -- onAnswer: the bill has not moved since the guild was asked, so its answer may still be on
+    -- the way. Runs once the bill moves. With own gold for the whole bill the answer clears it
+    -- whoever pays, so nothing is paid here before the deadline.
+    local function StartRepairTopUp(remainCost, onAnswer)
         CancelRepairTopUp()
         if not repairTopUp then
             repairTopUp = CreateFrame("Frame", "EUI_RepairTopUp", UIParent)
         end
         local gen = repairTopUpGen
         local settled = false
+        local holdOff = onAnswer and GetMoney() >= remainCost
 
         local function Finish(afford)
             settled = true
             CancelRepairTopUp()
+            repairWatcher:UnregisterAllEvents()
             -- Giving up isn't the same as being broke: gold still in pocket is nobody's fault.
             if not afford then
+                repairWatchSweep = nil  -- the visit is over, so is a sweep still on hold
                 if GetMoney() < remainCost then ReportRepairBroke() end
                 return
             end
+            ReleaseJunkSweep()
             -- Re-read: seconds have passed, player may have repaired by hand, so the armed figure can't be trusted.
             local nowCost, stillNeed = GetRepairAllCost()
             if not (stillNeed and nowCost > 0) then return end
@@ -1310,7 +1355,17 @@ qolFrame:SetScript("OnEvent", function(self)
             -- MERCHANT_CLOSED rather than merchantOpen: two frames listening for
             -- the same event have no defined order, so the flag may not be down yet
             if event == "MERCHANT_CLOSED" or not CanMerchantRepair() then return Finish(false) end
-            if GetMoney() >= remainCost then return Finish(true) end
+            if onAnswer then
+                local bill, stillNeed = GetRepairAllCost()
+                if not stillNeed or bill < remainCost then
+                    settled = true
+                    CancelRepairTopUp()
+                    return onAnswer()
+                end
+            end
+            local deadline = event == "DEADLINE"
+            if GetMoney() >= remainCost and (deadline or not holdOff) then return Finish(true) end
+            if deadline then Finish(false) end
         end
 
         Poll()
@@ -1318,10 +1373,8 @@ qolFrame:SetScript("OnEvent", function(self)
         repairTopUp:SetScript("OnEvent", Poll)
         repairTopUp:RegisterEvent("PLAYER_MONEY")
         repairTopUp:RegisterEvent("MERCHANT_CLOSED")
-        C_Timer.After(TOPUP_WINDOW, function()
-            if settled or gen ~= repairTopUpGen then return end
-            Finish(false)
-        end)
+        if onAnswer then repairTopUp:RegisterEvent("UPDATE_INVENTORY_DURABILITY") end
+        C_Timer.After(TOPUP_WINDOW, function() Poll(nil, "DEADLINE") end)
     end
 
     local function OnRepairWatchEvent()  -- PLAYER_MONEY: accumulate only, never decide
@@ -1336,11 +1389,13 @@ qolFrame:SetScript("OnEvent", function(self)
         repairWatchLast = now
     end
 
-    -- One timer settles everything: resolving early on a big-enough deduction would
-    -- misread an unrelated purchase as paying the whole bill, and MERCHANT_CLOSED
-    -- could fire before an in-flight deduction lands. sweep is the junk sweep this
-    -- watch holds back, released on the debit or here at the latest; a watch
-    -- superseded by a new merchant never gets this far, which is correct (that merchant holds its own).
+    -- Settles half a second after asking: resolving early on a big-enough deduction
+    -- would misread an unrelated purchase as paying the whole bill, and MERCHANT_CLOSED
+    -- could fire before an in-flight deduction lands. A bill that has not moved by then
+    -- is unanswered: the waiter above watches it, and the same half second runs from the
+    -- answer. sweep is the junk sweep this watch holds back, released on the debit or
+    -- here; a watch superseded by a new merchant never gets this far, which is correct
+    -- (that merchant holds its own).
     local function StartRepairWatch(cost, moneyBefore, guildFunds, sweep)
         if not repairWatcher then
             repairWatcher = CreateFrame("Frame", "EUI_RepairWatcher", UIParent)
@@ -1356,11 +1411,17 @@ qolFrame:SetScript("OnEvent", function(self)
         repairWatcher:RegisterEvent("PLAYER_MONEY")
 
         local gen = repairWatchGen
-        C_Timer.After(0.5, function()
+        local function Settle()
             if gen ~= repairWatchGen then return end
-            repairWatcher:UnregisterAllEvents()
             local remainCost, stillNeed = GetRepairAllCost()
             if not (stillNeed and remainCost > 0) then remainCost = 0 end
+
+            if remainCost >= cost then
+                -- Short of gold, the sweep's income may be what pays, so it is not held for the answer.
+                if GetMoney() < remainCost then ReleaseJunkSweep() end
+                return StartRepairTopUp(remainCost, function() C_Timer.After(0.5, Settle) end)
+            end
+            repairWatcher:UnregisterAllEvents()
 
             local own = repairWatchOut
             local paid = cost - remainCost
@@ -1380,7 +1441,8 @@ qolFrame:SetScript("OnEvent", function(self)
             -- Release before handing the remainder over: funds can run dry mid-bill and the sweep's income is what the top-up waits for.
             ReleaseJunkSweep()
             if remainCost > 0 then StartRepairTopUp(remainCost) end
-        end)
+        end
+        C_Timer.After(0.5, Settle)
     end
 
     local merchantFrame = CreateFrame("Frame", "EUI_MerchantHandler", UIParent)
@@ -1429,30 +1491,36 @@ qolFrame:SetScript("OnEvent", function(self)
     end)
 
     ---------------------------------------------------------------------------
-    --  Quick Loot -- frame created lazily on first enable; LOOT_READY
-    --  registers/unregisters with the toggle so it applies live and costs zero when off.
+    --  Quick Loot -- frame created lazily on first enable; its events
+    --  register/unregister with the toggle so it applies live and costs zero when off.
     ---------------------------------------------------------------------------
     do
         local lootFrame
+        local window = 0  -- counts loot windows: a slot queued for one is not taken from the next
         EllesmereUI._applyQuickLoot = function()
             if EllesmereUIDB and EllesmereUIDB.quickLoot then
                 if not lootFrame then
                     lootFrame = CreateFrame("Frame")
-                    lootFrame:SetScript("OnEvent", function()
-                        if IsShiftKeyDown() then return end
+                    lootFrame:SetScript("OnEvent", function(_, event)
+                        if event == "LOOT_CLOSED" or IsShiftKeyDown() then
+                            window = window + 1
+                            return
+                        end
                         -- Nothing to take: no slot empties, so the window would never close by itself.
                         if GetNumLootItems() == 0 then CloseLoot() return end
+                        local mine = window
                         for i = 1, GetNumLootItems() do
                             local index = i
                             C_Timer.After(0.05 * index, function()
-                                LootSlot(index)
+                                if window == mine then LootSlot(index) end
                             end)
                         end
                     end)
                 end
                 lootFrame:RegisterEvent("LOOT_READY")
+                lootFrame:RegisterEvent("LOOT_CLOSED")
             elseif lootFrame then
-                lootFrame:UnregisterEvent("LOOT_READY")
+                lootFrame:UnregisterAllEvents()
             end
         end
         EllesmereUI._applyQuickLoot()
@@ -1487,7 +1555,7 @@ qolFrame:SetScript("OnEvent", function(self)
             local qtDB = _G._EQT_DB
             local qt = qtDB and qtDB.profile and qtDB.profile.questTracker
             local ignoreTrivial = db.autoGossipIgnoreTrivial
-                and not (qt and qt.enabled ~= false and qt.autoAccept and not qt.autoAcceptIgnoreTrivial)
+                and not (qt and EllesmereUIQuestTracker.Cfg("enabled") ~= false and qt.autoAccept and not qt.autoAcceptIgnoreTrivial)
             for _, quest in ipairs(C_GossipInfo.GetAvailableQuests()) do
                 if not (ignoreTrivial and quest.isTrivial) then return end
             end
@@ -1599,8 +1667,10 @@ qolFrame:SetScript("OnEvent", function(self)
                 MovieFrame:HookScript("OnKeyUp", function(_, key)
                     if not (EllesmereUIDB and EllesmereUIDB.skipCinematics) then return end
                     if key == "SPACE" or key == "ESCAPE" or key == "ENTER" then
-                        if MovieFrame:IsShown() and MovieFrame.CloseDialog and MovieFrame.CloseDialog.ConfirmButton then
-                            MovieFrame.CloseDialog.ConfirmButton:Click()
+                        -- Confirming shows UIParent again, which addon code may not do in
+                        -- combat: there the dialog stays up for the player's own click.
+                        if MovieFrame:IsShown() and MovieFrame.CloseDialog and MovieFrame.CloseDialog.Buttons and not InCombatLockdown() then
+                            MovieFrame.CloseDialog.Buttons.ConfirmButton:Click()
                         end
                     end
                 end)
@@ -1680,6 +1750,96 @@ qolFrame:SetScript("OnEvent", function(self)
                 ChallengesKeystoneFrame:HookScript("OnShow", InsertKeystone)
             end
         end
+    end
+
+    ---------------------------------------------------------------------------
+    --  Keystone Window Buttons: Ready Check and 10s Countdown (not on WoW Forever)
+    ---------------------------------------------------------------------------
+    if not EllesmereUI.IS_FOREVER then
+        local KEYSTONE_COUNTDOWN = 10
+        local holder
+        local ksWaiter
+
+        local function Wanted()
+            return EllesmereUIDB and EllesmereUIDB.keystoneGroupButtons
+        end
+
+        -- Both actions need the group's leader or an assistant (the server
+        -- refuses them otherwise, as Blizzard's raid manager gates them).
+        local function RefreshButtons()
+            local on = IsInGroup() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) or false
+            holder.ready:SetEnabled(on)
+            holder.countdown:SetEnabled(on)
+        end
+
+        local function WatchGroup(self, on)
+            if on then
+                self:RegisterEvent("GROUP_ROSTER_UPDATE")
+                self:RegisterEvent("PARTY_LEADER_CHANGED")
+            else
+                self:UnregisterEvent("GROUP_ROSTER_UPDATE")
+                self:UnregisterEvent("PARTY_LEADER_CHANGED")
+            end
+        end
+
+        local function MakeButton(kf, text, onClick)
+            local b = CreateFrame("Button", nil, holder, "UIPanelButtonTemplate")
+            b:SetHeight(kf.StartButton:GetHeight())
+            b:SetText(text)
+            b:SetScript("OnClick", onClick)
+            if EllesmereUI._SkinKeystoneButton then EllesmereUI._SkinKeystoneButton(b) end
+            return b
+        end
+
+        local function Build(kf)
+            if holder or not (kf and kf.StartButton) then return end
+            holder = CreateFrame("Frame", nil, kf)
+            holder:SetAllPoints(kf)
+            holder.ready = MakeButton(kf, EllesmereUI.L("Ready Check"), function() C_PartyInfo.DoReadyCheck() end)
+            -- Raid Tools' pull: the boss mod's pull timer too, and in combat
+            -- (no chat countdown then) a line saying so.
+            holder.countdown = MakeButton(kf, EllesmereUI.L("Countdown"), function()
+                ns.RT.StartPull(KEYSTONE_COUNTDOWN)
+            end)
+            -- One width for both, wide enough for the longer label; stacked in
+            -- the window's bottom right corner, level with Activate.
+            local w = math.max(100, math.ceil(math.max(holder.ready:GetTextWidth(), holder.countdown:GetTextWidth())) + 24)
+            holder.ready:SetWidth(w)
+            holder.countdown:SetWidth(w)
+            holder.countdown:SetPoint("BOTTOMRIGHT", kf, "BOTTOMRIGHT", -16, 20)
+            holder.ready:SetPoint("BOTTOM", holder.countdown, "TOP", 0, 4)
+            holder:SetScript("OnShow", function(self)
+                WatchGroup(self, true)
+                RefreshButtons()
+            end)
+            holder:SetScript("OnHide", function(self) WatchGroup(self, false) end)
+            holder:SetScript("OnEvent", RefreshButtons)
+            if holder:IsVisible() then WatchGroup(holder, true) end
+            RefreshButtons()
+        end
+
+        EllesmereUI._applyKeystoneGroupButtons = function()
+            if not Wanted() then
+                if holder then holder:Hide() end
+                return
+            end
+            local kf = _G.ChallengesKeystoneFrame
+            if kf then
+                Build(kf)
+                if holder then holder:Show() end
+                return
+            end
+            if ksWaiter then return end
+            ksWaiter = CreateFrame("Frame")
+            ksWaiter:RegisterEvent("ADDON_LOADED")
+            ksWaiter:SetScript("OnEvent", function(self, _, name)
+                if name ~= "Blizzard_ChallengesUI" then return end
+                self:UnregisterAllEvents()
+                if Wanted() then EllesmereUI._applyKeystoneGroupButtons() end
+            end)
+        end
+
+        if Wanted() then EllesmereUI._applyKeystoneGroupButtons() end
     end
 
     ---------------------------------------------------------------------------
@@ -2158,25 +2318,41 @@ end)
 -------------------------------------------------------------------------------
 --  Guild Chat Privacy
 --  Streamer feature: overlay on CommunitiesFrame guild chat, click to reveal.
+--  While covered the chat text itself is hidden (the message frame's own
+--  alpha at 0) and the cover hangs from the chat panel, so a window fade
+--  (Relaxed Animations) never shows the chat through the half-faded cover.
 -------------------------------------------------------------------------------
 do
     local overlay
+    local hiddenMF, hiddenAlpha
+    local function Reveal()
+        if overlay then overlay:Hide() end
+        if hiddenMF then
+            hiddenMF:SetAlpha(hiddenAlpha)
+            hiddenMF, hiddenAlpha = nil, nil
+        end
+    end
+
     local function ShowOverlay()
         if not overlay then return end
         if not (EllesmereUIDB and EllesmereUIDB.guildChatPrivacy) then return end
         local cf = CommunitiesFrame
         if not cf or not cf.Chat or not cf.Chat.MessageFrame then return end
         local mf = cf.Chat.MessageFrame
-        overlay:SetParent(mf)
+        overlay:SetParent(cf.Chat)
         overlay:SetAllPoints(mf)
         overlay:SetFrameLevel(mf:GetFrameLevel() + 20)
         overlay:Show()
+        if hiddenMF ~= mf then
+            hiddenMF, hiddenAlpha = mf, mf:GetAlpha()
+            mf:SetAlpha(0)
+        end
     end
 
     local function ApplyGuildChatPrivacy()
         local enabled = EllesmereUIDB and EllesmereUIDB.guildChatPrivacy
         if not enabled then
-            if overlay then overlay:Hide() end
+            Reveal()
             return
         end
 
@@ -2191,9 +2367,7 @@ do
             txt:SetPoint("CENTER")
             txt:SetText("Click to Show")
             txt:SetTextColor(0.7, 0.7, 0.7, 1)
-            overlay:SetScript("OnClick", function(self)
-                self:Hide()
-            end)
+            overlay:SetScript("OnClick", Reveal)
         end
 
         if CommunitiesFrame then
@@ -2406,11 +2580,17 @@ do
     end
     EllesmereUI._secondaryStatsCorner = CornerFromCenter
 
+    local DEFAULT_POS = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 12, y = -12 }
+
     local function ApplyStatsPosition()
         -- Unlock mode owns positioning while a session is open.
         if not statsFrame or EllesmereUI._unlockActive then return end
         local pos = EllesmereUI.QoLExtrasGet("secondaryStatsPos")
-        if not (pos and pos.point) then return end
+        if not (pos and pos.point) then
+            -- An element anchored in unlock mode is placed by its anchor.
+            if EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("EUI_SecondaryStats") then return end
+            pos = DEFAULT_POS
+        end
         -- Saved as a center by an earlier build. Resolve it once, at a size we
         -- know is real, and keep the corner from then on -- otherwise it would
         -- go on resolving to a different corner for the life of the profile.
@@ -2486,9 +2666,23 @@ do
             local versBase = GetVersatilityBonus(CR_VERSATILITY_DAMAGE_DONE) or 0
             if issecretvalue(versRating) or issecretvalue(versBase) then
                 vers = statsFrame._versLastClean   -- nil until one exists -> "?"
+                -- 12.2 CHANGE [Curve:Evaluate takes a Scalar secret]: the rating's
+                -- part added to the last readable other part by a straight curve.
+                local base = statsFrame._versBase
+                if EllesmereUI.IS_122 == true and base and issecretvalue(versRating) then
+                    if statsFrame._versCurveBase ~= base then
+                        statsFrame._versCurveBase = base
+                        local curve = C_CurveUtil.CreateCurve()
+                        curve:SetType(Enum.LuaCurveType.Linear)
+                        curve:AddPoint(0, base)
+                        curve:AddPoint(1000, 1000 + base)
+                        statsFrame._versCurve = curve
+                    end
+                    vers = statsFrame._versCurve:Evaluate(versRating)
+                end
             else
                 vers = versRating + versBase
-                statsFrame._versLastClean = vers
+                statsFrame._versLastClean, statsFrame._versBase = vers, versBase
             end
             showBoth = EllesmereUI.QoLExtrasGet("showSecondaryStatsBoth")
             showRawOnly = not showBoth and EllesmereUI.QoLExtrasGet("showSecondaryStatsRaw")
@@ -2712,7 +2906,7 @@ do
         end
         if not statsFrame then
             statsFrame = CreateFrame("Frame", "EUI_SecondaryStats", UIParent)
-            statsFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 12, -12)
+            statsFrame:SetPoint(DEFAULT_POS.point, UIParent, DEFAULT_POS.relPoint, DEFAULT_POS.x, DEFAULT_POS.y)
             statsFrame:SetSize(160, 60)
             statsFrame:SetFrameStrata("LOW")
             statsText = statsFrame:CreateFontString(nil, "OVERLAY")
@@ -2815,6 +3009,7 @@ end
 do
     local fpsFrame
     local floor = math.floor
+    local DEFAULT_POS = { point = "TOPLEFT", relPoint = "TOPLEFT", x = 10, y = -10 }
 
     -- Resolved readout color, shared by this frame and the attached rows so
     -- the two owners can never disagree. No mode saved means "custom", which
@@ -2843,7 +3038,7 @@ do
         local LABEL_SIZE = FONT_SIZE - 2
         fpsFrame = CreateFrame("Frame", "EUI_FPSCounter", UIParent)
         fpsFrame:SetSize(60, 20)
-        fpsFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 10, -10)
+        fpsFrame:SetPoint(DEFAULT_POS.point, UIParent, DEFAULT_POS.relPoint, DEFAULT_POS.x, DEFAULT_POS.y)
         fpsFrame:SetFrameStrata("MEDIUM")
         fpsFrame:SetFrameLevel(10)
         fpsFrame:EnableMouse(false)
@@ -2998,10 +3193,15 @@ do
             if fpsFrame._lblWorld then fpsFrame._lblWorld:SetFont(fp, lblSz, outF) end
             if fpsFrame._lblLocal then fpsFrame._lblLocal:SetFont(fp, lblSz, outF) end
             local pos = EllesmereUI.QoLExtrasGet("fpsPos")
+            pcall(function() fpsFrame:SetScale((pos and pos.scale) or 1) end)
             if pos and pos.point then
-                if pos.scale then pcall(function() fpsFrame:SetScale(pos.scale) end) end
                 fpsFrame:ClearAllPoints()
                 fpsFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+            elseif not EllesmereUI._unlockActive
+                and not (EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored("EUI_FPS")) then
+                -- Never moved. An open unlock session or an unlock mode anchor places it instead.
+                fpsFrame:ClearAllPoints()
+                fpsFrame:SetPoint(DEFAULT_POS.point, UIParent, DEFAULT_POS.relPoint, DEFAULT_POS.x, DEFAULT_POS.y)
             end
             fpsFrame._updateNow()
             fpsFrame:Show()
@@ -3073,6 +3273,13 @@ do
         })
     end
     C_Timer.After(2, RegisterFPSUnlockElement)
+
+    -- Compare Profiles (EUI_Profiles_Compare.lua): the block is out of Unlock
+    -- Mode only by having no frame; by the profile in use, read only.
+    EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+    EllesmereUI._compareUnlockElements.SecondaryStats = function()
+        return { { key = "EUI_SecondaryStats", off = not EllesmereUI.QoLExtrasGet("showSecondaryStats") } }
+    end
 
     C_Timer.After(2.5, function()
         local MK = EllesmereUI.MakeUnlockElement
@@ -3271,6 +3478,7 @@ do
         ag:SetLooping("REPEAT")
 
         durWarnOverlay._show = function(pct)
+            durWarnOverlay._preview = false
             ApplySettings()
             durWarnOverlay._text:SetText(EllesmereUI.Lf("Low Durability (%d%%)", math.floor(pct)))
             durWarnOverlay:Show()
@@ -3294,10 +3502,12 @@ do
         CreateDurabilityWarning()
         durWarnOverlay._show(25)
         durWarnOverlay._text:SetText(EllesmereUI.L("Low Durability (Preview)"))
+        durWarnOverlay._preview = true
     end
 
-    EllesmereUI._durWarnHidePreview = function()
-        if durWarnOverlay then durWarnOverlay:Hide() end
+    -- False once a real warning has taken the frame over.
+    EllesmereUI._durWarnPreviewShown = function()
+        return durWarnOverlay ~= nil and durWarnOverlay:IsShown() and durWarnOverlay._preview
     end
 
     local repairWarnFrame = CreateFrame("Frame", nil, UIParent)
@@ -3315,7 +3525,7 @@ do
         -- Skipped unless the player turned Ignore Thrown Weapons off.
         local thrownSlot
         if EllesmereUI.IS_FOREVER and EllesmereUI.QoLExtrasGet("durWarnIgnoreThrown") ~= false then
-            local rangedSlot = GetInventorySlotInfo("RangedSlot")
+            local rangedSlot = C_PaperDollInfo.GetInventorySlotInfo("RangedSlot")
             local itemID = rangedSlot and GetInventoryItemID("player", rangedSlot)
             if itemID then
                 local _, _, _, _, _, classID, subclassID = C_Item.GetItemInfoInstant(itemID)
@@ -3340,6 +3550,13 @@ do
         elseif durWarnOverlay then
             durWarnOverlay:Hide()
         end
+    end
+
+    -- Ends the preview only: a real warning stays, or comes back from under it.
+    EllesmereUI._durWarnHidePreview = function()
+        if not EllesmereUI._durWarnPreviewShown() then return end
+        durWarnOverlay:Hide()
+        CheckDurabilityAndShow()
     end
 
     -- Durability + alert events land together per damaged slot; one check
@@ -3607,7 +3824,7 @@ do
     local crosshairFrame
 
     -- The account-wide EllesmereUIDB root is the inherited global default
-    -- (preserved, never cleared); QoL per-profile DB holds overrides. Existing
+    -- (only a reset clears it); QoL per-profile DB holds overrides. Existing
     -- users keep their current crosshair until a profile overrides it.
     -- CrosshairDB() is nil until the Cursor module creates it.
     local function CrosshairDB()
@@ -4365,12 +4582,15 @@ do
     end
 
     local weSetCVar = false
-    local function ApplyHideTutorials()
+    -- fromCVar: the player (or another writer) just set showTutorials through
+    -- Blizzard's Tutorials box; it already holds the value, so it is not written
+    -- again (written through the recorder it would be filed as EUI's own).
+    local function ApplyHideTutorials(fromCVar)
         if Enabled() then
             InstallCoreHooks()
             InstallTooltipHook()
             pcall(EllesmereUI.SetCVar, "hideHelptips", "1", "EllesmereUIQoL")
-            pcall(EllesmereUI.SetCVar, "showTutorials", "0", "EllesmereUIQoL")
+            if not fromCVar then pcall(EllesmereUI.SetCVar, "showTutorials", "0", "EllesmereUIQoL") end
             weSetCVar = true
             -- No global EnumerateFrames walk here (runs inside PLAYER_LOGIN): already-open
             -- panels pick up their "i" buttons on the next ShowUIPanel.
@@ -4378,13 +4598,30 @@ do
         else
             if weSetCVar then
                 pcall(EllesmereUI.SetCVar, "hideHelptips", "0", "EllesmereUIQoL")
-                pcall(EllesmereUI.SetCVar, "showTutorials", "1", "EllesmereUIQoL")
+                if not fromCVar then pcall(EllesmereUI.SetCVar, "showTutorials", "1", "EllesmereUIQoL") end
                 weSetCVar = false
             end
             RestoreButtons()
         end
     end
     EllesmereUI._applyHideTutorials = ApplyHideTutorials
+
+    -- Blizzard's Settings > Interface > Tutorials checkbox is the showTutorials
+    -- CVar. Following it keeps the two in step: ticking it shows tutorials
+    -- (this option off), unticking it hides them (this option on). EUI's own
+    -- writes land here too and return at the equality check. CVarCallbackRegistry
+    -- calls this for showTutorials alone, through securecallfunction.
+    local function OnShowTutorialsChanged(_, value)
+        if not EllesmereUIDB then return end
+        local hide = not (value == "1" or value == 1 or value == true)
+        if (EllesmereUIDB.hideTutorials and true or false) == hide then return end
+        EllesmereUIDB.hideTutorials = hide
+        ApplyHideTutorials(true)
+        EllesmereUI:RefreshPage()
+    end
+    if CVarCallbackRegistry and CVarCallbackRegistry.RegisterCallback then
+        CVarCallbackRegistry:RegisterCallback("showTutorials", OnShowTutorialsChanged, "EllesmereUIQoL_HideTutorials")
+    end
 
     local f = CreateFrame("Frame")
     f:RegisterEvent("PLAYER_LOGIN")
@@ -4755,7 +4992,7 @@ do
         local useClass = Get(which == "leave" and "combatAlertLeaveUseClassColor" or "combatAlertEnterUseClassColor")
         if useClass then
             local _, classToken = UnitClass("player")
-            local c = classToken and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classToken]
+            local c = classToken and EllesmereUI.GetOwnClassColor(classToken)
             if c then return c.r, c.g, c.b end
         end
         local c = Get(which == "leave" and "combatAlertLeaveColor" or "combatAlertEnterColor")
@@ -4894,7 +5131,12 @@ do
         local fmt = GetFormat()
         if fmt == "plus" then
             local lower = EllesmereUI.Range_LowerBound(unit)
-            if not lower or lower <= 0 then return nil end
+            -- Inside the shortest spell rung the item ladder answers, from 5 yd up: its
+            -- 2-4 yd rungs would read inside melee range.
+            if not lower or lower <= 0 then
+                lower = EllesmereUI.Range_ItemBracket(unit)
+                if not lower or lower < 5 then return nil end
+            end
             return FormatDistance("plus", lower, nil), lower
         end
         local minY, maxY = EllesmereUI.Range_ItemBracket(unit)
@@ -4932,11 +5174,9 @@ do
         distFrame:SetFrameStrata(strata)
         distFrame:SetSize(size * 5, size + 10)
 
-        -- Unlock Mode owns anchors while dragging, or when Anchor-to is linked.
+        -- Unlock Mode owns anchors while dragging, or when Anchor-to places it.
         if EllesmereUI._unlockActive then return end
-        if EllesmereUIDB and EllesmereUIDB.unlockAnchors and EllesmereUIDB.unlockAnchors.EUI_TargetDistance then
-            return
-        end
+        if EllesmereUI.UnlockAnchorPlaces("EUI_TargetDistance", distFrame) then return end
 
         distFrame:ClearAllPoints()
         local pos = Get("targetDistancePos")
@@ -5329,258 +5569,3 @@ do
         ApplyHideTransforms()
     end)
 end
-
--------------------------------------------------------------------------------
---  Equipment Flyout item levels -- Blizzard's gear flyout (hover a character-
---  sheet slot -> popup of same-slot bag/equipped items) only shows icons; when
---  enabled, overlays each button with the item's level, colored by quality. Hooks
---  EquipmentFlyout_UpdateItems (after every flyout shape is populated) and reads EllesmereUIDB
---  live, so the toggle applies to the next flyout with no reload. Toggle: EllesmereUIDB.flyoutItemLevels (Quality of Life -> UI).
---  EllesmereUIDB.flyoutItemStats adds the stat letters (EllesmereUI.GetItemStatLetters)
---  centred along the bottom edge; flyoutItemStatsTertiary == true adds Leech/Avoidance/Speed.
--------------------------------------------------------------------------------
-do
-    local function FlyoutEnabled()
-        return EllesmereUIDB and EllesmereUIDB.flyoutItemLevels
-    end
-
-    -- Item level + quality + link from a decoded bag/slot pair. Prefers the ItemLocation API (exact, no caching); falls back to the item link.
-    local function LevelFromSlot(isBags, bag, slot)
-        if isBags then
-            if ItemLocation then
-                local loc = ItemLocation:CreateFromBagAndSlot(bag, slot)
-                if loc and loc:IsValid() and C_Item.DoesItemExist(loc) then
-                    return C_Item.GetCurrentItemLevel(loc), C_Item.GetItemQuality(loc), C_Item.GetItemLink(loc)
-                end
-            end
-            local link = C_Container and C_Container.GetContainerItemLink(bag, slot)
-            if link then
-                return C_Item.GetDetailedItemLevelInfo(link), select(3, C_Item.GetItemInfo(link)), link
-            end
-            return
-        end
-        -- Equipped inventory slot.
-        if ItemLocation then
-            local loc = ItemLocation:CreateFromEquipmentSlot(slot)
-            if loc and loc:IsValid() and C_Item.DoesItemExist(loc) then
-                return C_Item.GetCurrentItemLevel(loc), C_Item.GetItemQuality(loc), C_Item.GetItemLink(loc)
-            end
-        end
-        local link = GetInventoryItemLink("player", slot)
-        if link then
-            local quality = GetInventoryItemQuality and GetInventoryItemQuality("player", slot)
-            return C_Item.GetDetailedItemLevelInfo(link), quality or select(3, C_Item.GetItemInfo(link)), link
-        end
-    end
-
-    -- Item level + quality + link for a flyout button. Handles all three flyout
-    -- shapes: modern buttons storing an ItemLocation object; retail packed location
-    -- via EquipmentManager_GetLocationData; older clients via EquipmentManager_UnpackLocation.
-    local function ButtonItemInfo(button, useItemLocation)
-        if useItemLocation and button.GetItemLocation then
-            local ok, loc = pcall(button.GetItemLocation, button)
-            if ok and loc and loc.IsValid and loc:IsValid() and C_Item.DoesItemExist(loc) then
-                return C_Item.GetCurrentItemLevel(loc), C_Item.GetItemQuality(loc), C_Item.GetItemLink(loc)
-            end
-        end
-
-        local location = button.location
-        if not location or type(location) ~= "number" then return end
-        if EQUIPMENTFLYOUT_FIRST_SPECIAL_LOCATION
-            and location >= EQUIPMENTFLYOUT_FIRST_SPECIAL_LOCATION then
-            return
-        end
-
-        if EquipmentManager_GetLocationData then
-            local ld = EquipmentManager_GetLocationData(location)
-            if not ld or ld.slot == nil then return end
-            return LevelFromSlot(ld.isBags, ld.bag, ld.slot)
-        elseif EquipmentManager_UnpackLocation then
-            local _, _, bags, voidStorage, slot, bag = EquipmentManager_UnpackLocation(location)
-            if voidStorage then return end
-            return LevelFromSlot(bags, bag, slot)
-        end
-    end
-
-    -- Item-level FontStrings live in an external weak-keyed table, NOT on the
-    -- button: flyout buttons are Blizzard-owned (secure item-equipping path), so a
-    -- custom key would taint execution. Creating the FontString as a child is fine; only the reference stays off the frame table.
-    local _flyoutFS = setmetatable({}, { __mode = "k" })  -- [button] = fontstring
-
-    -- Lazily attach (and return) the item-level FontString for a flyout button.
-    local function EnsureText(button)
-        local fs = _flyoutFS[button]
-        if not fs then
-            local font = EllesmereUI._font
-                or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
-            local flag = EllesmereUI.SlugFlag("OUTLINE, SLUG")
-            fs = button:CreateFontString(nil, "OVERLAY", nil, 7)
-            fs:SetFont(font, 12, flag)
-            fs:SetPoint("TOP", button, "TOP", 0, -2)
-            fs:SetJustifyH("CENTER")
-            _flyoutFS[button] = fs
-        end
-        return fs
-    end
-
-    -- Stat letters ("MH", tertiaries smaller behind them: "L") centred along
-    -- the button's bottom edge, kept off the button like the item level above.
-    local _flyoutStatFS = setmetatable({}, { __mode = "k" })  -- [button] = fontstring
-    local _flyoutTerFS  = setmetatable({}, { __mode = "k" })  -- [button] = fontstring
-
-    local function EnsureStatText(button)
-        local fs = _flyoutStatFS[button]
-        if not fs then
-            local font = EllesmereUI._font
-                or "Interface\\AddOns\\EllesmereUI\\media\\fonts\\EUI Highway.ttf"
-            local flag = EllesmereUI.SlugFlag("OUTLINE, SLUG")
-            fs = button:CreateFontString(nil, "OVERLAY", nil, 7)
-            fs:SetFont(font, 11, flag)
-            fs:SetTextColor(1, 1, 1, 1)
-            local ter = button:CreateFontString(nil, "OVERLAY", nil, 7)
-            ter:SetFont(font, 8, flag)
-            ter:SetPoint("BOTTOMLEFT", fs, "BOTTOMRIGHT", 1, 0)
-            ter:SetTextColor(0.94, 0.66, 0.94, 1)
-            _flyoutStatFS[button] = fs
-            _flyoutTerFS[button] = ter
-        end
-        return fs, _flyoutTerFS[button]
-    end
-
-    -- Built for a button the first time its item has letters to show. True
-    -- while the item's data is still on the way (paint again).
-    local function PaintStats(button, link, withTertiary)
-        local fs, ter = _flyoutStatFS[button], _flyoutTerFS[button]
-        if link and not fs then
-            local sec, tert, pending = EllesmereUI.GetItemStatLetters(link)
-            if sec == "" and (tert == "" or not withTertiary) then return pending end
-            fs, ter = EnsureStatText(button)
-        end
-        if fs then return EllesmereUI.PaintStatLetters(fs, ter, link, withTertiary, button) end
-    end
-
-    -- The item link at a flyout button, read with no tables built: the
-    -- button's ItemLocation, else its numeric location decoded with the bit
-    -- layout EquipmentManager_GetLocationData uses. Nil for an empty or special
-    -- location.
-    local band, rshift, lshift = bit.band, bit.rshift, bit.lshift
-    local function ButtonLink(button, useItemLocation)
-        if useItemLocation and button.GetItemLocation then
-            local ok, loc = pcall(button.GetItemLocation, button)
-            if ok and loc and loc.IsValid and loc:IsValid() and C_Item.DoesItemExist(loc) then
-                return C_Item.GetItemLink(loc)
-            end
-        end
-        local location = button.location
-        if type(location) ~= "number" or location < 0 then return end
-        if EQUIPMENTFLYOUT_FIRST_SPECIAL_LOCATION
-            and location >= EQUIPMENTFLYOUT_FIRST_SPECIAL_LOCATION then
-            return
-        end
-        local slot = location
-        local isBank = band(location, ITEM_INVENTORY_LOCATION_BANK) ~= 0
-        if band(location, ITEM_INVENTORY_LOCATION_PLAYER) ~= 0 then
-            slot = slot - ITEM_INVENTORY_LOCATION_PLAYER
-        elseif isBank then
-            slot = slot - ITEM_INVENTORY_LOCATION_BANK
-        end
-        if band(location, ITEM_INVENTORY_LOCATION_BAGS) ~= 0 then
-            slot = slot - ITEM_INVENTORY_LOCATION_BAGS
-            local bag = rshift(slot, ITEM_INVENTORY_BAG_BIT_OFFSET)
-            slot = slot - lshift(bag, ITEM_INVENTORY_BAG_BIT_OFFSET)
-            if isBank then bag = bag + ITEM_INVENTORY_BANK_BAG_OFFSET end
-            return C_Container.GetContainerItemLink(bag, slot)
-        end
-        return GetInventoryItemLink("player", slot)
-    end
-
-    -- What each button shows (weak-keyed, off the button like its texts): the
-    -- link and the settings it was painted for. Blizzard runs the whole flyout
-    -- again every frame while a slot's flyout is pinned open, so a button whose
-    -- item and settings are unchanged keeps its paint; a paint still waiting on
-    -- item data is redone.
-    local _flyoutPaint = setmetatable({}, { __mode = "k" })  -- [button] = state
-
-    local function PaintButton(button, useItemLocation)
-        local showIlvl = FlyoutEnabled() and true or false
-        -- Stat letters are retail-only (their rows are not built on WoW Forever).
-        local showStats = not EllesmereUI.IS_FOREVER and EllesmereUIDB
-            and EllesmereUIDB.flyoutItemStats and true or false
-        local withTertiary = EllesmereUIDB and EllesmereUIDB.flyoutItemStatsTertiary == true or false
-        local link
-        if (showIlvl or showStats) and button:IsShown() then
-            link = ButtonLink(button, useItemLocation)
-        end
-        local m = _flyoutPaint[button]
-        if m and not m.pending and m.link == link and m.ilvl == showIlvl
-            and m.stats == showStats and m.ter == withTertiary then
-            return
-        end
-        if not m then m = {}; _flyoutPaint[button] = m end
-        m.link, m.ilvl, m.stats, m.ter, m.pending = link, showIlvl, showStats, withTertiary, false
-
-        local fs = _flyoutFS[button]
-        if not link then
-            if fs then fs:SetText("") end
-            PaintStats(button, nil, withTertiary)
-            return
-        end
-
-        local ilvl, quality = ButtonItemInfo(button, useItemLocation)
-        m.pending = PaintStats(button, showStats and link or nil, withTertiary) and true or false
-        if not showIlvl then
-            if fs then fs:SetText("") end
-            return
-        end
-        fs = EnsureText(button)
-        if ilvl and ilvl > 0 then
-            fs:SetText(ilvl)
-            -- Match the character sheet: custom color > upgrade/crafted track > rarity.
-            local c
-            if EllesmereUI.GetItemLevelColor then
-                c = EllesmereUI.GetItemLevelColor(link, quality)
-            elseif quality and ITEM_QUALITY_COLORS then
-                c = ITEM_QUALITY_COLORS[quality]
-            end
-            if c then
-                fs:SetTextColor(c.r, c.g, c.b, 1)
-            else
-                fs:SetTextColor(1, 1, 1, 1)
-            end
-        else
-            fs:SetText("")
-            -- No level yet while the item's data is still on the way.
-            if not C_Item.GetItemInfo(link) then m.pending = true end
-        end
-    end
-
-    local function RefreshFlyoutItemLevels()
-        local flyout = EquipmentFlyoutFrame
-        if not flyout or not flyout.buttons then return end
-        local source = flyout.button
-        local parent = source and source:GetParent()
-        local settings = parent and parent.flyoutSettings
-        local useItemLocation = settings and settings.useItemLocation == true
-        for _, button in ipairs(flyout.buttons) do
-            PaintButton(button, useItemLocation)
-        end
-    end
-
-    local function InstallHook()
-        if not EquipmentFlyout_UpdateItems then return end
-        -- Item-upgrade flyouts use ItemLocation objects and bypass
-        -- EquipmentFlyout_DisplayButton entirely. They also leave that ItemLocation
-        -- on pooled buttons when an ordinary numeric-location flyout reuses them.
-        -- Refresh after the shared update and follow the active flyout's mode, so
-        -- both paths repaint instead of inheriting the other's item or overlay.
-        hooksecurefunc("EquipmentFlyout_UpdateItems", RefreshFlyoutItemLevels)
-    end
-
-    local f = CreateFrame("Frame")
-    f:RegisterEvent("PLAYER_LOGIN")
-    f:SetScript("OnEvent", function(self)
-        self:UnregisterAllEvents()
-        InstallHook()
-    end)
-end
-

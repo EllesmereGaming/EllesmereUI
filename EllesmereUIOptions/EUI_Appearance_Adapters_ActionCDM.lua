@@ -47,6 +47,7 @@ local function Note(code)
     if code == "gradstyle" then return { note = EllesmereUI.L("its border style has no gradient") } end
     if code == "blizzbars" then return { note = EllesmereUI.L("uses Blizzard's bars") } end
     if code == "xpart" then return { note = EllesmereUI.L("needs the EllesmereUI XP Bar Style") } end
+    if code == "repart" then return { note = EllesmereUI.L("needs the EllesmereUI Rep Bar Style") } end
     if code == "classend" then return { note = EllesmereUI.L("its gradient has no class colored end") } end
     if code == "crop" then return { note = EllesmereUI.L("needs the Cropped shape") } end
     if code == "alpha" then return { note = EllesmereUI.L("has no border opacity") } end
@@ -334,6 +335,9 @@ local function DataRadiusTest(inst)
     local s = inst.tbl
     if s.customBorder and not EllesmereUI.RoundedStyleOK(s.borderTexture or "solid") then return "round" end
     if inst.key == "XPBar" and ABNS().XPArtFit and ABNS().XPArtFit(s) then return "xpart" end
+    if inst.key == "RepBar" and ABNS().RepBarArt and ABNS().XPArtFit(s, ABNS().RepBarArt(s) or false) then
+        return "repart"
+    end
 end
 
 Looks.Register({

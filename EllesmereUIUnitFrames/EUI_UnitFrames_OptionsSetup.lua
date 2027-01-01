@@ -61,8 +61,9 @@ local function SetupOptionsPanel()
     reloadThrottle:Hide()
     -- Realise a classPowerStyle that changed through a path which never calls
     -- _toggleClassPower (a Spec Override applying at login, a profile switch, an
-    -- import). Gated on an actual change because the toggle is a full teardown
-    -- and rebuild; running it every reload would thrash the bar.
+    -- import), and lay the class resource out again when another setting it was
+    -- built from changed that way. Gated on an actual change because both are a full
+    -- teardown and rebuild; running it every reload would thrash the bar.
     local RealiseClassPowerStyle
     RealiseClassPowerStyle = function()
         if not frames._toggleClassPower then return end
@@ -71,7 +72,23 @@ local function SetupOptionsPanel()
         -- toggle keeps the saved style and builds its effective style).
         local builtCP = wantCP
         if ns.UF_ForeverCPStyle then builtCP = ns.UF_ForeverCPStyle(wantCP) end
-        if builtCP == frames._classPowerBuiltStyle then return end
+        if builtCP == frames._classPowerBuiltStyle then
+            -- In combat the frame keeps its layout until the pass at combat end.
+            if InCombatLockdown() then return end
+            if frames._classPowerBar and not ns.UF_ClassPowerLook() then
+                ns.UF_RelayClassPower()
+                return
+            end
+            -- Above Health Bar: the row follows the health bar by its anchors, but
+            -- its pips have fixed sizes, so a new width lays them out again.
+            local bar = frames._customClassPower
+            local fw = db.profile.player.frameWidth or 181
+            if bar and bar._fitWidth and bar._fitWidth ~= fw then
+                bar._repositionForWidth(fw)
+                ns._WCUF_Sync(bar)
+            end
+            return
+        end
         -- The toggle reparents Blizzard's class power frame and re-anchors the
         -- health bar. The throttle body keeps running after ReloadFrames()'s
         -- lockdown return (same shape as the UpdateFrameVisibility note in InitializeFrames),
@@ -82,15 +99,75 @@ local function SetupOptionsPanel()
         end
         frames._toggleClassPower(wantCP)
     end
+    -- The same outside a reload pass (a palette change); in combat at its end.
+    function ns.UF_SyncClassPower()
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("RealiseClassPowerStyle", RealiseClassPowerStyle)
+        else
+            RealiseClassPowerStyle()
+        end
+    end
+    -- Pet/ToT/focus-target turned on after login (spec override, profile switch,
+    -- the Enable toggle): spawn them, then let movers, anchors and size matches
+    -- (run by _applySavedPositions) see them. Only a mini that was off at login
+    -- (ns.UF_MiniLateOK, set by InitializeFrames).
+    function ns.UF_EnsureMiniFrames()
+        local late = ns.UF_MiniLateOK
+        if InCombatLockdown() or not late then return end
+        local spawned = late.pet and ns.UF_SpawnMiniFrame("pet")
+        spawned = (late.targettarget and ns.UF_SpawnMiniFrame("targettarget")) or spawned
+        spawned = (late.focustarget and ns.UF_SpawnMiniFrame("focustarget")) or spawned
+        if not spawned then return end
+        if I.RegisterUFUnlockElements then I.RegisterUFUnlockElements() end
+        if EllesmereUI._applySavedPositions then EllesmereUI._applySavedPositions() end
+    end
+    -- Boss frames turned on after a login that had them off (spec or conditional
+    -- override, profile switch): neither ours nor Blizzard's exist until a
+    -- reload, so ask for one, once a session. Not while an override is being
+    -- edited (its values are live only for the edit), and in the Default view the
+    -- value in force decides, not the one shown. A popup on screen goes first:
+    -- this runs again once it closed, and in combat the pass at combat end asks.
+    -- One that offers a reload itself (the profile switch's own) counts as asked:
+    -- that reload builds the boss frames too.
+    -- prompted: the options open this prompt themselves, so it counts as asked.
+    local bossReloadAsked = false
+    function ns.UF_AskBossFramesReload(prompted)
+        if bossReloadAsked or not ns.UF_BossOffAtLogin
+            or ns.GetUnitFrameSource("boss") == "hidden" then return end
+        if EllesmereUI.SpecOverrides_EditSessionActive() == true then return end
+        if EllesmereUI.SpecOverrides_ViewActive() then
+            local inForce = EllesmereUI.SpecOverrides_PeekEffectiveValues("EllesmereUIUnitFrames")
+            if inForce and inForce["EllesmereUIUnitFrames\31enabledFrames\30boss"] == false then return end
+        end
+        if prompted then bossReloadAsked = true; return end
+        local waits, reloadOffered = EllesmereUI.WaitForPopups(ns.UF_AskBossFramesReload)
+        if reloadOffered then bossReloadAsked = true end
+        if waits then return end
+        if InCombatLockdown() then
+            ns.CombatQueue.Defer("ReloadFrames", ns.ReloadFrames)
+            return
+        end
+        bossReloadAsked = true
+        EllesmereUI:ShowConfirmPopup({
+            title       = "Reload Required",
+            message     = "This frame's source changes require a UI reload to take effect.",
+            confirmText = "Reload Now",
+            cancelText  = "Later",
+            reload      = true,
+        })
+    end
     -- One reload pass. ReloadFrames returns under combat lockdown right after
     -- its tag-global refresh (every frame write it holds is protected), while
     -- the rest of this body runs as it always did; a pass that lands in combat
     -- therefore asks for a whole new pass at combat end (one per combat: the
     -- queue keys it), instead of dropping the frame work as it used to.
     local function RunReload()
+        ns.UF_EnsureMiniFrames()
         ReloadFrames()
         if InCombatLockdown() then
             ns.CombatQueue.Defer("ReloadFrames", ns.ReloadFrames)
+        else
+            ns.UF_SizesLanded()
         end
         ApplyBlizzCastbarState()
         -- Hide While Using Gamepad: a profile switch or spec override changes
@@ -109,11 +186,11 @@ local function SetupOptionsPanel()
         -- UpdateFrameVisibility guards its restricted Show/Hide behind
         -- InCombatLockdown, and SetAlpha is unrestricted.
         if ns.UpdateFrameVisibility then ns.UpdateFrameVisibility() end
-        -- The pet's containers are built only once its Buffs or Debuffs is on,
+        -- A mini frame's containers are built only once its Buffs or Debuffs is on,
         -- and every path that can turn one on (the options, a profile switch,
         -- a Spec or Conditional Override) lands here: ask for them before the
-        -- pass below (the build reloads the pet itself when it finishes).
-        ns.UF_EnsurePetAuras(frames.pet)
+        -- pass below (the build reloads its frame itself when it finishes).
+        for unit in pairs(ns.UF_MINI_OWNER) do ns.UF_EnsureMiniAuras(unit) end
         -- 12.1 aura containers reload with every real pass (direct call --
         -- ns.ReloadFrames is just the throttle-arming stub, so wrapping it
         -- from the container file is timing-unreliable).
@@ -128,6 +205,7 @@ local function SetupOptionsPanel()
         ns.SyncPlayerThreat()
         if ns.SyncThreatPct then ns.SyncThreatPct() end
         ns.UF_SyncTargetSounds()
+        ns.UF_AskBossFramesReload()
     end
     reloadThrottle:SetScript("OnUpdate", function(self)
         self:Hide()
@@ -211,6 +289,8 @@ local function SetupOptionsPanel()
         else
             iconSize = settings.debuffSize or 22
         end
+        local cropped = (not simple) and (settings.debuffCropIcons == true) or false
+        local iconH = ns.GetAuraCropHeight(cropped, iconSize, settings.debuffCropPercent)
         local count = #FAKE_DEBUFF_SPELLS
         local gap = 1
         -- Inter-icon spacing from the configured slider (physical pixels). `gap`
@@ -221,7 +301,7 @@ local function SetupOptionsPanel()
             holder._icons = {}
             frame._previewDebuffs = holder
         end
-        holder:SetSize(iconSize * count + iconGap * (count - 1), iconSize)
+        holder:SetSize(iconSize * count + iconGap * (count - 1), iconH)
         -- Above the unified border so it sits BEHIND the preview debuffs, matching
         -- the live boss aura layering. The border FRAME is frame+10 but its solid
         -- PP border textures live on a sub-container at frame+11, so clear that
@@ -324,7 +404,7 @@ local function SetupOptionsPanel()
                 iconFrame._border = border
                 icons[idx] = iconFrame
             end
-            iconFrame:SetSize(iconSize, iconSize)
+            iconFrame:SetSize(iconSize, iconH)
             iconFrame:ClearAllPoints()
             if simpleMode == "right" then
                 iconFrame:SetPoint("LEFT", holder, "LEFT", (idx - 1) * (iconSize + iconGap), 0)
@@ -336,8 +416,7 @@ local function SetupOptionsPanel()
             local tex = GetSpellTexture and GetSpellTexture(spellID)
                      or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID))
             icon:SetTexture(tex)
-            local z = settings.debuffIconZoom or 0.07
-            icon:SetTexCoord(z, 1 - z, z, 1 - z)
+            ns.SetAuraIconCrop(icon, cropped, iconSize, iconH, settings.debuffIconZoom or 0.07)
             -- Swipe sits above the border (border at +1, PP container at +2) so
             -- the layering matches the live boss aura buttons.
             local cd = iconFrame._cd
@@ -404,6 +483,8 @@ local function SetupOptionsPanel()
         else
             iconSize = settings.buffSize or 22
         end
+        local cropped = (not simple) and (settings.buffCropIcons == true) or false
+        local iconH = ns.GetAuraCropHeight(cropped, iconSize, settings.buffCropPercent)
         local count = #FAKE_BUFF_SPELLS
         local gap = 1
         -- Inter-icon spacing from the configured slider (physical pixels). `gap`
@@ -414,7 +495,7 @@ local function SetupOptionsPanel()
             holder._icons = {}
             frame._previewBuffs = holder
         end
-        holder:SetSize(iconSize * count + iconGap * (count - 1), iconSize)
+        holder:SetSize(iconSize * count + iconGap * (count - 1), iconH)
         -- Above the unified border so it sits BEHIND the preview buffs, matching
         -- the live boss aura layering. The border FRAME is frame+10 but its solid
         -- PP border textures live on a sub-container at frame+11, so clear that
@@ -458,7 +539,7 @@ local function SetupOptionsPanel()
                 iconFrame._border = border
                 icons[idx] = iconFrame
             end
-            iconFrame:SetSize(iconSize, iconSize)
+            iconFrame:SetSize(iconSize, iconH)
             iconFrame:ClearAllPoints()
             if simple and simpleMode == "left" then
                 -- Left mode grows leftward from the right edge of the holder.
@@ -471,8 +552,7 @@ local function SetupOptionsPanel()
             local tex = GetSpellTexture and GetSpellTexture(spellID)
                      or (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spellID))
             icon:SetTexture(tex)
-            local z = settings.buffIconZoom or 0.07
-            icon:SetTexCoord(z, 1 - z, z, 1 - z)
+            ns.SetAuraIconCrop(icon, cropped, iconSize, iconH, settings.buffIconZoom or 0.07)
             local border = iconFrame._border
             border:SetFrameLevel(iconFrame:GetFrameLevel() + 1)
             ns.BossPreviewAuraBorder(border, settings)

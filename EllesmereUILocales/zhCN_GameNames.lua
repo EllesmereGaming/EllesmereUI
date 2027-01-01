@@ -26,3 +26,15 @@ G["Ooze Covered Thorium Vein"] = "软泥覆盖的瑟银矿脉"
 G["Rich Thorium Vein"] = "富瑟银矿"
 G["Ooze Covered Rich Thorium Vein"] = "软泥覆盖的富瑟银矿脉"
 G["Hakkari Thorium Vein"] = "哈卡莱瑟银矿脉"
+
+-- Biome wording in item effects (Biome Gear Button): lowercase pieces found inside the game's
+-- effect lines, not names; "|" separates. A leading space keeps a piece to a word's start.
+G["BiomeText:Forest"] = "森林|草地"
+G["BiomeText:Marsh"] = "泥沼|沼泽"
+G["BiomeText:Wasteland"] = "废土"
+G["BiomeText:Desert"] = "沙漠"
+G["BiomeText:Snowy"] = "雪地"
+G["BiomeText:Mountain"] = "山地|在山区"
+G["BiomeText:Haunted"] = "魂萦|闹鬼"
+G["BiomeText:Cavern"] = "洞穴|地下"
+G["BiomeText:City"] = "据点"

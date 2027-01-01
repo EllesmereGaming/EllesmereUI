@@ -115,6 +115,8 @@ function ns._AuraCustomPoke(barKey)
     -- The kept slots of a buff bar that keeps its slots follow the same edges
     -- (EUI_CDM_AuraIcons.lua).
     if ns.CDM_KeptAuraPoke then ns.CDM_KeptAuraPoke(barKey) end
+    -- So do the Glow at Stacks twins over the bar's icons (EUI_CDM_StackGlowTwin.lua).
+    if ns.StackGlowTwin_Poke then ns.StackGlowTwin_Poke(barKey) end
 end
 
 -- Coalesced holder re-anchoring, driven by the bar-frame hooks.
@@ -199,7 +201,7 @@ do
         local wasTinted = f._rangeTinted
         if wasTinted then f._rangeTinted = nil end
         if not onRealCD then
-            local isUsable, notEnoughMana = C_Spell.IsSpellUsable(sid)
+            local isUsable, notEnoughMana = ns.CdmIsSpellUsable(sid)
             if notEnoughMana and ns.PresetIgnoresResourceTint(f) then
                 -- Short on power reads as usable; other reasons keep their grey.
                 isUsable, notEnoughMana = true, false
@@ -744,7 +746,9 @@ local function GetOrCreateItemPresetFrame(barKey, itemID)
             end
         end
     end
-    local icon = preset and preset.icon or C_Item.GetItemIconByID(itemID)
+    -- WoW Forever's ranks each have their own art: one added by item ID shows its own.
+    local icon = preset and preset.itemID == itemID and preset.icon
+        or C_Item.GetItemIconByID(itemID) or preset and preset.icon
     if not icon then return nil end
 
     f = CreateFrame("Frame", nil, UIParent)

@@ -17,12 +17,36 @@ local GetItemInfoInstant = C_Item.GetItemInfoInstant
 local EUI = EllesmereUI
 
 local BP, GetFont, SetBagFont = I.BP, I.GetFont, I.SetBagFont
-local GetItemMergeKey = I.GetItemMergeKey
+local GetItemMergeKey, MergedStacks = I.GetItemMergeKey, I.MergedStacks
 
--- Shared state: one copy per file. A write goes through the Set<Name>
--- function of ns._bagsInternals, which hands the value to every copy.
-local selectedCategoryIndex = I.selectedCategoryIndex
-I.categoryIndexSetters[#I.categoryIndexSetters + 1] = function(v) selectedCategoryIndex = v end
+-------------------------------------------------------------------------------
+--  Debounced window refresh
+-------------------------------------------------------------------------------
+-- A refresh runs 0.1 s after the first event. When events kept landing during
+-- that window a burst is under way, so the NEXT windows re-arm on the trailing
+-- edge instead (at most four 0.1 s deferrals): a loot, vendor or sort burst that
+-- fires every few frames repaints about twice a second and once more after it
+-- settles, instead of ten times a second. An isolated event is untouched.
+-- Returns the function that asks for one, and one telling whether one is due
+function ns.RefreshTimer(run)
+    local pending, again, defers, burst = false, false, 0, false
+    local function Fire()
+        if burst and again and defers < 4 then
+            again, defers = false, defers + 1
+            C_Timer.After(0.1, Fire)
+            return
+        end
+        burst = again
+        -- before the run: an error in it must not leave the timer waiting for good
+        pending, again, defers = false, false, 0
+        run()
+    end
+    return function()
+        if pending then again = true; return end
+        pending, again, defers = true, false, 0
+        C_Timer.After(0.1, Fire)
+    end, function() return pending end
+end
 
 -------------------------------------------------------------------------------
 --  Inset border helper (1 physical pixel inside frame edge)
@@ -94,7 +118,10 @@ local function SetInsetBorderColor(btn, cr, cg, cb, ca)
             if color then glow:SetVertexColor(cr, cg, cb, ca) end
         end
     elseif btn._brdT then
-        btn._brdT:SetColorTexture(cr, cg, cb, ca)
+        local top = btn._brdT
+        -- GetVertexColor does not return a SetColorTexture color
+        top.r, top.g, top.b, top.a = cr, cg, cb, ca
+        top:SetColorTexture(cr, cg, cb, ca)
         btn._brdB:SetColorTexture(cr, cg, cb, ca)
         btn._brdL:SetColorTexture(cr, cg, cb, ca)
         btn._brdR:SetColorTexture(cr, cg, cb, ca)
@@ -106,8 +133,7 @@ local function GetInsetBorderStyle(btn)
     if frame then return frame.r, frame.g, frame.b, frame.a end
     local top = btn._brdT
     if not top then return end
-    local r, g, b, a = top:GetVertexColor()
-    return r, g, b, a, top:GetHeight()
+    return top.r, top.g, top.b, top.a, top:GetHeight()
 end
 
 -- Border thickness in px (1 normally, 2 for quest items); must be re-applied per render because item buttons are pooled.
@@ -168,39 +194,66 @@ end
 
 -------------------------------------------------------------------------------
 --  Window spot (bags and bank)
---  Anchor to Nearest Corner (the Window Scale cog; bagAnchorCorner, on unless
---  turned off): a window holds the screen corner nearest its center, so when
---  it grows or shrinks with its contents it keeps its margin to that corner's
---  two edges (a window parked bottom-right grows up and left). Such a spot is
---  saved as { point, relativePoint, x, y, corner = true }. Off: a drag or the
---  grip pins the window by its top-left corner.
+--  Anchor to Corner (the Window Scale cog; bagAnchorCorner, on unless turned
+--  off): a window holds a screen corner, so when it grows or shrinks with its
+--  contents it keeps its margin to that corner's two edges (a window parked
+--  bottom-right grows up and left). The corner is the one nearest the window's
+--  center, or the one Bags Corner / Bank Corner names for it wherever it stands
+--  (the same cog; bagCornerPoint / bankCornerPoint, unset = nearest). Such a
+--  spot is saved as { point, relativePoint, x, y, corner = true or the corner
+--  named }. Off: a drag or the grip pins the window by its top-left corner.
 -------------------------------------------------------------------------------
+local CORNER_KEY = { bagsPosition = "bagCornerPoint", bankPosition = "bankCornerPoint" }
+
 function ns.WindowCornerOn()
     return BP().bagAnchorCorner ~= false
 end
 
-function ns.AnchorWindowToCorner(frame)
+-- The corner mark a spot saved now for key's window carries (nil with the
+-- switch off)
+local function CornerMark(key)
+    if not ns.WindowCornerOn() then return nil end
+    return BP()[CORNER_KEY[key]] or true
+end
+
+-- corner: the corner to hold, nil for the nearest
+function ns.AnchorWindowToCorner(frame, corner)
     local left, right = frame:GetLeft(), frame:GetRight()
     local top, bottom = frame:GetTop(), frame:GetBottom()
     if not (left and right and top and bottom) then return nil end
     -- Offsets are in the window's own scale (the bag scale option)
     local ratio = UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
     local screenW, screenH = UIParent:GetWidth() * ratio, UIParent:GetHeight() * ratio
-    local isRight = left + right > screenW
-    local isTop = top + bottom > screenH
+    local isRight, isTop
+    if corner then
+        isRight, isTop = corner:find("RIGHT", 1, true) ~= nil, corner:find("TOP", 1, true) ~= nil
+    else
+        isRight, isTop = left + right > screenW, top + bottom > screenH
+    end
     local PP = EUI.PP
     local x = PP.Snap(isRight and right - screenW or left)
     local y = PP.Snap(isTop and top - screenH or bottom)
     local point = (isTop and "TOP" or "BOTTOM") .. (isRight and "RIGHT" or "LEFT")
     frame:ClearAllPoints()
     frame:SetPoint(point, UIParent, point, x, y)
-    return { point = point, relativePoint = point, x = x, y = y, corner = true }
+    return { point = point, relativePoint = point, x = x, y = y, corner = corner or true }
 end
 
--- Anchor the window to its nearest corner and save that as BP()[key]
+-- Save a spot measured in the window's own scale as BP()[key]: every spot the
+-- player sets goes through here. A saved spot is in the Window Scale setting's:
+-- a window that still has another profile's (switched to in combat or during the
+-- drag, an open bank) would open at the wrong place from it.
+function ns.StoreSpot(frame, key, pos)
+    local r = frame:GetScale() / (BP().bagScale or 1)
+    if math.abs(r - 1) > 0.001 then pos.x, pos.y = pos.x * r, pos.y * r end
+    BP()[key] = pos
+end
+
+-- Anchor the window to its corner (the one named for it, or the nearest) and
+-- save that as BP()[key]
 function ns.SaveWindowCorner(frame, key)
-    local pos = ns.AnchorWindowToCorner(frame)
-    if pos then BP()[key] = pos end
+    local pos = ns.AnchorWindowToCorner(frame, BP()[CORNER_KEY[key]])
+    if pos then ns.StoreSpot(frame, key, pos) end
 end
 
 -- Pin the window by its top-left corner where it stands and save that as BP()[key]
@@ -209,7 +262,7 @@ function ns.SaveWindowTopLeft(frame, key)
     if not (left and top) then return end
     local PP = EUI.PP
     left, top = PP.Snap(left), PP.Snap(top)
-    BP()[key] = { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = top }
+    ns.StoreSpot(frame, key, { point = "TOPLEFT", relativePoint = "BOTTOMLEFT", x = left, y = top })
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 end
@@ -223,20 +276,23 @@ function ns.SaveWindowPos(frame, key)
     end
 end
 
--- Call when the window shows: a spot saved in the other form (the switch was
--- flipped since) is saved again where the window stands, a frame later so the
--- open's refresh has sized it. Never in combat: a later open does it.
+-- Call when the window shows: a spot saved in another form (the switch was
+-- flipped or another corner named since) is saved again where the window
+-- stands, a frame later so the open's refresh has sized it. A default spot
+-- never saved stands until a corner is named. Never in combat: a later open
+-- does it.
 function ns.SettleWindowPos(frame, key)
     local pos = BP()[key]
-    if not pos or (pos.corner == true) == ns.WindowCornerOn() then return end
+    local mark = CornerMark(key)
+    if (pos and pos.corner or nil) == mark or (not pos and mark == true) then return end
     C_Timer.After(0, function()
         if BP()[key] ~= pos or not frame:IsShown() or InCombatLockdown() then return end
-        if (pos.corner == true) ~= ns.WindowCornerOn() then ns.SaveWindowPos(frame, key) end
+        if (pos and pos.corner or nil) ~= CornerMark(key) then ns.SaveWindowPos(frame, key) end
     end)
 end
 
--- The switch was flipped: an open window takes the new form on the next frame,
--- a closed one at its next open.
+-- The switch was flipped or another corner named: an open window takes the new
+-- form on the next frame, a closed one at its next open.
 function ns.WindowCornerChanged()
     local bank = _G.EUI_BankFrame
     if EUI_Bags:IsShown() then ns.SettleWindowPos(EUI_Bags, "bagsPosition") end
@@ -279,6 +335,17 @@ function ns.SetSlotBackgroundTexture(tex, interactive)
         end
     end
     tex:SetTexture("Interface\\AddOns\\EllesmereUIBags\\Media\\icon-bg.png")
+end
+
+-- A slot button's empty-slot backdrop, built once on its first call (every
+-- slot kind: bags grid, bank, keyring, the offline views).
+function ns.GetBagSlotBackground(btn)
+    if not btn._emptyBg then
+        btn._emptyBg = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
+        btn._emptyBg:SetAllPoints()
+        ns.SetSlotBackgroundTexture(btn._emptyBg, true)
+    end
+    return btn._emptyBg
 end
 
 -- Tint over an empty slot's backdrop. Keep painted regions weakly so a
@@ -332,6 +399,21 @@ function ns.UnmaskItemButton(btn)
     if not m then return end
     DropMask(btn.icon, m)
     DropMask(btn:GetPushedTexture(), m)
+end
+
+-- An item-level label's color by the Bags settings: the custom color, else the
+-- upgrade track's, else the crafted track's, else the quality's. The bank's
+-- slots and the offline bags and banks paint through it.
+function ns.ItemLevelColor(link, quality)
+    local p = BP()
+    local color = p.itemlevelUseCustomColor and p.itemlevelCustomColor
+    if not color and link and EUI.GetUpgradeTrack then
+        local rank, trackColor = EUI.GetUpgradeTrack(link)
+        color = rank and rank ~= "" and trackColor or EUI.GetCraftedTrackColor(link)
+    end
+    if color then return color.r, color.g, color.b end
+    local r, g, b = C_Item.GetItemQualityColor(quality)
+    return r, g, b
 end
 
 -- An item's icon on a slot. WoW Forever's SetItemButtonTexture resets the
@@ -394,7 +476,13 @@ function ns.SkinItemButton(btn, opts)
         pt:SetVertexColor(0.973, 0.839, 0.604, 1)
     end
 
-    if btn.NormalTexture then btn.NormalTexture:SetAlpha(0) end
+    if btn.NormalTexture then
+        btn.NormalTexture:SetAlpha(0)
+        -- 64 px in the template: on a small slot it hangs below the last row,
+        -- and the scroll range counts it
+        btn.NormalTexture:ClearAllPoints()
+        btn.NormalTexture:SetAllPoints(btn)
+    end
     if btn.IconBorder then btn.IconBorder:SetAlpha(0) end
 
     if btn.icon and btn.IconMask then
@@ -511,6 +599,25 @@ function ns.CreateSidebarHeader(sidebar, label, dbKey)
     return hdr, collapseBtn, UpdateArrow
 end
 
+local SCROLLBAR_W = 4   -- thumb width
+
+-- Room a showing scrollbar takes at a window's right edge: the thumb and its inset.
+function ns.ScrollbarRoom()
+    return SCROLLBAR_W + (ns.BagsForever() and 7 or 1)
+end
+
+-- Sets a window's width: win._baseW, plus the scrollbar's room while its items
+-- scroll. List rows keep that room in their Right Gap.
+function ns.FitWindowWidth(win)
+    local w = win._baseW
+    if not w then return end  -- before its first refresh
+    if not win.IsListMode() then
+        local sf = ns.OfflineScroll and ns.OfflineScroll(win) or win._scrollFrame
+        if sf:GetScrollChild():GetHeight() - sf:GetHeight() > 0.5 then w = w + ns.ScrollbarRoom() end
+    end
+    win:SetWidth(w)
+end
+
 -- Item-grid scrollbar: a 4px thumb in a 16px hit strip; the caller anchors the
 -- returned track. Scrolls instantly, not smoothed (so not AttachSmoothScrollbar).
 -- clamp: pull the scroll back into range on every update (content may have
@@ -518,7 +625,6 @@ end
 -- thumb metrics, which give up when the track is too short for a thumb.
 local SCROLLBAR_HIT_W = 16  -- invisible hit area width
 function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
-    local SCROLLBAR_W = 4   -- thumb width
     local SCROLL_STEP = 40  -- pixels per mouse wheel tick
     local THUMB_MIN_H = 20  -- minimum thumb height
 
@@ -561,6 +667,8 @@ function ns.AttachGridScrollbar(host, sf, clamp, rawWheel)
             if cur > range then sf:SetVerticalScroll(range) end
         end
         local pct, thumbH, maxTravel = GetScrollMetrics()
+        -- Hidden, the hit strip would take clicks meant for the last column
+        track:EnableMouse(pct ~= nil)
         if not pct then
             thumb:Hide()
             trackBg:Hide()
@@ -773,6 +881,14 @@ do
         return standDown
     end
 
+    -- Says once per account that the bags stand down. A login with the setup wizard
+    -- due or in combat leaves it to the next one (Print drops lines in some content).
+    function ns.PadStandDownNotice()
+        if EllesmereUI._setupWizardDue or InCombatLockdown() or EllesmereUIDB.bagPadNoticeShown then return end
+        EllesmereUIDB.bagPadNoticeShown = true
+        EllesmereUI.Print(EllesmereUI.L("|cff00ff00[EllesmereUI]|r Bags and Bank are off under the Gamepad interface style, so the D-pad can navigate Blizzard's own bags."))
+    end
+
     function ns.PadStyleChanged()
         if styleAsked then return end
         -- No prompt while the first-run setup wizard is due or showing: it
@@ -803,7 +919,7 @@ local QUEST_BORDER_COLOR = { r = 1.0, g = 0.82, b = 0.0 }
 -------------------------------------------------------------------------------
 do
     local dialog
-    local job          -- { bag, slot, itemID, size, targets, window, ops, pending, issuedAt }
+    local job          -- { bag, slot, itemID, size, targets, window, ops, pending, issuedAt, mergeKey }
     local StepJob
 
     -- Container and guild bank slots share the dialog and job; only the API differs.
@@ -811,7 +927,8 @@ do
         ownerBag = function(owner) return owner:GetParent():GetID() end,
         info     = C_Container.GetContainerItemInfo,
         numSlots = C_Container.GetContainerNumSlots,
-        split    = C_Container.SplitContainerItem,
+        -- Read at the call: the bank (AskRefundDrop) and Recent Items (EUI_Bags_Start.lua) hook it.
+        split    = function(bag, slot, n) C_Container.SplitContainerItem(bag, slot, n) end,
         pickup   = C_Container.PickupContainerItem,
     }
     local guildOps = {
@@ -830,7 +947,19 @@ do
     }
 
     local function StopJob()
+        local held = job and job.held
         job = nil
+        if held then EUI_Bags.HoldNewItemPass(false) end
+    end
+
+    -- Keeps a split's piece out of its item's merged stack. Marked BEFORE the
+    -- move, so the refresh it triggers already shows the piece.
+    local function MarkApart(mergeKey, bag, slot)
+        local marks = EUI_Bags._unmergedLinks
+        if not marks then marks = {}; EUI_Bags._unmergedLinks = marks end
+        local slots = marks[mergeKey]
+        if not slots then slots = {}; marks[mergeKey] = slots end
+        if slots ~= true then slots[bag * 1000 + slot] = true end
     end
 
     -- Polled on a short timer. The new stack's slot can still read empty for a
@@ -841,11 +970,43 @@ do
         C_Timer.After(0.05, function() if job == this then StepJob() end end)
     end
 
+    -- A piece bigger than any one stack: the biggest (job.bag, job.slot) is
+    -- filled from the others up to job.size, one move per server round trip.
+    local function StepGather()
+        local ops = job.ops
+        local info = ops.info(job.bag, job.slot)
+        if not info or info.itemID ~= job.itemID then StopJob(); return end
+        if info.isLocked or (job.pending and info.stackCount ~= job.pending) then
+            if GetTime() - job.issuedAt > 2 then ClearCursor(); StopJob() else Later() end
+            return
+        end
+        job.pending = nil
+        local need = job.size - info.stackCount
+        if need <= 0 then StopJob(); return end
+        -- the smallest stack that covers it, else the biggest
+        local src, n
+        for _, st in ipairs(job.sources) do
+            local i = ops.info(st.bag, st.slot)
+            if i and i.itemID == job.itemID and not i.isLocked then
+                local c = i.stackCount
+                if not src or (c >= need and (n < need or c < n)) or (n < need and c > n) then src, n = st, c end
+            end
+        end
+        if not src then StopJob(); return end
+        ClearCursor()
+        if n > need then ops.split(src.bag, src.slot, need) else ops.pickup(src.bag, src.slot) end
+        ops.pickup(job.bag, job.slot)
+        job.pending = info.stackCount + math.min(n, need)
+        job.issuedAt = GetTime()
+        Later()
+    end
+
     -- One split per server round trip: issue, wait for the source stack to
     -- settle at the expected count, repeat.
     StepJob = function()
         if not job then return end
         if not job.window:IsVisible() then StopJob(); return end
+        if job.sources then return StepGather() end
         local ops = job.ops
         local info = ops.info(job.bag, job.slot)
         if not info or info.itemID ~= job.itemID then StopJob(); return end
@@ -860,6 +1021,7 @@ do
                 local key = bagID * 1000 + s
                 if not job.used[key] and not ops.info(bagID, s) then
                     job.used[key] = true
+                    if job.mergeKey then MarkApart(job.mergeKey, bagID, s) end
                     ClearCursor()
                     ops.split(job.bag, job.slot, job.size)
                     ops.pickup(bagID, s)
@@ -872,15 +1034,62 @@ do
                 end
             end
         end
+        -- no room for the first piece: the game's own words
+        if next(job.used) == nil then
+            if job.window.SayFull then job.window:SayFull()
+            elseif job.window == EUI_Bags or job.window == EUI_BagsReagent then EUI.PrintError(ERR_INV_FULL) end
+        end
         StopJob()
     end
 
     -- once = a single split placed into the first empty target slot (the views
     -- that draw no empty slots have nowhere to drop a cursor stack).
-    local function StartJob(bag, slot, itemID, size, targets, window, ops, once)
+    local function StartJob(bag, slot, itemID, size, targets, window, ops, once, mergeKey)
         job = { bag = bag, slot = slot, itemID = itemID, size = size, targets = targets, window = window,
-                ops = ops, used = {}, issuedAt = GetTime(), once = once }
+                ops = ops, used = {}, issuedAt = GetTime(), once = once, mergeKey = mergeKey }
         StepJob()
+    end
+
+    -- A split of a merged stack takes the amount from all the stacks it shows:
+    -- one that already holds it only comes apart, else a bigger one is split,
+    -- else the biggest is filled up from the rest.
+    local function SplitMerged(stacks, itemID, n, auto, window, ops, key)
+        local exact, over, top
+        for _, st in ipairs(stacks) do
+            if not st.locked then
+                if st.count == n then exact = exact or st end
+                if st.count > n and (not over or st.count < over.count) then over = st end
+                if not top or st.count > top.count then top = st end
+            end
+        end
+        if not top then return end
+        if over and (auto or not exact) then
+            local from = auto and top or over
+            StartJob(from.bag, from.slot, itemID, n, ns.SplitTargetBags(from.bag), window, ops, not auto, key)
+            return
+        end
+        local piece = exact or top
+        MarkApart(key, piece.bag, piece.slot)
+        if exact then EUI_Bags:RefreshInventory(); return end
+        local rest = {}
+        for _, st in ipairs(stacks) do
+            if st ~= piece then rest[#rest + 1] = st end
+        end
+        job = { bag = piece.bag, slot = piece.slot, itemID = itemID, size = n, sources = rest, window = window,
+                ops = ops, issuedAt = GetTime(), held = true }
+        -- moves between stacks are nothing new for Recent Items
+        EUI_Bags.HoldNewItemPass(true)
+        StepJob()
+    end
+
+    -- The most the dialog can split off: of a merged stack up to a full stack,
+    -- always leaving one behind. Also the stacks it stands for, if any.
+    local function SplitMax(d, info)
+        local stacks, sum
+        if d._placeOnce and d._window == EUI_Bags then stacks, sum = MergedStacks(d._bag, d._slot) end
+        if not stacks then return info.stackCount end
+        local full = C_Item.GetItemMaxStackSizeByID(info.itemID) or info.stackCount
+        return math.max(math.min(sum - 1, full), 1), stacks
     end
 
     -- Closing the window a dialog or job belongs to ends it; other windows are unaffected.
@@ -903,8 +1112,9 @@ do
         if not info or info.itemID ~= dialog._itemID or not info.stackCount or info.stackCount < 2 then
             dialog:Hide(); return
         end
-        if info.stackCount ~= dialog._max then
-            dialog:SetRange(1, info.stackCount)
+        local top = SplitMax(dialog, info)
+        if top ~= dialog._max then
+            dialog:SetRange(1, top)
             dialog:SetValue(dialog:Current())
         end
     end
@@ -931,20 +1141,28 @@ do
         local bag, slot, n, ops = d._bag, d._slot, d:Current(), d._ops
         d:Hide()
         local info = ops.info(bag, slot)
-        if not info or info.isLocked or info.itemID ~= d._itemID or not info.stackCount or n >= info.stackCount then return end
-        -- Session unmerge mark, written BEFORE the split so the refresh it
-        -- triggers already renders the pieces apart (bank items never merge here).
-        if d._window == EUI_Bags or d._window == EUI_BagsReagent then
+        if not info or info.isLocked or info.itemID ~= d._itemID or not info.stackCount then return end
+        local _, stacks = SplitMax(d, info)
+        if stacks then
             local key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
+            SplitMerged(stacks, info.itemID, n, auto, d._window, ops, key)
+            return
+        end
+        if n >= info.stackCount then return end
+        -- Only the bags' own items merge (bank items never do here)
+        local key
+        if d._window == EUI_Bags or d._window == EUI_BagsReagent then
+            key = GetItemMergeKey(C_Container.GetContainerItemLink(bag, slot))
+        end
+        if auto or d._placeOnce then
+            StartJob(bag, slot, info.itemID, n, d._targets, d._window, ops, not auto, key)
+        else
+            -- the piece's slot is not known yet: every stack of the item stays apart
             if key then
                 local set = EUI_Bags._unmergedLinks
                 if not set then set = {}; EUI_Bags._unmergedLinks = set end
                 set[key] = true
             end
-        end
-        if auto or d._placeOnce then
-            StartJob(bag, slot, info.itemID, n, d._targets, d._window, ops, not auto)
-        else
             ClearCursor()
             ops.split(bag, slot, n)
         end
@@ -1003,7 +1221,7 @@ do
         EUI_BagsReagent:HookScript("OnHide", function() WindowHidden(EUI_BagsReagent) end)
         local bankFrame = _G.EUI_BankFrame
         if bankFrame then
-            hooksecurefunc(bankFrame, "RefreshBank", Validate)
+            hooksecurefunc(bankFrame, "RefreshInventory", Validate)
             bankFrame:HookScript("OnHide", function() WindowHidden(bankFrame) end)
         end
         return d
@@ -1013,13 +1231,15 @@ do
     -- opened StackSplitFrame on this button (its lock/count/cursor checks passed).
     -- targets: bagIDs Auto Split may fill, in order; window: closing it aborts a job.
     function EUI_Bags.ShowStackSplitter(owner, targets, window, ops)
-        -- Always on in the bags window's All Items (0) and category (> 0) views:
-        -- they draw no empty slots, so Blizzard's cursor split has nowhere to
+        -- Always on in the bags' and the bank's All Items (0) and category (> 0)
+        -- views: they draw no empty slots, so Blizzard's cursor split has nowhere to
         -- land and a plain Split places its stack instead. Everywhere else the
         -- Stack Splitter setting decides whether the dialog replaces the popup.
-        -- A virtual view (EUI_CategoryManager:RegisterVirtualView) draws no empty slots either.
-        local placeOnce = (window == EUI_Bags and (selectedCategoryIndex >= 0
-            or EUI_CategoryManager:GetViewByIndex(selectedCategoryIndex) ~= nil))
+        -- A virtual view (EUI_CategoryManager:RegisterVirtualView) draws no empty slots
+        -- either, nor does the bank's List display.
+        local view = window.GetSelection and window.GetSelection()
+        local placeOnce = view ~= nil and (view >= 0 or EUI_CategoryManager:GetViewByIndex(view) ~= nil
+            or (window ~= EUI_Bags and window.IsListMode()))
         if not placeOnce and BP().bagStackSplitter ~= true then return end
         local maxStack = EUI.StackSplitFor(owner)
         if not maxStack then return end
@@ -1035,7 +1255,8 @@ do
         dialog._owner, dialog._bag, dialog._slot, dialog._itemID = owner, bag, slot, info.itemID
         dialog._targets, dialog._window, dialog._ops = targets, window, ops
         dialog._placeOnce = placeOnce
-        dialog:SetRange(1, maxStack)
+        local top, stacks = SplitMax(dialog, info)
+        dialog:SetRange(1, stacks and top or maxStack)
         dialog:SetValue(1)
         dialog:Open(owner)
         dialog:FocusInput()
@@ -1059,6 +1280,55 @@ do
     if EventUtil and EventUtil.ContinueOnAddOnLoaded then
         EventUtil.ContinueOnAddOnLoaded("Blizzard_GuildBankUI", HookGuildBank)
     end
+end
+
+-- A bag window header icon (Protected Items, Lock Item Positions): art, size x
+-- size, on a dark disc inside the bag slots' gold rim (bag-border), a round
+-- medallion like the coin and the brush beside it. The rim is drawn 24 px, as
+-- the coin is; its ring sits 1 px up and left of its art's center (a drop shadow
+-- fills the bottom right), so the disc and the icon are centered on the ring,
+-- not on the button. header: the bank window's (nil: the bags').
+function ns.NewHeaderMedallion(art, size, header)
+    local b = CreateFrame("Button", nil, header or EUI_Bags._bagsBtn:GetParent())
+    b:SetSize(22, 22)
+    b:SetAlpha(0.9)
+    local disc = b:CreateTexture(nil, "BACKGROUND")
+    disc:SetColorTexture(0.26, 0.23, 0.2)
+    disc:SetSize(18, 18)
+    disc:SetPoint("CENTER", -1, 1)
+    local mask = b:CreateMaskTexture()
+    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(disc)
+    disc:AddMaskTexture(mask)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetTexture(art)
+    b.icon:SetSize(size, size)
+    b.icon:SetPoint("CENTER", -1, 1)
+    local rim = b:CreateTexture(nil, "OVERLAY")
+    rim:SetAtlas("bag-border")
+    rim:SetSize(24, 24)
+    rim:SetPoint("CENTER")
+    return b
+end
+
+-- The click catcher of a header icon's mode (Protected Items, Lock Item
+-- Positions): one plain button that goes over the hovered slot and takes its
+-- left and right clicks. Built out of combat only (SetPassThroughButtons).
+function ns.NewSlotCatcher(onEnter, onLeave, onClick)
+    local c = CreateFrame("Button", nil, UIParent)
+    c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- The slot's own middle-click (pin, unassign) never loses the item.
+    c:SetPassThroughButtons("MiddleButton")
+    -- Above the bag window: at the slot's own strata the slot keeps the mouse.
+    c:SetFrameStrata("TOOLTIP")
+    local hl = c:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.15)
+    c:SetScript("OnEnter", onEnter)
+    c:SetScript("OnLeave", onLeave)
+    c:SetScript("OnClick", onClick)
+    c:Hide()
+    return c
 end
 
 I.CreateInsetBorder, I.QUEST_BORDER_COLOR = CreateInsetBorder, QUEST_BORDER_COLOR

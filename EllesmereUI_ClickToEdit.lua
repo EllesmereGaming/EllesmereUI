@@ -103,7 +103,9 @@ end
 
 -- /euiedit toggles the mode; /euiedit audit lists the shown elements with no
 -- specific settings link and the drawn regions no part covers (a coverage
--- check after new features).
+-- check after new features). Not in a standalone build whose module draws
+-- nothing the mode could point at (EllesmereUI._Offers, EllesmereUI_Panel.lua).
+if not EUI._Offers("edit") then return end
 SLASH_EUICLICKTOEDIT1 = "/euiedit"
 SlashCmdList.EUICLICKTOEDIT = function(msg)
     local audit = type(msg) == "string" and msg:lower():match("^%s*audit%s*$") ~= nil

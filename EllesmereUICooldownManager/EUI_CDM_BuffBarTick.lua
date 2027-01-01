@@ -14,6 +14,12 @@ I.broken = true
 
 local GetTime = GetTime
 local pcall = pcall
+-- 12.2 UNTAGGED [AuraData.applications, Blizzard buff bar GetValue]: a bar takes
+-- a secret only when it carries the Scalar capability: an aura's stack count and
+-- the values of Blizzard's buff bar carry none. Where the game draws neither for
+-- us (the stack and time twins, TotemBarFill), a hidden fill here shows full.
+-- The sites below are tagged with the value they wait on.
+local IS_122 = EllesmereUI.IS_122 == true
 local abs = math.abs
 local min = math.min
 
@@ -32,6 +38,48 @@ local GetBlizzBarFontStrings, MirrorEngineTimer = I.GetBlizzBarFontStrings, I.Mi
 local TIME_SPIRAL_DURATION, UpdateLustBar = I.TIME_SPIRAL_DURATION, I.UpdateLustBar
 local UpdatePandemic, UpdateStacks = I.UpdatePandemic, I.UpdateStacks
 local _UpdateCooldownBar, SetAssignDirty = I._UpdateCooldownBar, I.SetAssignDirty
+
+-- A totem's or a guardian's time on a paired bar (the mirror branch calls
+-- TotemBarFill only while the values of Blizzard's bar are secret). Blizzard's bar
+-- shows its item's totem time there; ours takes the totem slot's own timer
+-- object, which the status bar drains by itself and the timer text reads, hidden
+-- or not. The slot is Blizzard's own record while that reads plain, else the
+-- slot the player's own cast filled (EUI_CDM_TotemSlots.lua). The timer is
+-- handed over again only when the slot, the bar's config or the totems change
+-- (ns._totemGen: one step per totem update), or when the bar drew no totem
+-- timer in the pass before (_tbbWake._totemPrev). False: no totem, or no slot
+-- known, and the caller keeps the full bar.
+-- 12.2 UNTAGGED [Blizzard buff bar GetValue]: defined on 12.2 only.
+local TotemBarFill
+if IS_122 then
+    local GetTotemDuration = GetTotemDuration
+    local IMMEDIATE = Enum.StatusBarInterpolation.Immediate
+    local REMAINING = Enum.StatusBarTimerDirection.RemainingTime
+    TotemBarFill = function(bar, blzChild, cfg, sb, smooth, now)
+        local slot
+        local td = blzChild.totemData
+        if issecretvalue(td) then
+            slot = ns.TotemSlotForEntry(blzChild.cooldownID)
+        elseif type(td) == "table" then
+            slot = td.slot
+            if issecretvalue(slot) then slot = ns.TotemSlotForEntry(blzChild.cooldownID) end
+        end
+        if type(slot) ~= "number" then return false end
+        local gen = ns._totemGen
+        local fresh = bar._totemAt == nil or bar._totemAt ~= _tbbWake._totemPrev
+        if fresh or bar._totemSlot ~= slot or bar._totemGen ~= gen or bar._totemCfg ~= cfg then
+            local dur = GetTotemDuration(slot)
+            if not issecretvalue(dur) and dur == nil then return false end
+            bar._totemSlot, bar._totemGen, bar._totemCfg, bar._totemDur = slot, gen, cfg, dur
+            sb:SetMinMaxValues(0, 1)
+            sb:SetTimerDuration(dur, smooth or IMMEDIATE, REMAINING)
+            -- A bar that comes from another fill snaps to the timer.
+            if fresh then sb:SetToTargetValue() end
+        end
+        bar._totemAt = now
+        return true
+    end
+end
 
 -- Shared state: one copy per file. A write goes through the Set<Name>
 -- function of ns._buffBarInternals, which hands the value to every copy.
@@ -183,6 +231,16 @@ local function TBBContentDue(bar, blzChild, cfg, wasShown, now)
     return false
 end
 
+-- WoW Forever linked-aura bar (EUI_CDM_ForeverLinkedAura.lua) with Decimals:
+-- tenths while the time left the module keeps is under the bar's threshold
+-- (true); false leaves the timer to Blizzard's text.
+local function LinkedTenths(bar, blzChild, cfg, now)
+    local left = ns.CDM_LinkedAuraLeft(blzChild, now)
+    if not left or left >= ns.TBBDecimalThreshold(cfg.timerDecimalThreshold) then return false end
+    bar._timerText:SetFormattedText("%.1f", left)
+    return true
+end
+
 -------------------------------------------------------------------------------
 --  Main Tick: UpdateTrackedBuffBarTimers
 --  Direct reskin of Blizzard's BuffBarCooldownViewer StatusBars: reads
@@ -197,6 +255,9 @@ function ns.UpdateTrackedBuffBarTimers()
     -- Liveness for the idle sleeper: set by any branch below that is actually animating or tracking something this tick.
     local tickLive = false
     local now = GetTime()
+    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: the pass before this one, for
+    -- TotemBarFill (top of the file).
+    if IS_122 then _tbbWake._totemPrev, _tbbWake._totemNow = _tbbWake._totemNow, now end
 
     -- Resolved once per tick, not per bar: the bind-miss fallback below asks the target
     -- for a debuff the player applied, and there is no point asking with nothing targeted.
@@ -269,15 +330,25 @@ function ns.UpdateTrackedBuffBarTimers()
 
     for i, cfg in ipairs(bars) do
         local bar = tbbFrames[i]
+        -- Whether the bar's color twin (EllesmereUICdmTbbDecimals.lua, THRESHOLD
+        -- COLORS) draws in this pass, and whether at once or a frame later: a bar
+        -- that shows in this pass can still be moved by its group's reflow.
+        local colorOn, colorNow = false, true
         if not bar or not bar._tbbReady then
             -- skip
         elseif ns._tbbPlaceholderMode then
             tickLive = true
             -- An engine bar (EllesmereUICdmTbbDecimals.lua): the preview shows the
-            -- bar itself whole, its game-drawn twin off.
+            -- bar itself whole, its game-drawn twin off (a stack twin's too).
             if bar._tbbEngineMode then
                 bar._tbbIdleHidden = nil
                 bar._tbbIdleSet = nil
+                ns.TBBTwin_Set(bar, false)
+            elseif bar._tbbStackTwin then
+                ns.TBBTwin_Set(bar, false)
+            -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time twin
+            -- (EllesmereUICdmTbbDecimals.lua, TIME FILL) stands aside too.
+            elseif IS_122 and bar._tbbTimeTwin then
                 ns.TBBTwin_Set(bar, false)
             end
             -- A Decimals timer twin stands aside for the preview's own text.
@@ -413,6 +484,22 @@ function ns.UpdateTrackedBuffBarTimers()
 
             -- Read Blizzard's StatusBar (the data source for fill/timer)
             local blizzBar = blzChild and blzChild.Bar
+            -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: whether the bar's time
+            -- twin draws this pass (EllesmereUICdmTbbDecimals.lua, TIME FILL). It
+            -- reads an aura, so it stands aside while the paired item's time is a
+            -- totem's (its own record, plain or hidden: Consecration is an aura
+            -- entry whose time is its totem's), and the bar's own timer is back.
+            local timeTwin, twinAside = false, false
+            if IS_122 and bar._tbbTimeTwin and blzChild then
+                local td = blzChild.totemData
+                if issecretvalue(td) or td ~= nil then
+                    twinAside = true
+                    ns.TBBTwin_Set(bar, false)
+                    ns.TBBEngineTimerOff(bar)
+                else
+                    timeTwin = true
+                end
+            end
 
             if isActive then
                 local wasShown = bar:IsShown()
@@ -428,6 +515,8 @@ function ns.UpdateTrackedBuffBarTimers()
                 if content then
                     local linked = ns.CDM_LinkedAuraBarFull
                     bar._linkedFull = linked and linked(blzChild) or nil
+                    local recast = ns.CDM_RecastBarFull
+                    bar._fillFull = bar._linkedFull or (recast and recast(blzChild)) or nil
                 end
 
                 -- Stacks (gated)
@@ -439,12 +528,21 @@ function ns.UpdateTrackedBuffBarTimers()
                     local smooth = _tbbWake._smoothBuffs and wasShown and Enum
                         and Enum.StatusBarInterpolation
                         and Enum.StatusBarInterpolation.ExponentialEaseOut
+                    -- True while the fill is a totem slot's own timer (TotemBarFill).
+                    local totemRoute = false
                     if cfg.stackBasedBar and cfg.trackType ~= "cooldown"
                        and cfg.stackThresholdMaxEnabled then
                         -- Stack-based fill: current stacks over the user's Max Stacks instead
                         -- of the time mirror. An unreadable count (no cached aura data, no
                         -- readable instance id) fails open to a full bar, like every unreadable fill here.
-                        if bar._stackUnreadable then
+                        -- A stack twin (EllesmereUICdmTbbDecimals.lua, where a count can hide)
+                        -- draws the fill from the game's own count over ours, held empty.
+                        if bar._tbbStackTwin then
+                            sb:SetMinMaxValues(0, 1)
+                            sb:SetValue(0)
+                            ns.TBBTwin_Set(bar, true)
+                        -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop the IS_122 test.
+                        elseif bar._stackUnreadable or (IS_122 and issecretvalue(bar._stackCount)) then
                             sb:SetMinMaxValues(0, 1)
                             sb:SetValue(1)
                         else
@@ -455,10 +553,29 @@ function ns.UpdateTrackedBuffBarTimers()
                                 sb:SetValue(bar._stackCount or 0)
                             end
                         end
-                    elseif bar._linkedFull then
+                        if not bar._tbbStackTwin then ns.TBBStackTwin_Ask(bar) end
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time twin draws
+                    -- the fill, spark and timer from the game's own time over ours,
+                    -- held empty (EllesmereUICdmTbbDecimals.lua, TIME FILL).
+                    elseif timeTwin then
+                        sb:SetMinMaxValues(0, 1)
+                        sb:SetValue(0)
+                        ns.TBBTwin_Set(bar, true)
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: full while the
+                    -- mirror cannot be fed. A totem's or a guardian's time is drawn
+                    -- from its slot's own timer (TotemBarFill, top of the file).
+                    elseif IS_122 and issecretvalue(blizzBar:GetValue()) then
+                        totemRoute = TotemBarFill(bar, blzChild, cfg, sb, smooth, now)
+                        if not totemRoute then
+                            sb:SetMinMaxValues(0, 1)
+                            sb:SetValue(1)
+                            -- A frame that paired after the last sync: ask for its time twin.
+                            ns.TBBStackTwin_Ask(bar)
+                        end
+                    elseif bar._fillFull then
                         -- Blizzard's time left over the full duration, not over the
                         -- refreshed aura's duration (its time left: a full bar).
-                        sb:SetMinMaxValues(0, bar._linkedFull)
+                        sb:SetMinMaxValues(0, bar._fillFull)
                         if smooth then
                             sb:SetValue(blizzBar:GetValue(), smooth)
                         else
@@ -471,7 +588,11 @@ function ns.UpdateTrackedBuffBarTimers()
                         sb:SetMinMaxValues(blizzBar:GetMinMaxValues())
                         sb:SetValue(blizzBar:GetValue())
                     end
-                    if cfg.showSpark and bar._spark then bar._spark:Show() end
+                    -- A stack twin draws its own spark on its fill.
+                    -- So does a time twin that draws this pass (timeTwin, above).
+                    if cfg.showSpark and bar._spark then
+                        bar._spark:SetShown(not (bar._tbbStackTwin or timeTwin))
+                    end
 
                     -- Auto fill color from Blizzard's bar texture
                     if content and (cfg.fillColorMode or "auto") == "auto" then
@@ -605,7 +726,22 @@ function ns.UpdateTrackedBuffBarTimers()
                     -- Timer: a Decimals timer twin first (the engine formats the secret
                     -- remaining time and draws it over the bar itself). Fallback: passthrough
                     -- from Blizzard's FontString every frame (it changes constantly).
-                    if MirrorEngineTimer(bar, cfg) then
+                    -- (A time twin standing aside for a totem leaves the timer to the
+                    -- branches below: twinAside, above.)
+                    if not twinAside and MirrorEngineTimer(bar, cfg) then
+                        bar._timerText:Show()
+                    -- A totem's time (totemRoute, the fill above) with Decimals: the game
+                    -- writes what is left on the slot's timer, hidden or not. A timer
+                    -- object the game hides whole is never asked. Without Decimals it is
+                    -- Blizzard's text, as below.
+                    elseif totemRoute and cfg.timerDecimals and cfg.showTimer and bar._timerText
+                       and not issecretvalue(bar._totemDur)
+                       and ns.TBBWriteRemaining(bar._timerText, bar._totemDur, cfg.timerDecimalThreshold) then
+                        bar._timerText:Show()
+                    -- WoW Forever linked aura with Decimals: tenths below the
+                    -- threshold (LinkedTenths), Blizzard's text otherwise.
+                    elseif bar._linkedFull and cfg.timerDecimals and cfg.showTimer
+                       and bar._timerText and LinkedTenths(bar, blzChild, cfg, now) then
                         bar._timerText:Show()
                     else
                         local _, blizzTimerFS = GetBlizzBarFontStrings(blizzBar)
@@ -636,7 +772,7 @@ function ns.UpdateTrackedBuffBarTimers()
                         end
                         local blzIconTex = bar._cachedBlizzIconTex
                         if blzIconTex then
-                            local file = blzIconTex:GetTexture()
+                            local file = ns.CdmArtOf(blzIconTex)
                             if file then
                                 ns.SetTBBIconTexture(bar._icon, file)
                                 bar._lastIconSID = nil
@@ -699,6 +835,18 @@ function ns.UpdateTrackedBuffBarTimers()
                 -- Threshold feed (gated)
                 if _anyThreshold and cfg.stackThresholdEnabled then
                     FeedTBBThresholdOverlay(bar)
+                    -- Only over the aura's own time: not over a totem's (Consecration),
+                    -- nor over the full bar of an item without bar data.
+                    if bar._tbbColorTwin then
+                        local td = blzChild.totemData
+                        colorOn = blizzBar ~= nil and bar._stackUnreadable == true
+                            and not issecretvalue(td) and td == nil
+                        colorNow = wasShown
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: there the time twin
+                    -- draws the colors. Live: a frame that paired after the last sync.
+                    elseif content and not IS_122 then
+                        ns.TBBStackTwin_Ask(bar)
+                    end
                 end
 
                 -- Deferred tick marks
@@ -742,17 +890,28 @@ function ns.UpdateTrackedBuffBarTimers()
                     if not apps or (not (isSec and isSec(apps)) and apps < 1) then
                         apps = 1
                     end
-                    sb:SetMinMaxValues(0, cfg.stackThresholdMax or 10)
                     local smooth = _tbbWake._smoothBuffs and wasShown and Enum
                         and Enum.StatusBarInterpolation
                         and Enum.StatusBarInterpolation.ExponentialEaseOut
-                    if smooth then
-                        sb:SetValue(apps, smooth)
+                    if bar._tbbStackTwin then
+                        -- A stack twin draws the fill and the count (as in the mirror branch).
+                        sb:SetMinMaxValues(0, 1)
+                        sb:SetValue(0)
+                        ns.TBBTwin_Set(bar, true)
+                    -- 12.2 UNTAGGED [AuraData.applications]: once tagged, drop this branch.
+                    elseif IS_122 and isSec and isSec(apps) then
+                        sb:SetMinMaxValues(0, 1)
+                        sb:SetValue(1)
                     else
-                        sb:SetValue(apps)
+                        sb:SetMinMaxValues(0, cfg.stackThresholdMax or 10)
+                        if smooth then
+                            sb:SetValue(apps, smooth)
+                        else
+                            sb:SetValue(apps)
+                        end
                     end
                     bar._stackCount = apps
-                    if bar._stacksText and not bar._stacksHidden then
+                    if bar._stacksText and not bar._stacksHidden and not bar._tbbStackTwin then
                         bar._stacksText:SetText(apps)
                         bar._stacksText:Show()
                     elseif bar._stacksText then
@@ -774,8 +933,12 @@ function ns.UpdateTrackedBuffBarTimers()
                     elseif bar._timerText then
                         bar._timerText:SetShown(MirrorEngineTimer(bar, cfg))
                     end
-                    if cfg.showSpark and bar._spark then bar._spark:Show() end
+                    if cfg.showSpark and bar._spark then bar._spark:SetShown(not bar._tbbStackTwin) end
                 elseif sb then
+                    -- 12.2 UNTAGGED [Blizzard buff bar GetValue]: a time twin stands
+                    -- aside for a plain read and draws a time that cannot be read.
+                    local twinDraws = IS_122 and bar._tbbTimeTwin and not (clean and dur > 0)
+                    if IS_122 and bar._tbbTimeTwin then ns.TBBTwin_Set(bar, twinDraws) end
                     if clean and dur > 0 then
                         local remaining = exp - GetTime()
                         if remaining < 0 then remaining = 0 end
@@ -799,14 +962,16 @@ function ns.UpdateTrackedBuffBarTimers()
                     else
                         -- Duration unreadable (secret) or infinite aura: show a full bar with no countdown.
                         sb:SetMinMaxValues(0, 1)
-                        sb:SetValue(1)
+                        sb:SetValue(twinDraws and 0 or 1)
                         if bar._timerText then
                             -- A Decimals twin can draw the secret remaining time we
                             -- cannot; otherwise no readable time -> no text.
                             bar._timerText:SetShown(MirrorEngineTimer(bar, cfg))
                         end
                     end
-                    if cfg.showSpark and bar._spark then bar._spark:Show() end
+                    if cfg.showSpark and bar._spark then
+                        if twinDraws then bar._spark:Hide() else bar._spark:Show() end
+                    end
                 end
                 -- Icon/name from the aura data itself: fires when the frame mirror is
                 -- unavailable, and for override/variant spells the build-time saved-form
@@ -906,24 +1071,26 @@ function ns.UpdateTrackedBuffBarTimers()
                 end
             end
         end
+        if bar and bar._tbbColorTwin then ns.TBBColorTwin_Set(bar, colorOn, colorNow) end
     end
 
     -- Re-pack visible grouped Tracking Bars after the active/inactive pass so hidden buffs do not reserve a slot in the group.
     if _tbbReflowDirty then ReflowVisibleGroupedTBBars(tbb, bars) end
 
     -- Deferred name fill: retry each tick when BuildTrackedBuffBars could not resolve the spell name (spell data not loaded yet).
+    -- The latch then holds the cfg it named the bar for, which _UpdateCooldownBar's hidden exit compares.
     for i, cfg in ipairs(bars) do
         local bar = tbbFrames[i]
         if bar and bar._nameText and not bar._nameSet then
             local customName = ns.TBBCustomName(cfg)
             if customName then
                 bar._nameText:SetText(customName)
-                bar._nameSet = true
+                bar._nameSet = cfg
             elseif cfg.spellID and cfg.spellID > 0 then
                 local si = C_Spell.GetSpellInfo(cfg.spellID)
                 if si and si.name then
                     bar._nameText:SetText(si.name)
-                    bar._nameSet = true
+                    bar._nameSet = cfg
                 end
             end
         end

@@ -30,7 +30,7 @@ local issecretvalue         = issecretvalue
 local CreateFrame           = CreateFrame
 local RAID_CLASS_COLORS     = RAID_CLASS_COLORS
 
-local allButtons, GetFFD, GetPowerColor = I.allButtons, I.GetFFD, I.GetPowerColor
+local allButtons, GetFFD = I.allButtons, I.GetFFD
 local ApplyFont, PixelSnap = I.ApplyFont, I.PixelSnap
 
 local db
@@ -48,6 +48,7 @@ I.dbSetters[#I.dbSetters + 1] = function(v) db = v end
 do
     local container
     local rows = {}   -- i -> { nameFS, valFS, unit }
+    local rowGuid = {} -- unit -> its row's GUID at the last rebuild
 
     local function HMSet()
         local prof = db.profile
@@ -86,12 +87,39 @@ do
     end
     ns._HMEnsureContainer = EnsureContainer
 
+    -- Another player's mana reaches the client only while mana is the power
+    -- they show: a Druid in Cat or Bear Form reads 0. Such a row keeps the
+    -- last mana it showed for that player (by GUID, so a roster reshuffle
+    -- keeps it), "--" while none was seen; your own mana always reads.
+    -- held: GUID -> last percent shown (may be secret: only ever handed
+    -- back to the text, tested with type() alone).
+    local MANA = 0 -- Enum.PowerType.Mana
+    local held = {}
+
+    -- The value is always mana: its color is mana's, whatever form a Druid
+    -- is in.
+    local function ManaColor()
+        local info = EllesmereUI.GetPowerColor("MANA") or PowerBarColor[MANA]
+        if info then return info.r, info.g, info.b end
+    end
+
     -- Value repaint: the engine percent object straight into the display
     -- sink -- secret-safe, no Lua math (same source as the power bars).
     function ns._HMUpdateValue(unit)
         local r = ns._hmUnitRows and ns._hmUnitRows[unit]
         if not r then return end
-        r.valFS:SetFormattedText("%d", UnitPowerPercent(unit, 0, true, CurveConstants.ScaleTo100))
+        if not r.self and UnitPowerType(unit) ~= MANA then
+            local v = r.guid and held[r.guid]
+            if type(v) == "number" then
+                r.valFS:SetFormattedText("%d", v)
+            else
+                r.valFS:SetText("--")
+            end
+            return
+        end
+        local pct = UnitPowerPercent(unit, MANA, true, CurveConstants.ScaleTo100)
+        r.valFS:SetFormattedText("%d", pct)
+        if r.guid then held[r.guid] = pct end
     end
 
     -- Full rebuild: healer set, names, colors, layout. Runs on the roster/
@@ -102,6 +130,7 @@ do
         if not ns._HMActive() and not preview then
             if container then container:Hide() end
             ns._hmUnitRows = nil
+            wipe(held)
             return
         end
         EnsureContainer()
@@ -123,7 +152,7 @@ do
         local map = {}
         local count, widest = 0, 40
 
-        local function addRow(unit, fakeName, fakeClass, fakeVal)
+        local function addRow(unit, fakeName, fakeClass, fakeVal, kept)
             count = count + 1
             local r = rows[count]
             if not r then
@@ -132,15 +161,29 @@ do
                 rows[count] = r
             end
             r.unit = unit
+            -- Who the row shows (the held mana's key) and whether it is you
+            -- (in a raid your own row is a raid token); unreadable = unknown.
+            local guid, me = unit and UnitGUID(unit), unit == "player"
+            if issecretvalue and issecretvalue(guid) then guid = nil end
+            -- A kept row whose GUID is secret too stays with the held mana it had.
+            if unit then
+                if kept and not guid then guid = rowGuid[unit] end
+                rowGuid[unit] = guid
+            end
+            if unit and not me then
+                local same = UnitIsUnit(unit, "player")
+                me = not (issecretvalue and issecretvalue(same)) and same == true
+            end
+            r.guid, r.self = guid, me
             local nameFS, valFS = r.nameFS, r.valFS
             -- The name a font family (other players' names), with no shadow as
             -- the value's plain font.
             EllesmereUI.SetFontFamily(nameFS, fontPath, size, outline, false)
             valFS:SetFont(fontPath, size, outline)
-            -- Value color: power color per unit, or the custom color.
+            -- Value color: mana's power color, or the custom color.
             if powerMode then
                 local pr, pg, pb
-                if unit then pr, pg, pb = GetPowerColor(unit) end
+                if unit then pr, pg, pb = ManaColor() end
                 valFS:SetTextColor(pr or 0.3, pg or 0.5, pb or 0.85, 1)
             else
                 valFS:SetTextColor(cr, cg, cb, 1)
@@ -233,20 +276,22 @@ do
         else
             -- Ordered walk, roster order; the role read is the same cached
             -- resolver the power-bar registration uses.
+            local function tryRow(unit)
+                local role, roleSecret = ns._ResolvePowerRole(unit)
+                -- A secret role keeps the row the unit has, and adds none.
+                local kept = roleSecret and ns._hmUnitRows and ns._hmUnitRows[unit]
+                if kept or role == "HEALER" then addRow(unit, nil, nil, nil, kept) end
+            end
             if inRaid then
                 for i = 1, 40 do
                     local unit = "raid" .. i
-                    if UnitExists(unit) and ns._ResolvePowerRole(unit) == "HEALER" then
-                        addRow(unit)
-                    end
+                    if UnitExists(unit) then tryRow(unit) end
                 end
             else
-                if ns._ResolvePowerRole("player") == "HEALER" then addRow("player") end
+                tryRow("player")
                 for i = 1, 4 do
                     local unit = "party" .. i
-                    if UnitExists(unit) and ns._ResolvePowerRole(unit) == "HEALER" then
-                        addRow(unit)
-                    end
+                    if UnitExists(unit) then tryRow(unit) end
                 end
             end
         end
@@ -481,15 +526,17 @@ ns.GetFFD = GetFFD
 -- list is exactly as stable for raid as for party; IsVisible + unit is what excludes a
 -- button the header has parked.
 --
--- Extra frames are skipped (deliberate DUPLICATES of units already on a real raid
--- button -- handing a tracker both leaves it choosing between two frames for one unit).
+-- Extra frames and the Show Self in Raid button are skipped (deliberate DUPLICATES of
+-- units already on a real raid button -- handing a tracker both leaves it choosing
+-- between two frames for one unit).
 -- Boss frames never join allButtons for the same reason: not party/raid unit frames.
 ns._CollectTrackerFrames = function()
     local out = {}
+    local raidSelf = ns._partyRaidSelfButton
     local function Collect(list)
         if not list then return end
         for _, btn in ipairs(list) do
-            if btn:IsVisible() and btn:GetAttribute("unit")
+            if btn ~= raidSelf and btn:IsVisible() and btn:GetAttribute("unit")
                and not GetFFD(btn)._isExtra then
                 out[#out + 1] = btn
             end
@@ -505,14 +552,15 @@ end
 -- only when UnitIsUnit(frameUnit, target) is non-secret, and that call is
 -- SecretWhenUnitComparisonRestricted, so every frame is skipped there however
 -- fresh the cache. This compares nothing -- it reads the secure "unit"
--- attribute the header wrote. Extra frames answer last: they duplicate a unit
--- already on a real raid button.
+-- attribute the header wrote. Extra frames and the Show Self in Raid button
+-- answer last: they duplicate a unit already on a real raid button.
 function EllesmereUI.GetUnitFrame(unit)
     if type(unit) ~= "string" then return nil end
+    local raidSelf = ns._partyRaidSelfButton
     local function Find(list)
         if not list then return nil end
         for _, btn in ipairs(list) do
-            if btn:IsVisible() then
+            if btn ~= raidSelf and btn:IsVisible() then
                 local u = btn:GetAttribute("unit")
                 -- type() reports a secret's underlying type, so a secret
                 -- attribute would pass as a string and the compare would throw:
@@ -536,6 +584,7 @@ function EllesmereUI.GetUnitFrame(unit)
         return nil
     end
     return Find(ns._partyAllButtons) or Find(allButtons) or ns._xfUnitToButton[unit]
+        or (unit == "player" and raidSelf and raidSelf:IsVisible() and raidSelf or nil)
 end
 
 -- Notifies subscribed providers that our frame set changed, debounced to one

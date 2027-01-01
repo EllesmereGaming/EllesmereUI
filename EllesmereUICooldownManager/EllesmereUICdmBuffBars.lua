@@ -292,18 +292,10 @@ ns.TBB_DEFAULT_BAR = TBB_DEFAULT_BAR
 -------------------------------------------------------------------------------
 --  Data Access
 -------------------------------------------------------------------------------
-function ns.GetTrackedBuffBars()
-    -- TBB is spec-specific and per-profile: specProfiles[specKey] under the active profile's bucket.
-    local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
-    if not specKey then return { selectedBar = 1, bars = {} } end
-    local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
-    if not sp then return { selectedBar = 1, bars = {} } end
-    if not sp[specKey] then sp[specKey] = EllesmereUI.StampSpecProfile({ barSpells = {} }) end
-    local prof = sp[specKey]
-    if not prof.trackedBuffBars then
-        prof.trackedBuffBars = { selectedBar = 1, bars = {} }
-    end
-    local tbb = prof.trackedBuffBars
+-- Bring one spec's Tracking Bars table to the current format, each step once (marked on
+-- the table). Run it before adding a current-format bar to a table: a step still to come
+-- would convert that bar a second time.
+function ns.ConvertTrackedBuffBars(tbb)
     -- Live migration: single tbb.groupEnabled toggle -> per-bar `grouped` (ENABLED = every
     -- bar checked, DISABLED/never-set = unchecked). TBB is per-spec/per-profile so there is
     -- no SavedVariables pass; this read-time convert is flag-guarded idempotent, and the
@@ -358,6 +350,21 @@ function ns.GetTrackedBuffBars()
         end
         tbb._visMigrated = true
     end
+end
+
+function ns.GetTrackedBuffBars()
+    -- TBB is spec-specific and per-profile: specProfiles[specKey] under the active profile's bucket.
+    local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+    if not specKey then return { selectedBar = 1, bars = {} } end
+    local sp = ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+    if not sp then return { selectedBar = 1, bars = {} } end
+    if not sp[specKey] then sp[specKey] = EllesmereUI.StampSpecProfile({ barSpells = {} }) end
+    local prof = sp[specKey]
+    if not prof.trackedBuffBars then
+        prof.trackedBuffBars = { selectedBar = 1, bars = {} }
+    end
+    local tbb = prof.trackedBuffBars
+    ns.ConvertTrackedBuffBars(tbb)
     return tbb
 end
 

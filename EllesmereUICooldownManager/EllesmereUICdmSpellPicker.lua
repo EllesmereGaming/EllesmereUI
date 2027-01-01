@@ -634,6 +634,31 @@ local function GetCanonicalSpellIDForFrame(frame)
 end
 ns.GetCanonicalSpellIDForFrame = GetCanonicalSpellIDForFrame
 
+-- A tracked trinket row keeps its cooldownID when another item goes into its
+-- slot, but its buff is the new item's: drop the ids cached for that slot's
+-- rows, by cooldownID and by frame. Other rows keep theirs, which may not be
+-- readable again until combat ends.
+function ns.DropTrackedEquipIDs(slot)
+    local CV = C_CooldownViewer
+    local eqTracked = Enum and Enum.CooldownViewerCategory
+        and Enum.CooldownViewerCategory.EquipSlotTracked or 8
+    for _, cdID in ipairs(CV.GetCooldownViewerCategorySet(eqTracked, true)) do
+        local info = CV.GetCooldownViewerCooldownInfo(cdID)
+        if info and _IsUsableSID(info.equipSlot) and info.equipSlot == slot then
+            _cleanSidByCDID[cdID] = nil
+            for _, fc in pairs(ns._ecmeFC) do
+                if fc.cachedCdID == cdID then
+                    fc.resolvedSid = nil
+                    fc.baseSpellID = nil
+                    fc.overrideSid = nil
+                    fc.cachedCdID = nil
+                end
+            end
+            ns._cdmResGen = ns._cdmResGen + 1
+        end
+    end
+end
+
 -- EnumerateCDMViewerSpells: walks the CD/util viewer pools, returns canonical
 -- spell entries in viewer-then-layoutIndex render order. Shared source of
 -- truth for picker AND migration -- the same spells the route map sees.
@@ -750,7 +775,7 @@ function ns.AddSpellToBar(barKey, spellID)
     -- FocusKick arms its proxies on bar CONTENT; nothing else re-runs that when
     -- content changes here, so an add must explicitly re-evaluate.
     if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
-        ns.RefreshFocusKickProxies("spell-added")
+        ns.RefreshFocusKickProxies()
     end
     return true
 end
@@ -771,6 +796,8 @@ function ns.RemoveSpellFromBar(barKey, spellID)
     if sd.customSpellDurations then sd.customSpellDurations[removed] = nil end
     if sd.spellDurations       then sd.spellDurations[removed]       = nil end
     if sd.customSpellIDs       then sd.customSpellIDs[removed]       = nil end
+    -- A racial leaving a bar is no longer Blizzard's placement.
+    if ns.SetNativeRacial then ns.SetNativeRacial(removed, false) end
     if sd.customSpellGroups then
         for variantID, primaryID in pairs(sd.customSpellGroups) do
             if primaryID == removed then sd.customSpellGroups[variantID] = nil end
@@ -809,7 +836,7 @@ function ns.RemoveSpellFromBar(barKey, spellID)
     -- Same as AddSpellToBar: emptying the kick bar must re-evaluate proxies
     -- (cast sound survives an empty bar if an explicit interrupt is set).
     if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
-        ns.RefreshFocusKickProxies("spell-removed")
+        ns.RefreshFocusKickProxies()
     end
     -- Aura-tracked customs: re-sync the bar's engine strip so a removed
     -- custom stops rendering immediately (the strip's include filter is
@@ -862,7 +889,7 @@ function ns.EnumerateCDMSettingsCatalog(wantSet)
             local sid
             if info then
                 local ovr = info.overrideSpellID
-                if ovr and ovr > 0 and IsPlayerSpell and IsPlayerSpell(ovr) then
+                if ovr and ovr > 0 and C_SpellBook.IsSpellKnown(ovr) then
                     sid = ovr
                 else
                     sid = info.spellID
@@ -878,6 +905,19 @@ end
 
 -- WoW Forever: Soulstone Resurrection ranks, whose cooldown is on the stone (the Soulstone item preset).
 local FOREVER_ITEM_CD_SPELLS = EllesmereUI.IS_FOREVER and { [20707] = true, [20762] = true, [20763] = true, [20764] = true, [20765] = true } or {}
+
+-- WoW Forever: spells Blizzard's Cooldown Manager has no entry for (they have
+-- no cooldown) that the cooldown spell picker offers by class. One is added as
+-- a custom spell under its first rank (a typed ID stands for every rank there,
+-- ns.CDMRankFamily). ranks: every rank of the spell; buff: the Tracked Buffs
+-- entry spell whose stack count its icon shows (EUI_CDM_CdBuffStacks.lua).
+-- Lightning Bolt: Maelstrom Weapon, whose five stacks make it instant.
+ns.FOREVER_PICKER_SPELLS = EllesmereUI.IS_FOREVER and {
+    SHAMAN = {
+        { spell = 403, buff = 408498,
+          ranks = { 403, 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 } },
+    },
+} or {}
 
 -- True when the picker's spell list for a CD/utility bar holds spellID (or a
 -- variant of it): a cooldown in Blizzard's Essential/Utility viewers or its
@@ -904,6 +944,20 @@ function ns.IsCDMTrackedCooldown(spellID)
         for _, ce in ipairs(catalog) do Add(ce.cdID, ce.sid) end
     end
     return ResolveVariantValue(set, spellID) == true
+end
+
+-- True when Blizzard's Cooldown Manager displays this spell under any form a
+-- bar entry matches it by (FindVariantIndex: a variant or, on WoW Forever,
+-- another rank). Wider than the popup test above, which lets such forms in.
+local function IsShownByCDM(spellID)
+    if ns.IsCDMTrackedCooldown(spellID) then return true end
+    local ids = {}
+    for _, e in ipairs(EnumerateCDMViewerSpells(false)) do ids[#ids + 1] = e.sid end
+    local catalog = ns.EnumerateCDMSettingsCatalog(ns.CDM_ICON_CD_CATS)
+    if catalog then
+        for _, ce in ipairs(catalog) do ids[#ids + 1] = ce.sid end
+    end
+    return FindVariantIndex(ids, spellID) ~= nil
 end
 
 --- Returns array of { cdID, spellID, name, icon, cdmCat, cdmCatGroup, onEUIBar, isKnown },
@@ -982,7 +1036,7 @@ function ns.GetCDMSpellsForBar(barKey, includeUntalented)
                     local tex  = C_Spell.GetSpellTexture(ce.sid)
                     if name then
                         local known = false
-                        if IsPlayerSpell and IsPlayerSpell(ce.sid) then known = true end
+                        if C_SpellBook.IsSpellKnown(ce.sid) then known = true end
                         spells[#spells + 1] = {
                             cdID        = ce.cdID,
                             spellID     = ce.sid,
@@ -1020,7 +1074,7 @@ function ns.GetCDMSpellsForBar(barKey, includeUntalented)
                     local tex  = C_Spell.GetSpellTexture(ce.sid)
                     if name then
                         local known = false
-                        if IsPlayerSpell and IsPlayerSpell(ce.sid) then known = true end
+                        if C_SpellBook.IsSpellKnown(ce.sid) then known = true end
                         spells[#spells + 1] = {
                             cdID        = ce.cdID,
                             spellID     = ce.sid,
@@ -1433,49 +1487,50 @@ local function BuffOrderKeyMatchesEntry(key, sid, cdID, frame)
     return false
 end
 
---- Enumerate default-buffs-bar entries (viewer pool + this bar's customs/items),
---- minus spells diverted to other buff-family or hosted CD/utility bars.
-function ns.CollectDefaultBuffTrackEntries()
-    -- Variant-aware (base/override family), not a plain sid set: a claimed
-    -- buff's stored id and the id this same viewer slot enumerates as later
-    -- can legitimately differ (a talent-override swap, or a fresh clean-cache
-    -- forcing GetCanonicalSpellIDForFrame down its cooldownInfo fallback --
-    -- see the comment there). An exact-number set misses that drift and the
-    -- claimed buff reappears here as a phantom duplicate of the other bar's
-    -- entry. StoreVariantValue/ResolveVariantValue are the same mechanism
-    -- RebuildSpellRouteMap and ns.GetCDMSpellsForBar already use to answer
-    -- "is this the same buff" everywhere else in this file.
+-- Claims that hide a viewer buff from the default buffs bar. A claim of a
+-- regular buff bar reads true (a pick on the default bar takes it back); any
+-- other maps to the bar holding it and wins over a buff bar's. forLookup also
+-- returns rbSid / rbCd, the Replace with Buff targets mapped to their cooldown.
+-- Ghost bars hold no buff (the route map skips them too). forExtraBar leaves out
+-- custom_buff bars: they take no buff from an extra buff bar.
+local function CollectBuffDiversions(forLookup, forExtraBar)
     local diverted = {}
     local divertedCd = {}  -- cooldownID-level diversions (collided-buff slots)
+    local rbSid = forLookup and {} or nil
+    local rbCd = forLookup and {} or nil
     local p = ECME and ECME.db and ECME.db.profile
     if p and p.cdmBars and p.cdmBars.bars then
         for _, otherBd in ipairs(p.cdmBars.bars) do
-            if otherBd.enabled and otherBd.key ~= "buffs" then
+            if otherBd.enabled and not otherBd.isGhostBar and otherBd.key ~= "buffs"
+               and not (forExtraBar and otherBd.barType == "custom_buff") then
                 local otherSd = ns.GetBarSpellData(otherBd.key)
                 if otherBd.barType == "buffs" or otherBd.barType == "custom_buff" then
+                    local held = otherBd.barType == "buffs" or otherBd
                     if otherSd and otherSd.assignedSpells then
                         for _, sid in ipairs(otherSd.assignedSpells) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, true, false)
+                                StoreVariantValue(diverted, sid, held, held == true)
                             end
                         end
                     end
                     local otherClaims = otherSd and ns.CollectCdClaimSet(otherSd)
                     if otherClaims then
-                        for cdID in pairs(otherClaims) do divertedCd[cdID] = true end
+                        for cdID in pairs(otherClaims) do
+                            if held ~= true or divertedCd[cdID] == nil then divertedCd[cdID] = held end
+                        end
                     end
                 elseif otherSd then
                     if otherSd.hostedBuffSpellIDs then
                         for sid in pairs(otherSd.hostedBuffSpellIDs) do
                             if type(sid) == "number" and sid > 0 then
-                                StoreVariantValue(diverted, sid, true, false)
+                                StoreVariantValue(diverted, sid, otherBd, false)
                             end
                         end
                         -- A cd-claimed hosted buff is listed by its marker alone
                         -- (the hosted set stays empty for it).
                         local hostedClaims = ns.CollectCdClaimSet(otherSd)
                         if hostedClaims then
-                            for cdID in pairs(hostedClaims) do divertedCd[cdID] = true end
+                            for cdID in pairs(hostedClaims) do divertedCd[cdID] = otherBd end
                         end
                     end
                     -- A Replace with Buff target stands in for its cooldown on
@@ -1489,9 +1544,11 @@ function ns.CollectDefaultBuffTrackEntries()
                                 local rc = rawget(ss, "replaceBuffCdID")
                                 local rb = rawget(ss, "replaceBuffID")
                                 if type(rc) == "number" and rc > 0 then
-                                    divertedCd[rc] = true
+                                    divertedCd[rc] = otherBd
+                                    if rbCd then rbCd[rc] = sid end
                                 elseif type(rb) == "number" and rb > 0 then
-                                    StoreVariantValue(diverted, rb, true, false)
+                                    StoreVariantValue(diverted, rb, otherBd, false)
+                                    if rbSid then StoreVariantValue(rbSid, rb, sid, false) end
                                 end
                             end
                         end
@@ -1500,6 +1557,68 @@ function ns.CollectDefaultBuffTrackEntries()
             end
         end
     end
+    return diverted, divertedCd, rbSid, rbCd
+end
+
+-- The bar holding a buff slot under another of its forms (override, own or
+-- linked spell), and that form; only while the route map sends the slot there
+-- and not to a buff bar.
+local function SlotFormHolder(diverted, cdID)
+    local info = C_CooldownViewer.GetCooldownViewerCooldownInfo(cdID)
+    if not info then return nil end
+    local function Holder(form)
+        local bd = ResolveVariantValue(diverted, form)
+        if type(bd) == "table" and not ns.IsBarBuffFamily(ns.ResolveCDIDToBar(cdID, "buffs")) then
+            return bd, form
+        end
+    end
+    local bd, form = Holder(info.overrideSpellID)
+    if not bd then bd, form = Holder(info.spellID) end
+    if not bd and info.linkedSpellIDs then
+        for _, lid in ipairs(info.linkedSpellIDs) do
+            bd, form = Holder(lid)
+            if bd then break end
+        end
+    end
+    return bd, form
+end
+
+--- Buff bar picker: the bar holding a viewer buff that a pick there cannot take
+--- back (it releases plain buff bars only). Returns bar data and, for a Replace
+--- with Buff, the cooldown spellID using it; nil, nil, true for a buff a regular
+--- buff bar holds (a pick moves it). forExtraBar = the list of an extra buff bar.
+function ns.DefaultBuffBlockerLookup(forExtraBar)
+    local diverted, divertedCd, rbSid, rbCd = CollectBuffDiversions(true, forExtraBar)
+    return function(sid, cdID)
+        local held = cdID and divertedCd[cdID]
+        local rbFor = held and rbCd[cdID]
+        if not held and sid then
+            held = ResolveVariantValue(diverted, sid)
+            rbFor = held and ResolveVariantValue(rbSid, sid)
+        end
+        if cdID and (not held or held == true) then
+            local bd, form = SlotFormHolder(diverted, cdID)
+            if bd then held, rbFor = bd, ResolveVariantValue(rbSid, form) end
+        end
+        if held == true then return nil, nil, true end
+        if not held then return nil end
+        return held, rbFor or nil
+    end
+end
+
+--- Enumerate default-buffs-bar entries (viewer pool + this bar's customs/items),
+--- minus spells diverted to other buff-family or hosted CD/utility bars.
+function ns.CollectDefaultBuffTrackEntries()
+    -- Variant-aware (base/override family), not a plain sid set: a claimed
+    -- buff's stored id and the id this same viewer slot enumerates as later
+    -- can legitimately differ (a talent-override swap, or a fresh clean-cache
+    -- forcing GetCanonicalSpellIDForFrame down its cooldownInfo fallback --
+    -- see the comment there). An exact-number set misses that drift and the
+    -- claimed buff reappears here as a phantom duplicate of the other bar's
+    -- entry. StoreVariantValue/ResolveVariantValue are the same mechanism
+    -- RebuildSpellRouteMap and ns.GetCDMSpellsForBar already use to answer
+    -- "is this the same buff" everywhere else in this file.
+    local diverted, divertedCd = CollectBuffDiversions()
 
     if ns.PruneEquipmentBuffRows then ns.PruneEquipmentBuffRows() end
     local out = {}
@@ -1983,6 +2102,9 @@ function ns.MarkCDMSpellCacheDirty()
     if DropRankFamilies then DropRankFamilies() end
     -- Tracking Bars: which bars are unlearned is decided again (EllesmereUICdmTbbDecimals.lua).
     if ns.TBBDecimals_SpellsChanged then ns.TBBDecimals_SpellsChanged() end
+    -- Glow at Stacks twins: each entry's aura ids are read again (EUI_CDM_StackGlowTwin.lua).
+    if ns.StackGlowTwin_SpellsChanged then ns.StackGlowTwin_SpellsChanged() end
+    if ns.BarGlowStackGate_SpellsChanged then ns.BarGlowStackGate_SpellsChanged() end
 end
 
 local function RebuildCDMSpellCaches()
@@ -2226,6 +2348,8 @@ function ns.AddTrackedSpell(barKey, id)
     ns._spellOrderDirty = true
 
     if sd.removedSpells then sd.removedSpells[id] = nil end
+    -- A racial added here is ours; the drop pass marks it again if Blizzard shows it.
+    if ns.SetNativeRacial then ns.SetNativeRacial(id, false) end
     -- Picked from the picker: the entry is the preset's own (an entry the reseed
     -- listed for Blizzard's row of this item stood for that row alone).
     if sd.nativeItems then sd.nativeItems[id] = nil end
@@ -2234,6 +2358,10 @@ function ns.AddTrackedSpell(barKey, id)
     if frame then frame._blizzCache = nil; frame._prevVisibleCount = nil end
     if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
     if ns.QueueReanchor then ns.QueueReanchor() end
+    -- The bar's first spell arms the FocusKick family (AddSpellToBar's rule).
+    if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
+        ns.RefreshFocusKickProxies()
+    end
     return true
 end
 
@@ -2337,6 +2465,25 @@ function ns.AddBuffToCDUtilBar(barKey, spellID)
     return true
 end
 
+--- One buff stands in for one cooldown: every entry of `store` but `mine` lets
+--- go of the named buff. stays: another profile's store (Compare & Import); an
+--- entry that has the buff there too keeps it.
+function ns.ReleaseBuffReplacement(store, mine, buffSID, buffCdID, stays)
+    local function Holds(e)
+        if type(e) ~= "table" then return false end
+        local oSid, oCd = rawget(e, "replaceBuffID"), rawget(e, "replaceBuffCdID")
+        return (buffCdID and oCd == buffCdID)
+            or (not buffCdID and not oCd and oSid and IsVariantOf(oSid, buffSID))
+    end
+    for key, other in pairs(store) do
+        if other ~= mine and Holds(other) and not (stays and Holds(stays[key])) then
+            other.replaceBuffID = nil
+            other.replaceBuffCdID = nil
+            if next(other) == nil then store[key] = nil end
+        end
+    end
+end
+
 --- "Replace with Buff": name a tracked buff whose viewer frame takes this
 --- cooldown's slot while the aura is active (nil buffSID clears it). Per-spell
 --- only, in the cooldown family store, so it rides the spec/override capture
@@ -2349,22 +2496,8 @@ function ns.SetCooldownBuffReplacement(barKey, targetSID, buffSID, buffCdID)
     if buffSID ~= nil and (type(buffSID) ~= "number" or buffSID <= 0) then return false end
     local store = ns.GetSpellSettingsStore(barKey, true)
     if not store then return false end
-    if buffSID then
-        for key, other in pairs(store) do
-            if key ~= targetSID and type(other) == "table" then
-                local oSid = rawget(other, "replaceBuffID")
-                local oCd = rawget(other, "replaceBuffCdID")
-                local same = (buffCdID and oCd == buffCdID)
-                    or (not buffCdID and not oCd and oSid and IsVariantOf(oSid, buffSID))
-                if same then
-                    other.replaceBuffID = nil
-                    other.replaceBuffCdID = nil
-                    if next(other) == nil then store[key] = nil end
-                end
-            end
-        end
-    end
     local ss = store[targetSID]
+    if buffSID then ns.ReleaseBuffReplacement(store, ss, buffSID, buffCdID) end
     if not ss then
         if not buffSID then return true end
         ss = {}
@@ -2439,6 +2572,7 @@ function ns.RemoveTrackedSpell(barKey, idx)
     else
         -- Auxiliary metadata cleanup, mirroring RemoveSpellFromBar's side
         -- effects for symmetry with index-based removal.
+        local wasCustom = removedID and sd.customSpellIDs and sd.customSpellIDs[removedID]
         if removedID and sd.customSpellDurations then sd.customSpellDurations[removedID] = nil end
         if removedID and sd.spellDurations       then sd.spellDurations[removedID]       = nil end
         if removedID and sd.customSpellIDs       then sd.customSpellIDs[removedID]       = nil end
@@ -2449,6 +2583,8 @@ function ns.RemoveTrackedSpell(barKey, idx)
         end
         -- An Empty Slot's id is never reused (NewEmptySlotMarker), so its own
         -- settings entry (its Talent Conditions) goes with it.
+        -- A racial leaving the bar is no longer Blizzard's slot here.
+        if removedID and ns.SetNativeRacial then ns.SetNativeRacial(removedID, false) end
         if removedID and ns.IsEmptySlotMarker(removedID) then
             local store = ns.GetSpellSettingsStore(barKey)
             if store then store[removedID] = nil end
@@ -2461,18 +2597,17 @@ function ns.RemoveTrackedSpell(barKey, idx)
 
         -- Route to the ghost CD bar so frames stay routed but hidden. Buff-family bars
         -- don't ghost (visibility managed by Blizzard's CDM settings); negative IDs and
-        -- non-viewer spells (customs) skip ghost routing entirely.
+        -- customs Blizzard's CDM does not display skip ghost routing entirely.
         -- RACIALS GHOST like any viewer spell (changed 2026-08-13): 12.1's native
         -- racial tracking gives them a PERSISTENT live viewer frame, so a removed
         -- racial without a ghost is instantly re-added by the live-icon append on
         -- the next options refresh -- remove appeared to do nothing (field: dwarf
         -- Stoneform 20594 unremovable). The old skip was a pre-native fossil: back
         -- then no frame existed to re-add from, and removal alone stopped the
-        -- injection lane. Customs still skip: those frames are OURS, not viewer pool.
-        local isNonViewer = removedID and removedID > 0
-            and (sd.customSpellIDs and sd.customSpellIDs[removedID])
-        if removedID and removedID > 0 and not isNonViewer
-           and not IsBarBuffFamily(barKey) then
+        -- injection lane. Customs skip: those frames are OURS, not viewer pool --
+        -- unless Blizzard displays the spell too, whose icon would come back.
+        if removedID and removedID > 0 and not IsBarBuffFamily(barKey)
+           and (not wasCustom or IsShownByCDM(removedID)) then
             ns.AddSpellToBar(ns.GHOST_CD_BAR_KEY, removedID)
         end
     end
@@ -2481,6 +2616,10 @@ function ns.RemoveTrackedSpell(barKey, idx)
     if frame then frame._blizzCache = nil; frame._prevVisibleCount = nil end
     if ns.RebuildSpellRouteMap then ns.RebuildSpellRouteMap() end
     if ns.QueueReanchor then ns.QueueReanchor() end
+    -- Its last spell gone disarms the FocusKick family (AddSpellToBar's rule).
+    if barKey == ns.FOCUSKICK_BAR_KEY and ns.RefreshFocusKickProxies then
+        ns.RefreshFocusKickProxies()
+    end
     -- Drop a removed aura-tracked custom from its bar's engine strip now.
     if ns.UpdateCustomBuffAuraTracking then ns.UpdateCustomBuffAuraTracking() end
     return true
@@ -2510,21 +2649,63 @@ function ns.ReplaceTrackedSpell(barKey, idx, newID)
     return true
 end
 
+--- How many more custom bars fit.
+function ns.CustomBarRoom()
+    local n = 0
+    for _, b in ipairs(ECME.db.profile.cdmBars.bars) do
+        if b.key ~= "cooldowns" and b.key ~= "utility" and b.key ~= "buffs" and not b.isGhostBar then n = n + 1 end
+    end
+    return ns.MAX_CUSTOM_BARS - n
+end
+
+--- Links of an element no bar holds now (a deleted bar's): its own anchor and
+--- size matches go before a new bar takes its key. Links onto it stay: they
+--- follow whatever bar holds that key in each spec (EUI_CDM_BuffBarStore.lua).
+function ns.ClearBarLinks(key)
+    local db = EllesmereUIDB
+    if type(db) ~= "table" then return end
+    for _, s in ipairs({ "unlockAnchors", "unlockWidthMatch", "unlockHeightMatch", "unlockWidthMatchExtra", "unlockHeightMatchExtra" }) do
+        if type(db[s]) == "table" then db[s][key] = nil end
+    end
+end
+
+--- Adds bar data that keeps its own key (another profile's bar), at pos on
+--- screen (nil: the default place). Returns its spell data, with an empty list.
+function ns.AddCDMBarCopy(nb, pos)
+    local p, key, DC = ECME.db.profile, nb.key, EllesmereUI.Lite.DeepCopy
+    -- a list left from a bar of this key the profile once had goes first
+    local okA, spA = pcall(ns.GetActiveSpecProfiles)
+    for _, prof in pairs(okA and type(spA) == "table" and spA or {}) do
+        if type(prof) == "table" and type(prof.barSpells) == "table" then prof.barSpells[key] = nil end
+    end
+    ns._cdmStoreMemo = nil
+    ns.ClearBarLinks("CDM_" .. key)
+    p.cdmBars.bars[#p.cdmBars.bars + 1] = nb
+    p.cdmBarPositions = type(p.cdmBarPositions) == "table" and p.cdmBarPositions or {}
+    p.cdmBarPositions[key] = pos and DC(pos) or nil
+    -- Unlock layouts per spec or condition: one that does not know the bar
+    -- reads the base layout (ApplyLayer)
+    local root = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+    local base = type(root) == "table" and type(root.specUnlockOverrides) == "table" and root.specUnlockOverrides.baselineLayout
+    if type(base) == "table" and type(base.cdmPos) == "table" then
+        base.cdmPos[key] = pos and DC(pos) or nil
+        base.cdmGrow = type(base.cdmGrow) == "table" and base.cdmGrow or {}
+        base.cdmGrow[key] = nb.growDirection
+    end
+    local sd = ns.GetBarSpellData(key)
+    if sd then sd.assignedSpells = {} end
+    ns.BuildAllCDMBars()
+    return sd
+end
+
 function ns.AddCDMBar(barType, name, numRows)
     local BuildAllCDMBars = ns.BuildAllCDMBars
     local LayoutCDMBar = ns.LayoutCDMBar
     local RegisterCDMUnlockElements = ns.RegisterCDMUnlockElements
-    local MAX_CUSTOM_BARS = ns.MAX_CUSTOM_BARS
 
     local p = ECME.db.profile
     local bars = p.cdmBars.bars
-    local customCount = 0
-    for _, b in ipairs(bars) do
-        if b.key ~= "cooldowns" and b.key ~= "utility" and b.key ~= "buffs" and not b.isGhostBar then
-            customCount = customCount + 1
-        end
-    end
-    if customCount >= MAX_CUSTOM_BARS then return nil end
+    if ns.CustomBarRoom() < 1 then return nil end
     barType = barType or "cooldowns"
     local typeLabel = barType == "cooldowns" and "Cooldowns"
                    or barType == "utility" and "Utility"
@@ -2587,7 +2768,7 @@ function ns.RemoveCDMBar(key)
     for i, barData in ipairs(p.cdmBars.bars) do
         if barData.key == key then
             local frame = cdmBarFrames[key]
-            if frame then EllesmereUI.SetElementVisibility(frame, false) end
+            if frame then ns.ParkCDMBar(key) end
             cdmBarFrames[key] = nil
             cdmBarIcons[key] = nil
             p.cdmBarPositions[key] = nil

@@ -634,6 +634,20 @@ function ns.RF_KitBmView(inds, noPublish)
     return out
 end
 
+-- The scale the room for the buff lines above a frame is kept at: the one the
+-- Buff Manager draws them at. Custom Icon Scale counts only while it, or what
+-- puts the buffs above, carries its "<key>Room" mark, set as the player turns
+-- the setting on (the Party page). A profile that has both on without a mark
+-- keeps the room, and so the spacing, it was set up with.
+local function KitAboveScale(s, g)
+    if s.partyCustomIconScale and (s.partyCustomIconScaleRoom
+        or (s.partyHorizontal and s.partyHorizontalRoom)
+        or (s.partyKitBuffAnchor == "above" and s.partyKitBuffAnchorRoom)) then
+        return (ns.RF_CustomIconScales(s.partyBmScale))
+    end
+    return (s.partyAutoResizeTrackedBuffs ~= false) and g.k or 1
+end
+
 -- Party slot box + spacing, UNSNAPPED (callers snap). The kit's box is the
 -- stock frame times its Frame Scale and keeps its own spacing (nil =
 -- RF_KIT_SPACING); off the kit this is the Party page's Frame Width/Height/
@@ -645,12 +659,10 @@ function ns.RF_PartyDims(s)
         if g then
             local cs = s.partyKitSpacing or ns.RF_KIT_SPACING
             -- Buffs above stacked frames: the gap also holds the buff runs'
-            -- lines, so they clear the frame above (scaled like the Buff
-            -- Manager scales them).
+            -- lines, so they clear the frame above.
             if not s.partyHorizontal and ns.RF_KitBuffMode(s) == "ABOVE" then
-                local bm = (s.partyAutoResizeTrackedBuffs ~= false) and g.k or 1
                 local by = s.partyKitBuffY or 0
-                cs = cs + (ns.RF_KitAboveUnits(s) + ((by > 0) and by or 0)) * bm
+                cs = cs + (ns.RF_KitAboveUnits(s) + ((by > 0) and by or 0)) * KitAboveScale(s, g)
             end
             return g.boxW, g.boxH, cs, 0
         end
@@ -675,9 +687,8 @@ function ns.RF_KitAttach(s, before)
     if s.partyHorizontal then
         local over
         if before then
-            local bm = (s.partyAutoResizeTrackedBuffs ~= false) and g.k or 1
             local by = s.partyKitBuffY or 0
-            over = (ns.RF_KitAboveUnits(s) + ((by > 0) and by or 0)) * bm - g.host.y
+            over = (ns.RF_KitAboveUnits(s) + ((by > 0) and by or 0)) * KitAboveScale(s, g) - g.host.y
         else
             -- Below: the Debuff Manager's lowest seat (base row, then its
             -- grid tiles), else one line of the debuff row.

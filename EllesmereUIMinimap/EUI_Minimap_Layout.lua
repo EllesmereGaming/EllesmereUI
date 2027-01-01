@@ -154,8 +154,8 @@ local function BuildCustomIndicators(minimap)
         EllesmereUI.HideWidgetTooltip()
     end)
 
-    -- Calendar (day-of-month atlas)
-    local calDay = tonumber(date("%d")) or 1
+    -- Calendar (day-of-month atlas): the realm calendar's day, as Blizzard's button shows it.
+    local calDay = C_DateAndTime.GetCurrentCalendarTime().monthDay
     local calPrefix = "UI-HUD-Calendar-" .. calDay
     _customIndicators.calendar = CreateIndicatorBtn("_gameTime", minimap,
         calPrefix .. "-Up", calPrefix .. "-Mouseover", calPrefix .. "-Down",
@@ -492,6 +492,10 @@ local function SyncIndicatorVisibility()
     if _customIndicators.crafting then
         local blizCraft = indicator and indicator.CraftingOrderFrame
         local hasCraft = blizCraft and blizCraft:IsShown()
+        local mp = EBS.db and EBS.db.profile.minimap
+        if mp and mp.hideCraftingOrder then
+            hasCraft = false
+        end
         _customIndicators.crafting:SetShown(hasCraft or false)
     end
 end
@@ -507,17 +511,21 @@ local _moButtons = {}      -- extra buttons under control this layout
 local _moHooked  = {}      -- frames whose OnEnter/OnLeave we've already hooked
 local _moHideTimer = nil
 
+-- An open flyout or the friends tooltip (interactive whisper/invite rows) holds hover
+-- state like the cursor would: the flyouts close on a click away, the tooltip on leave.
+local function RowPopupOpen()
+    if _portalFlyout and _portalFlyout:IsShown() then return true end
+    if flyoutPanel and flyoutPanel:IsShown() then return true end
+    local ftt = EBS._friendsTT
+    return ftt and ftt:IsShown() and true or false
+end
+
 local function MO_OverAny()
     if Minimap then
         local mapRegion = GetFFD(Minimap).pingBlocker or GetFFD(Minimap).layoutFrame or Minimap
         if mapRegion:IsMouseOver() then return true end
     end
-    if _portalFlyout and _portalFlyout:IsShown() then return true end
-    if flyoutPanel and flyoutPanel:IsShown() then return true end
-    -- The friends tooltip is interactive (whisper/invite rows), so it keeps the stack
-    -- shown like a flyout; it self-hides on a real exit and its OnHide re-evaluates.
-    local ftt = EBS._friendsTT
-    if ftt and ftt:IsShown() then return true end
+    if RowPopupOpen() then return true end
     for i = 1, #_moButtons do
         local b = _moButtons[i]
         if b:IsShown() and b:IsMouseOver() then return true end
@@ -528,6 +536,13 @@ end
 local function MO_Apply(show)
     local a = show and 1 or 0
     for i = 1, #_moButtons do _moButtons[i]:SetAlpha(a) end
+end
+
+-- A button another addon took leaves the list at once: a pending hide would dim it for good.
+function EBS._MODrop(btn)
+    for i = #_moButtons, 1, -1 do
+        if _moButtons[i] == btn then table.remove(_moButtons, i) end
+    end
 end
 
 local function MO_CancelHide()
@@ -596,6 +611,38 @@ local function MO_Refresh(p)
             if IsUngrouped(btn) then btn:SetAlpha(1) end
         end
     end
+end
+
+-- Our indicator buttons that can sit outside the map's rect: the Element Row
+-- (tracking, calendar, mail, crafting; the stock styles hang them off the top bar)
+-- and Friends Online on the button row.
+EBS._MAP_ROW_INDICATORS = { "tracking", "calendar", "mail", "crafting", "friends" }
+
+-- Map visibility "mouseover": the cursor on a button outside the map's rect (the
+-- button row, the Element Row, a stock style's top bar) or an open flyout keeps the
+-- shown map up, so the buttons stay clickable.
+function EBS._MapRowHover()
+    if RowPopupOpen() then return true end
+    if flyoutToggle and flyoutToggle:IsVisible() and flyoutToggle:IsMouseOver() then return true end
+    if _greatVaultBtn and _greatVaultBtn:IsVisible() and _greatVaultBtn:IsMouseOver() then return true end
+    if _portalBtn and _portalBtn:IsVisible() and _portalBtn:IsMouseOver() then return true end
+    local keys = EBS._MAP_ROW_INDICATORS
+    for i = 1, #keys do
+        local b = _customIndicators[keys[i]]
+        if b and b:IsVisible() and b:IsMouseOver() then return true end
+    end
+    for _, btn in ipairs(cachedAddonButtons) do
+        if btn:IsVisible() and IsUngrouped(btn) and btn:IsMouseOver() then return true end
+    end
+    -- A stock style's top bar sits above the map, between it and the buttons hung off it.
+    local hdr = Minimap and EBS._MinimapBlizz() and GetFFD(Minimap).blizzHeader
+    if hdr and hdr:IsVisible() and hdr:IsMouseOver() then return true end
+    return false
+end
+
+-- Mouseover-mode hover test for visibility passes (target change, combat end, rebuild).
+function EBS._MapHovered(minimap)
+    return minimap:IsMouseOver() or (minimap:IsShown() and EBS._MapRowHover())
 end
 
 local MAIL_CORNER_POINTS = { TOPLEFT = true, TOPRIGHT = true, BOTTOMLEFT = true, BOTTOMRIGHT = true }
@@ -829,7 +876,7 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
     ResizeIndicator(ci.tracking)
     -- Update calendar day if it changed (midnight rollover)
     if ci.calendar then
-        local today = tonumber(date("%d")) or 1
+        local today = C_DateAndTime.GetCurrentCalendarTime().monthDay
         if ci.calendar._calDay ~= today then
             ci.calendar._calDay = today
             local prefix = "UI-HUD-Calendar-" .. today
@@ -1171,6 +1218,7 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
         end
         local mp = EBS.db and EBS.db.profile.minimap
         local ungrouped = {}
+        EBS._DropTakenButtons()
         for _, btn in ipairs(cachedAddonButtons) do
             if _addonVisible[btn] ~= false and IsUngrouped(btn) then
                 local name = btn:GetName()
@@ -1179,7 +1227,10 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
                 ungrouped[#ungrouped + 1] = { btn = btn, order = order }
             end
         end
-        table.sort(ungrouped, function(a, b) return a.order < b.order end)
+        table.sort(ungrouped, function(a, b)
+            if a.order ~= b.order then return a.order < b.order end
+            return a.btn:GetName() < b.btn:GetName()
+        end)
         for idx, entry in ipairs(ungrouped) do
             local btn = entry.btn
             -- Restore from flyout if needed
@@ -1345,33 +1396,42 @@ end
 -------------------------------------------------------------------------------
 -- Snapshot Blizzard minimap size and position on first install: native size and
 -- center so we start matching the user's Edit Mode setup. Once per profile.
+-- Blizzard's map is read at the session's first call, before the module changes
+-- it, so a module reset saves Blizzard's size and position, not our map's.
 -------------------------------------------------------------------------------
+local blizzMap
 local function CaptureBlizzardMinimap()
     local minimap = Minimap
     if not minimap then return end
+    local uiW, uiH = UIParent:GetSize()
+    if not blizzMap then
+        blizzMap = {}
+        local ratio = minimap:GetEffectiveScale() / UIParent:GetEffectiveScale()
+
+        -- Size (use the larger dimension to keep it square)
+        local w, h = minimap:GetWidth(), minimap:GetHeight()
+        if w and w > 10 then
+            blizzMap.size = math.floor(math.max(w, h) * ratio + 0.5)
+        end
+
+        -- Center, measured from the screen's top right corner (Blizzard's own
+        -- anchor), which holds when the UI scale changes later in the session
+        local cx, cy = minimap:GetCenter()
+        if cx and cy then
+            blizzMap.right, blizzMap.top = uiW - cx * ratio, uiH - cy * ratio
+        end
+    end
+
     local p = EBS.db.profile.minimap
     if p._capturedOnce then return end
 
-    local uiScale = UIParent:GetEffectiveScale()
-    local mScale  = minimap:GetEffectiveScale()
-    local ratio   = mScale / uiScale
+    if blizzMap.size then p.mapSize = blizzMap.size end
 
-    -- Capture size (use the larger dimension to keep it square)
-    local w, h = minimap:GetWidth(), minimap:GetHeight()
-    if w and w > 10 then
-        local sz = math.floor(math.max(w, h) * ratio + 0.5)
-        p.mapSize = sz
-    end
-
-    -- Capture center position as CENTER/CENTER offset from UIParent
-    local cx, cy = minimap:GetCenter()
-    if cx and cy then
-        local uiW, uiH = UIParent:GetSize()
-        cx = cx * ratio
-        cy = cy * ratio
+    -- Saved as a CENTER/CENTER offset from UIParent
+    if blizzMap.right then
         p.position = {
             point = "CENTER", relPoint = "CENTER",
-            x = cx - (uiW / 2), y = cy - (uiH / 2),
+            x = uiW / 2 - blizzMap.right, y = uiH / 2 - blizzMap.top,
         }
     end
 
@@ -1390,6 +1450,7 @@ local function CaptureBlizzardMinimap()
 
     p._capturedOnce = true
 end
+ns.CaptureBlizzardMinimap = CaptureBlizzardMinimap -- the options reset
 
 -- Expansion landing page button ("Omnium Folio"): kept off the addon-button flyout (see
 -- flyoutBlacklist), anchored to a minimap corner and raised above it. We never force it

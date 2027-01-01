@@ -12,8 +12,7 @@ if EllesmereUI.IS_FOREVER then return end -- retail premade groups only, forever
 local GFNS = ns
 local EUI = EllesmereUI
 
-local DUNGEONS, RAIDS = 2, 3
-local DELVES = GROUP_FINDER_CATEGORY_ID_DELVES or 121
+local DUNGEONS, RAIDS, DELVES = 2, 3, 121
 local QUESTS, CUSTOM = 1, GROUP_FINDER_CUSTOM_CATEGORY or 6
 local X_TEX = "Interface\\AddOns\\EllesmereUI\\media\\icons\\eui-close.png"
 local CANCEL_H = 18  -- smallest cancel square
@@ -42,7 +41,7 @@ local DISPLAY_DEFAULTS = { iconShape = "circle", borderTexture = "solid", border
     raidRoleIcons = "ellesmere",
     appsFirst = true, signupClicks = "double", visibility = "hidden",
     lineDelisted = false, lineAccepted = false, lineCancelled = false, lineDeclined = false, lineMismatch = false,
-    delistedOpacity = 50 }
+    delistedOpacity = 50, streamerTooltip = true, applicantIconSide = "left", groupMarker = "dot" }
 -- signed up was part of accepted: until it's set, it follows accepted's switch and color
 local FOLLOWS = { lineSigned = "lineAccepted", color_lineSigned = "color_lineAccepted" }
 function ns.OwnListGet(k)
@@ -67,6 +66,8 @@ function ns.OwnListBorderCustomColor()
     return 1, 1, 1, 1
 end
 function ns.SetOwnListValue(k, v)
+    -- A color tried in the picker and cancelled leaves an unset one unset.
+    if EUI._PickerKeys then EUI._PickerKeys(DB(), nil, k) end
     DB()[k] = v
     styleGen = styleGen + 1
     if ns.OwnListRefresh then ns.OwnListRefresh() end
@@ -82,6 +83,7 @@ EUI._ShellLooks.lfg = function()
 end
 -- no list rebuild, the color picker fires every frame while dragging
 function ns.SetWindowLook(k, v)
+    if EUI._PickerKeys then EUI._PickerKeys(DB(), nil, k) end
     DB()[k] = v
     if EUI._WSkinRefreshStyles then EUI._WSkinRefreshStyles() end
 end
@@ -90,6 +92,8 @@ local SP, frame, body, rows, shown = nil, nil, nil, {}, {}
 local scrollPx = 0
 local active = false
 local guard = false
+-- blizzard's list shows because the results are secret: ours waits for that to end
+local waiting = false
 -- blizzard's start a group button sits in its list, which takes no clicks under ours: our button
 -- hands the click over through the secure click action, so the click stays blizzard's own
 local startBtn, startProxy
@@ -109,6 +113,11 @@ local CLICKS_NEEDED = { single = 1, double = 2, triple = 3 }
 local function AppStatus(id)
     local _, status, pending = C_LFGList.GetApplicationInfo(id)
     if Secret(status) or Secret(pending) then return nil, nil end
+    -- a party that declined you stays declined on its next listing, as in blizzard's list
+    if status == "none" and not pending and LFGListFrame.declines then
+        local info = C_LFGList.GetSearchResultInfo(id)
+        status = Readable(info) and ns.GFPartyDecline(info) or status
+    end
     if status == "declined_delisted" then
         local info = C_LFGList.GetSearchResultInfo(id)
         local delisted = Readable(info) and info.isDelisted
@@ -266,9 +275,9 @@ local function SendMismatchCancels(except)
     local sent = false
     for id in pairs(mismatch) do
         if id ~= except and not autoCancelled[id] then
-            -- the set is from the last collect: still pending now?
+            -- the set is from the last collect: still pending, and still left out now?
             local status, pending = AppStatus(id)
-            if status == "applied" and not pending then
+            if status == "applied" and not pending and MismatchOf(id) then
                 autoCancelled[id] = true
                 cancelSent[id] = true
                 C_LFGList.CancelApplication(id)
@@ -311,6 +320,12 @@ local function BySortVal(a, b)
     end
     return Pos(a) < Pos(b)
 end
+-- an application stays listed whatever the filters say, except one that was declined (not declined)
+local DECLINED = { declined = true, declined_full = true, declined_delisted = true }
+local function AppStays(id)
+    local _, status = C_LFGList.GetApplicationInfo(id)
+    return Secret(status) or not DECLINED[status] or not GFNS.ExtraPasses or GFNS.ExtraPasses(id)
+end
 local function Collect()
     wipe(shown)
     wipe(dimmed)
@@ -326,7 +341,7 @@ local function Collect()
     local apps = C_LFGList.GetApplications() or {}
     local judge = MismatchOn()
     for _, id in ipairs(apps) do
-        if not Secret(id) then
+        if not Secret(id) and AppStays(id) then
             isApp[id] = true
             if judge and MismatchOf(id, true) then mismatch[id] = true end
         end
@@ -336,7 +351,7 @@ local function Collect()
     for id in pairs(autoCancelled) do if not isApp[id] then autoCancelled[id] = nil end end
     if appsFirst then
         for _, id in ipairs(apps) do
-            if not Secret(id) and not seen[id] then
+            if not Secret(id) and not seen[id] and isApp[id] then
                 seen[id] = true
                 shown[#shown + 1] = id
             end
@@ -355,16 +370,15 @@ local function Collect()
             end
         end
     end
-    if not appsFirst then
-        -- old applications, then back in original order
-        for _, id in ipairs(apps) do
-            if not Secret(id) and not seen[id] then
-                seen[id] = true
-                shown[#shown + 1] = id
-            end
+    -- old applications (applied groups on top: the filtered ones alone are left), then back in original order
+    for _, id in ipairs(apps) do
+        if not Secret(id) and not seen[id] and (isApp[id] or dim) then
+            seen[id] = true
+            dimmed[id] = not isApp[id] or nil
+            shown[#shown + 1] = id
         end
-        table.sort(shown, ByPos)
     end
+    if not appsFirst then table.sort(shown, ByPos) end
     -- sort by score or size, applications stay on top
     local field, by = SortField()
     wipe(sortVal)
@@ -534,6 +548,89 @@ local LINE_OF = {
     [STATUS.declined] = LINE_DECLINED, [STATUS.declined_full] = LINE_DECLINED, [STATUS.timedout] = LINE_DECLINED,
     [STATUS.invitedeclined] = LINE_DECLINED, [STATUS.failed] = LINE_DECLINED,
 }
+
+-- blizzard's rows end 25 short of the window's edge and put the tooltip 25
+-- past them, on the edge; ours end nearer it, so measure to the edge (in the
+-- tooltip's scale) for the same spot
+local function RowTipX(row)
+    local pve = PVEFrame
+    local edge, right = pve and pve:IsVisible() and pve:GetRight(), row:GetRight()
+    if not (edge and right) then return 25 end
+    return (edge * pve:GetEffectiveScale() - right * row:GetEffectiveScale()) / GameTooltip:GetEffectiveScale()
+end
+
+-- a hidden sign up status (keys, encounters): our rows couldn't tell if a group can be picked
+local function AppSecret(id)
+    local _, status, pending = C_LFGList.GetApplicationInfo(id)
+    return Secret(status) or Secret(pending)
+end
+
+-- one result's secrecy (AnySecret reads the whole list)
+local function ResultSecret(id)
+    if Secret(id) or AppSecret(id) then return true end
+    local info = C_LFGList.GetSearchResultInfo(id)
+    return info ~= nil and (not Readable(info) or Secret(info.activityIDs) or Secret(info.isDelisted))
+end
+
+-- a row's tooltip, built from an empty one. blizzard's builder errors on secret
+-- results when we call it, so those hand the panel back instead (true: drawn)
+local inRowTip
+local function RowTip(row)
+    if ResultSecret(row.resultID) then
+        ns.OwnListRefresh()
+        return
+    end
+    inRowTip = true
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT", RowTipX(row), 0)
+    LFGListUtil_SetSearchEntryTooltip(GameTooltip, row.resultID)
+    GameTooltip:Show()
+    inRowTip = nil
+    return true
+end
+
+-- shift / ctrl / alt while a row's tooltip shows: other addons add to it again
+-- on the press, so the next frame redraws it from scratch (only while hovered;
+-- presses and releases in one frame make one redraw)
+local modWatch, modRow, modPending
+local function Redraw()
+    modPending = nil
+    local row = modRow
+    if row and row.resultID and row:IsVisible() and GameTooltip:IsOwned(row) then RowTip(row) end
+end
+-- an addon that fills the hovered row's tooltip again without clearing it
+-- (ArchonTooltip does on shift) doubles it: draw it afresh at once, so the
+-- doubled one never shows
+local function Refilled(tip)
+    if inRowTip or tip ~= GameTooltip then return end
+    local row = modRow
+    if row and row.resultID and GameTooltip:IsOwned(row) then RowTip(row) end
+end
+-- leaving a row runs Blizzard's leave for a group entry, which hides the
+-- tooltip: addons that remember the hovered group until then (ArchonTooltip
+-- redraws it on shift over any later tooltip) forget it. Its self is a stand-in
+-- with the highlight Blizzard's hides, as the row has its own.
+local LEAVE_SELF = { Highlight = { Hide = function() end } }
+local function RowLeave()
+    if not (LFGListSearchEntry_OnLeave and pcall(LFGListSearchEntry_OnLeave, LEAVE_SELF)) then
+        GameTooltip_Hide()
+    end
+end
+local function WatchModifiers(row)
+    modRow = row
+    if not modWatch then
+        if not row then return end
+        -- hooked on first hover, after every addon's own hook, so it runs last
+        hooksecurefunc("LFGListUtil_SetSearchEntryTooltip", Refilled)
+        modWatch = CreateFrame("Frame")
+        modWatch:SetScript("OnEvent", function()
+            if modPending then return end
+            modPending = true
+            C_Timer.After(0, Redraw)
+        end)
+    end
+    if row then modWatch:RegisterEvent("MODIFIER_STATE_CHANGED")
+    else modWatch:UnregisterEvent("MODIFIER_STATE_CHANGED") end
+end
 
 -- parent: the settings preview's, else the list's (only the list's go in rows)
 local function MakeRow(i, parent)
@@ -761,11 +858,12 @@ local function MakeRow(i, parent)
             return
         end
         if not self.resultID then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT", 25, 0)
-        LFGListUtil_SetSearchEntryTooltip(GameTooltip, self.resultID)
-        GameTooltip:Show()
+        if RowTip(self) then WatchModifiers(self) end
     end)
-    r:SetScript("OnLeave", GameTooltip_Hide)
+    r:SetScript("OnLeave", function()
+        WatchModifiers(nil)
+        RowLeave()
+    end)
     if i then rows[i] = r end
     return r
 end
@@ -824,10 +922,11 @@ end
 
 ns.OwnListIconSize = IconSize
 
--- a row's layout: again only for a new row height or a display change (styleGen)
-local function Layout(r, h)
-    if r.layH == h and r.layGen == styleGen then return end
-    r.layH, r.layGen = h, styleGen
+-- a row's layout: again only for a new row height, a display change (styleGen)
+-- or a pending sign-up that came or went (its countdown needs line three)
+local function Layout(r, h, pending)
+    if r.layH == h and r.layGen == styleGen and r.layPending == pending then return end
+    r.layH, r.layGen, r.layPending = h, styleGen, pending
     r.mid:SetHeight(h)
     local pad = 6
     local tS, nS, lS = ns.OwnListSize("titleSize"), ns.OwnListSize("nameSize"), ns.OwnListSize("lineSize")
@@ -843,7 +942,7 @@ local function Layout(r, h)
     lines[1] = tS + 2
     if room >= tS + nS + 6 then lines[2] = nS + 2 end
     local gc = GFNS.Cfg and GFNS.Cfg()
-    local third = not (gc and gc.extraShowPlaystyle == false)
+    local third = pending or not (gc and gc.extraShowPlaystyle == false)
         or (gc and gc.extraRegionTags ~= false and ns.RegionList() ~= nil)
     if lines[2] and third and room >= tS + nS + lS + 10 then lines[3] = lS + 2 end
     local total = 0
@@ -1488,7 +1587,7 @@ local function PvFit()
             r:ClearAllPoints()
             r:SetPoint("TOPLEFT", view, "TOPLEFT", 0, -y)
             r.layH = nil  -- every paint lays out again
-            Layout(r, h)
+            Layout(r, h, PREVIEW.signedAt(id) ~= nil)
             Fill(r, id, PREVIEW)
             r:Show()
         else
@@ -1586,10 +1685,13 @@ function ns.OwnListPreviewTip(r)
     tip:AddLine(string.format(LFG_LIST_TOOLTIP_AGE or "Created %s ago", SecondsToTime(PV[id].age)))
     tip:AddLine(" ")
     if enumerate then
-        local roleName = { TANK = TANK, HEALER = HEALER, DAMAGER = DAMAGER }
+        tip:AddLine(MEMBERS_COLON)
         for _, p in ipairs(players) do
             local cc = RAID_CLASS_COLORS[p.classFilename] or NORMAL_FONT_COLOR
-            tip:AddLine(string.format(LFG_LIST_TOOLTIP_CLASS_ROLE or "%s - %s", p.className, roleName[p.assignedRole] or ""),
+            -- as the game writes them: role icon, class and spec, the leader's crown
+            tip:AddLine(CreateAtlasMarkup(NEED_ATLAS[p.assignedRole], 13, 13) .. " "
+                .. string.format(LFG_LIST_TOOLTIP_CLASS_ROLE or "%s - %s", p.className, p.specName or "")
+                .. (p.isLeader and " " .. CreateAtlasMarkup("groupfinder-icon-leader", 14, 9) or ""),
                 cc.r, cc.g, cc.b)
         end
     else
@@ -1742,7 +1844,7 @@ function Paint()  -- forward-declared up top
         r:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
         r:SetPoint("TOPRIGHT", body, "TOPRIGHT", 0, -y)
         r:SetHeight(h + (r.noteRoom and nH or 0))
-        Layout(r, h)
+        Layout(r, h, SignedUpAt(id) ~= nil)
         Fill(r, id)
     end
     for i = used + 1, #rows do
@@ -1762,16 +1864,25 @@ function Paint()  -- forward-declared up top
     else
         thumb:Hide()
     end
+    -- blizzard's searching spinner, only while no row of ours is under it
+    if SP.SearchingSpinner then
+        guard = true
+        SP.SearchingSpinner:SetAlpha((SP.searching and #shown == 0) and 1 or 0)
+        guard = false
+    end
     if SP.searching then
         empty:SetText("")  -- blizzard's spinner covers it
     elseif #shown == 0 then
         local total = type(SP.results) == "table" and #SP.results or 0
-        empty:SetText(total > 0 and EllesmereUI.Lf("%1$d groups found, none match your filters", total) or EllesmereUI.L("No groups found"))
+        empty:SetText(total > 0 and EllesmereUI.Lf("%1$d groups found, none match your filters", total)
+            or SP.searchFailed and LFG_LIST_SEARCH_FAILED or EllesmereUI.L("No groups found"))
     else
         empty:SetText("")
     end
     -- blizzard only offers it with no results at all: here also when your filters leave none
     ns.PlaceStartGroup(#shown == 0 and not SP.searching and not SP.searchFailed)
+    -- rows are reused in place: the hovered one may hold another group, with no new OnEnter
+    Redraw()
 end
 
 -- over the middle of our list: a child of the list (not protected), so it moves, scales,
@@ -1798,19 +1909,6 @@ local function HoldHidden(f, a)
     guard = false
 end
 
--- a hidden sign up status (keys, encounters): our rows couldn't tell if a group can be picked
-local function AppSecret(id)
-    local _, status, pending = C_LFGList.GetApplicationInfo(id)
-    return Secret(status) or Secret(pending)
-end
-
--- one result's secrecy, as AnySecret reads the whole list
-local function ResultSecret(id)
-    if Secret(id) or AppSecret(id) then return true end
-    local info = C_LFGList.GetSearchResultInfo(id)
-    return info ~= nil and (not Readable(info) or Secret(info.activityIDs) or Secret(info.isDelisted))
-end
-
 local function RowFor(id)
     for i = 1, #rows do
         local r = rows[i]
@@ -1824,7 +1922,7 @@ end
 -- refresh that was asked for
 local function Flush()
     flusher:Hide()
-    if not active then
+    if not (active or waiting) then
         wipe(dirty)
         fullDirty = false
         return
@@ -1872,13 +1970,18 @@ local function Flush()
         ns.OwnListRefresh()
         return
     end
+    local hovered = modRow and dirty[modRow.resultID]
     for id in pairs(dirty) do
         local r = RowFor(id)
-        if r then Fill(r, id) end
+        if r then
+            Layout(r, r.layH, SignedUpAt(id) ~= nil)
+            Fill(r, id)
+        end
     end
     wipe(dirty)
     PaintSignBtn()
     SyncTicker()
+    if hovered then Redraw() end
 end
 
 local function Build()
@@ -1908,6 +2011,7 @@ local function Build()
     body:SetClipsChildren(true)
     empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     empty:SetPoint("TOP", frame, "TOP", 0, -30)
+    empty:SetWidth(240)
     thumb = frame:CreateTexture(nil, "OVERLAY")
     thumb:SetWidth(3)
     thumb:SetColorTexture(1, 1, 1, 0.3)
@@ -2024,23 +2128,31 @@ local function Build()
             -- applications reorder the list (applied groups on top)
             fullDirty = true
             flusher:Show()
+        elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
+            -- the results may have gone secret with the list open, or be readable again
+            fullDirty = true
+            flusher:Show()
         else
             PaintSignBtn()
+            -- party fit reads your role, which goes with your spec: the whole list is judged again
+            if event == "PLAYER_SPECIALIZATION_CHANGED" and id == "player" and ns.Cfg().partyFit then
+                ns.NewFilterPass()
+                fullDirty = true
+                flusher:Show()
+            end
         end
     end)
 end
 
--- any result secret? hand back to blizzard's list
-function AnySecret()
-    local res = SP and SP.results
-    if type(res) ~= "table" then return false end
-    for _, id in ipairs(res) do
-        if Secret(id) or AppSecret(id) then return true end
-        local info = C_LFGList.GetSearchResultInfo(id)
-        if info and (not Readable(info) or Secret(info.activityIDs) or Secret(info.isDelisted)) then return true end
+-- any result or application of yours secret? hand back to blizzard's list
+local function ListSecret(list)
+    if type(list) ~= "table" then return false end
+    for _, id in ipairs(list) do
+        if ResultSecret(id) then return true end
     end
     return false
 end
+function AnySecret() return ListSecret(SP and SP.results) or ListSecret(SP and SP.applications) end
 
 -- the categories our list covers
 local OURS = { [DUNGEONS] = true, [RAIDS] = true, [DELVES] = true, [QUESTS] = true, [CUSTOM] = true }
@@ -2053,15 +2165,16 @@ function ns.OwnListRefresh()
     if not frame then return end
     local cat = SP.categoryID
     -- the results are walked for secrecy only where our list could show
-    local now = (want and SP:IsVisible() and OURS[cat]
-        and not ((GFNS.ExtraResultsSecret and GFNS.ExtraResultsSecret()) or AnySecret())) and true or false
+    local could = want and SP:IsVisible() and OURS[cat] or false
+    local secret = could and ((GFNS.ExtraResultsSecret and GFNS.ExtraResultsSecret()) or AnySecret()) and true or false
+    local now = could and not secret
     if now ~= active then
         active = now
         local a = active and 0 or 1
         guard = true
         SP.ScrollBox:SetAlpha(a)
         if SP.ScrollBar then SP.ScrollBar:SetAlpha(a) end
-        if SP.SearchingSpinner then SP.SearchingSpinner:SetAlpha(a) end  -- its "searching..." sat over our rows
+        if SP.SearchingSpinner then SP.SearchingSpinner:SetAlpha(a) end  -- its "searching..." sat over our rows (see Paint)
         if signBtn then SP.SignUpButton:SetAlpha(a) end
         guard = false
         frame:SetShown(active)
@@ -2069,6 +2182,7 @@ function ns.OwnListRefresh()
         if active then
             frame:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
             frame:RegisterEvent("LFG_LIST_APPLICATION_STATUS_UPDATED")
+            frame:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
             -- keep the sign up button current
             frame:RegisterEvent("GROUP_ROSTER_UPDATE")
             frame:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
@@ -2083,6 +2197,12 @@ function ns.OwnListRefresh()
             if ns.RedecorateRows then ns.RedecorateRows() end
         end
     end
+    -- handed back over secret results: the restriction's end brings ours back
+    if waiting ~= secret then
+        waiting = secret
+        if waiting then frame:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+        elseif not active then frame:UnregisterEvent("ADDON_RESTRICTION_STATE_CHANGED") end
+    end
     if active then
         -- stay over blizzard's faded list and button: if something raises them,
         -- the mouse would go to rows nobody can see
@@ -2093,6 +2213,8 @@ function ns.OwnListRefresh()
             if signBtn:GetFrameLevel() < lv then signBtn:SetFrameLevel(lv) end
         end
         Collect()
+        -- a pick that left the list is no longer selected (a faded or scrolled-out one still is)
+        if selected and not (isApp[selected] or passOf[selected] or dimmed[selected]) then selected = nil end
         Paint()
     end
 end
@@ -2139,7 +2261,7 @@ if ns.WhenGroupFinder then
             -- the panel went away (window closed, another panel): hand the list back, so none of
             -- its events stay registered while nothing shows (the refresh reads SP:IsVisible())
             sp:HookScript("OnHide", function()
-                if active then ns.OwnListRefresh() end
+                if active or waiting then ns.OwnListRefresh() end
             end)
         end
     end)
