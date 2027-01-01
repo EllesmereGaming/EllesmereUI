@@ -159,6 +159,7 @@ local function BeaconLayoutIcons()
                 f:ClearAllPoints()
                 f:SetPoint("CENTER", cursorAnchor, "CENTER", startX + (i - 1) * (sz + spacing), -(iconH + 8))
             end
+            EABR.FitRowNames(visIcons, sz + spacing, p)
             cursorAnchor:Show()
             EllesmereUI.SetElementVisibility(cursorAnchor, true)
         else

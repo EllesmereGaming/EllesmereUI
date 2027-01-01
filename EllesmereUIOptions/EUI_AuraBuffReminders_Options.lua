@@ -308,6 +308,7 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     local _eabrHeaderBaseH = 0
+    local _nameRow = {}  -- UpdatePreviewHeader's scratch list, reused
 
     local function UpdatePreviewHeader()
         if not _previewIcons or #_previewIcons == 0 then return end
@@ -371,6 +372,13 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             btn:Show()
+        end
+
+        -- Long names wrap as on the live row.
+        if _G._EABR_FitRowNames then
+            wipe(_nameRow)
+            for i, pIcon in ipairs(_previewIcons) do _nameRow[i] = pIcon.frame end
+            _G._EABR_FitRowNames(_nameRow, sz + spacing, d)
         end
 
         -- Recalculate total preview height: hardcoded 80px
