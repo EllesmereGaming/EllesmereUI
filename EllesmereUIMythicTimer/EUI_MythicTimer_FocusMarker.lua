@@ -5,7 +5,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  Focus Announce and the Set Focus macro to it and tells the group. It opens
 --  from its Quickdraw entry with every marker (EllesmereUI.ToggleFocusMarker),
 --  and by itself, as the Kick Tracker's Marker Clash Popup, when a group member
---  announces your marker; then it lists the free ones. Nothing changes without
+--  announces your marker. Markers of the group are red. Nothing changes without
 --  a click. Built at its first open.
 --
 --  For the popup, members are heard from the ready check, inside a Mythic
@@ -38,7 +38,8 @@ local dimmer, win        -- the window and the (clear, click-through) frame that
 local clash = false      -- the window is up for a clash, not opened by hand
 
 -- The one raid marker a chat line names ("{rt8}", "{skull}", the client's own
--- names), or nil: a line with several is a kill order, not a claim.
+-- names), or nil: a line with several is a kill order, not a claim. In plain
+-- words only a line that is nothing but the name counts ("diamond").
 local function MarkerIn(text)
     local found
     for tag in text:gmatch("{(.-)}") do
@@ -49,7 +50,9 @@ local function MarkerIn(text)
             found = mk
         end
     end
-    return found
+    if found then return found end
+    local word = text:lower():match("^%s*(.-)[%s%.!]*$")
+    return #word > 3 and ICON_TAG_LIST[word] or nil
 end
 
 -- Focus Announce's marker while it is on, else nil: a pick never turns it on.
@@ -66,7 +69,7 @@ local function Close()
 end
 
 local function Pick(marker)
-    dimmer:Hide()
+    Close()
     EllesmereUI.SetFocusMacroMarker(marker)
     local announced = Announced()
     if not announced or announced == marker then return end
@@ -144,6 +147,8 @@ local function BuildWindow()
     for i = 1, 8 do
         local btn = CreateFrame("Button", nil, win)
         btn:SetSize(ICON, ICON)
+        btn:SetPoint("TOPLEFT", win, "TOP",
+            -(8 * ICON + 7 * GAP) / 2 + (i - 1) * (ICON + GAP), -barH - 42)
         local bg = EllesmereUI.SolidTex(btn, "BACKGROUND", 0, 0, 0, 0.5)
         bg:SetAllPoints()
         btn.border = EllesmereUI.MakeRoundedBorder(btn, 1, 1, 1, 0.2, bg)
@@ -155,6 +160,13 @@ local function BuildWindow()
         local glow = EllesmereUI.SolidTex(btn, "HIGHLIGHT", 1, 1, 1, 0.12)
         glow:SetAllPoints()
         EllesmereUI.RoundBody(btn, glow)
+        btn.red = EllesmereUI.SolidTex(btn, "OVERLAY", 0.85, 0.1, 0.1, 0.4)
+        btn.red:SetAllPoints()
+        EllesmereUI.RoundBody(btn, btn.red)
+        btn:SetScript("OnEnter", function(self)
+            if taken[i] then EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.Lf("Taken by %s", taken[i])) end
+        end)
+        btn:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
         btn:SetScript("OnClick", function() Pick(i) end)
         win.icons[i] = btn
     end
@@ -182,29 +194,33 @@ local function LayoutButtons()
     win:SetHeight((clash or missing) and WIN_H_BUTTONS or WIN_H)
 end
 
--- list: the markers to offer. lit: the one with the accent outline.
-local function ShowWindow(text, current, list, lit)
+-- Notes who told marker (the red buttons and their tooltip).
+local function Take(marker, unit)
+    local name = PlainString(UnitName(unit)) or UNKNOWN
+    taken[marker] = taken[marker] and (taken[marker] .. ", " .. name) or name
+    return name
+end
+
+-- lit: the marker with the accent outline.
+local function ShowWindow(text, current, lit)
     win.text:SetText(text)
     win.keep._lbl:SetText(EllesmereUI.Lf("Keep %1$s", _G["RAID_TARGET_" .. current]))
     win.create:SetScript("OnClick", function()
         EllesmereUI.SetFocusMacroMarker(current, true)
         LayoutButtons()
     end)
-    local x = -(#list * ICON + (#list - 1) * GAP) / 2
-    for i = 1, 8 do win.icons[i]:Hide() end
     local ac = EllesmereUI.ELLESMERE_GREEN
-    for i = 1, #list do
-        local btn = win.icons[list[i]]
-        btn:ClearAllPoints()
-        btn:SetPoint("TOPLEFT", win, "TOP", x + (i - 1) * (ICON + GAP), -EllesmereUI.POPUP_TOP_BAR_H - 42)
-        if list[i] == lit then
+    for i = 1, 8 do
+        local btn, isTaken = win.icons[i], taken[i] ~= nil
+        btn.red:SetShown(isTaken)
+        btn.icon:SetAlpha(isTaken and 0.45 or 1)
+        if i == lit then
             btn.border:SetColor(ac.r, ac.g, ac.b, 1)
+        elseif isTaken then
+            btn.border:SetColor(0.85, 0.1, 0.1, 1)
         else
             btn.border:SetColor(1, 1, 1, 0.2)
         end
-        -- Dimmed, not gone: a member told this one.
-        btn.icon:SetAlpha(taken[list[i]] and 0.35 or 1)
-        btn:Show()
     end
     LayoutButtons()
     if not dimmer:IsShown() then
@@ -213,9 +229,7 @@ local function ShowWindow(text, current, list, lit)
     end
 end
 
-local ALL = { 1, 2, 3, 4, 5, 6, 7, 8 }
-
--- The Quickdraw entry: every marker, yours lit, those of the group dimmed.
+-- The Quickdraw entry: yours is lit.
 function EllesmereUI.ToggleFocusMarker()
     if not win then BuildWindow() end
     if dimmer:IsShown() then return Close() end
@@ -223,11 +237,11 @@ function EllesmereUI.ToggleFocusMarker()
     wipe(taken)
     for i = 1, #PARTY do
         local guid = PlainString(UnitGUID(PARTY[i]))
-        local marker = guid and (heard[guid] or ns.KT_MarkerOf(guid))
-        if marker then taken[marker] = true end
+        local marker = guid and (ns.KT_MarkerOf(guid) or heard[guid])
+        if marker then Take(marker, PARTY[i]) end
     end
     local mine = Announced() or EllesmereUI.GetFocusMacroMarker()
-    ShowWindow(EllesmereUI.Lf("Your marker: %s", "|T" .. ICONS .. mine .. ":0|t"), mine, ALL, mine)
+    ShowWindow(EllesmereUI.Lf("Your marker: %s", "|T" .. ICONS .. mine .. ":0|t"), mine, mine)
 end
 
 local function Evaluate()
@@ -240,10 +254,10 @@ local function Evaluate()
         local guid = PlainString(UnitGUID(PARTY[i]))
         local marker = guid and heard[guid]
         if marker then
-            taken[marker] = true
+            local name = Take(marker, PARTY[i])
             if marker == mine and kept[guid] ~= mine then
                 clashers[#clashers + 1] = guid
-                names[#names + 1] = PlainString(UnitName(PARTY[i])) or UNKNOWN
+                names[#names + 1] = name
             end
         end
     end
@@ -263,14 +277,13 @@ local function Evaluate()
     if not win then BuildWindow() end
     clash = true
     ShowWindow(EllesmereUI.Lf("Also on %s: %s", "|T" .. ICONS .. mine .. ":0|t", table.concat(names, ", ")),
-        mine, free, free[place % #free + 1])
+        mine, free[place % #free + 1])
 end
 
 local function Stop()
     if listening then
         listening = false
         ev:UnregisterAllEvents()
-        wipe(heard)
         wipe(kept)
         if clash then dimmer:Hide() end
     end
@@ -282,6 +295,7 @@ local function Listen()
     wipe(kept)
     if not listening then
         listening = true
+        wipe(heard)
         for i = 1, #PARTY do
             local guid = PlainString(UnitGUID(PARTY[i]))
             if guid then heard[guid] = ns.KT_MarkerOf(guid) end
