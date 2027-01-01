@@ -2392,6 +2392,18 @@ initFrame:SetScript("OnEvent", function(self)
             if abrDesc then GO.AttachInline(rowGlow._leftRegion, abrDesc) end
         end
 
+        -- Row 6: Low Resource Coloring
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Low Resource Coloring",
+              tooltip="Colors a reminder blue while you can't afford to cast it.",
+              getValue=function() local d = DDB(); return d and d.resourceTint == true end,
+              setValue=function(v)
+                  local d = DDB(); if not d then return end; d.resourceTint = v
+                  RefreshAll()
+              end },
+            EllesmereUI.BlankRowCfg()
+        );  y = y - h
+
         _, h = W:Spacer(parent, y, 20);  y = y - h
 
         -----------------------------------------------------------------------

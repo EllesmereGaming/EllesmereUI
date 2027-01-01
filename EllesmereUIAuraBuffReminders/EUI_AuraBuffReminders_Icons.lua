@@ -499,6 +499,7 @@ local function ShowCombatIcon(m)
     EABR.ApplyEatingVisual(f, m)
     EABR.ApplyIconExpiry(f, m)
     EABR.ApplyIconTooltipData(f, m)
+    EABR.ApplyResourceTint(f, m)
     EABR.ApplyIconQuality(f, (not m.isEating) and m.qualityAtlas or nil)
     if m.groupTotal then
         EABR.ApplyIconGroupCoverage(f, m.groupHave, m.groupTotal)
@@ -680,6 +681,7 @@ local function ShowCursorIcon(iconIdx, m)
     EABR.ApplyEatingVisual(f, m)
     EABR.ApplyIconExpiry(f, m)
     EABR.ApplyIconTooltipData(f, m)
+    EABR.ApplyResourceTint(f, m)
     EABR.ApplyIconQuality(f, (not m.isEating) and m.qualityAtlas or nil)
     if m.groupTotal then
         EABR.ApplyIconGroupCoverage(f, m.groupHave, m.groupTotal)
@@ -861,6 +863,7 @@ function EABR.SetProviderCastCombatVisible(visible, m)
     local spellID = m.spellID or EABR._providerCastSpell
     btn._icon:SetTexture(m.texture or Tex(spellID) or 134400)
     EABR.ApplyIconTooltipData(btn, m)
+    EABR.ApplyResourceTint(btn, m, EABR._providerCastSpell)
     local p = db and db.profile and db.profile.display
     if p and p.showText then
         local tc = p.textColor or DEFAULT_TEXT_COLOR
@@ -1417,6 +1420,54 @@ function EABR.FvUpdateStatItemCooldowns()
     if InCombat() then return end
     for _, btn in ipairs(activeIcons) do
         if btn._cooldownItemID then EABR.UpdateIconItemCooldown(btn, btn._cooldownItemID) end
+    end
+end
+
+-- Low Resource Coloring: the icon of a spell the player lacks the power to cast
+-- turns the action bars' blue. Registered only while such an icon is shown.
+do
+    local tracked = {}
+    local watch = CreateFrame("Frame")
+
+    local function Paint(f, short)
+        if (f._resourceTinted or false) == short then return end
+        f._resourceTinted = short
+        if short then
+            f._icon:SetVertexColor(0.5, 0.5, 1.0)
+        else
+            f._icon:SetVertexColor(1, 1, 1)
+        end
+    end
+
+    local function Update(f, spellID)
+        local _, noPower = C_Spell.IsSpellUsable(spellID)
+        Paint(f, not I.isSecret(noPower) and noPower == true)
+    end
+
+    watch:SetScript("OnEvent", function(self)
+        for f, spellID in pairs(tracked) do
+            -- Faded secure buttons stay shown at alpha 0 in combat.
+            if f:IsShown() and f:GetAlpha() > 0 then
+                Update(f, spellID)
+            else
+                tracked[f] = nil
+            end
+        end
+        if not next(tracked) then self:UnregisterAllEvents() end
+    end)
+
+    function EABR.ApplyResourceTint(f, m, castSpell)
+        local p = db and db.profile.display
+        local spellID
+        if p and p.resourceTint and not m.isEating and (m.mode == "spell" or m.mode == "macro") then
+            spellID = castSpell or m.spellID
+        end
+        tracked[f] = spellID
+        if not spellID then Paint(f, false); return end
+        Update(f, spellID)
+        watch:RegisterEvent("SPELL_UPDATE_USABLE")
+        -- SPELL_UPDATE_USABLE alone misses changes of some resources.
+        watch:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
     end
 end
 

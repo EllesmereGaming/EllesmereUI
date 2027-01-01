@@ -94,6 +94,7 @@ local defaults = {
             iconSpacing = 14,
             growDirection = "CENTER",
             opacity = 1.0,
+            resourceTint = false,
             frameStrata = "MEDIUM",
             cursorAttach = false,
             -- Attach Important Buffs to Cursor's cog: on the cursor only in combat.
