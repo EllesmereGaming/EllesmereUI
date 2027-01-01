@@ -1871,10 +1871,13 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 local mc = cats[mi]
                 if mc and not EUI_CategoryManager:IsCategoryOff(mc, dc) then
                     local items = byMember[mi] or {}
+                    local takes = EUI_CategoryManager:CanAssignToCategory(mi)
+                    -- Compact has drop zones in place of the "+" cells
+                    if compactOn then takes = takes and not win.readOnly else takes = Plus(takes) end
                     local m = {
                         cat = mc, items = items,
                         how = ns.SubSectionMode(ns.GroupByGearSlot(mc, group), ns.NestByExpansion((mc.setAnchor or mc)._defaultName, group)),
-                        assign = Plus(EUI_CategoryManager:CanAssignToCategory(mi)) and mc._defaultName or nil,
+                        assign = takes and mc._defaultName or nil,
                     }
                     -- an empty one shows only for its placed "+" (one it keeps when empty)
                     m.show = #items > 0 or (m.assign ~= nil and not ns.DropsWhenEmpty(mc))
@@ -1887,6 +1890,19 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                 if ns.Hold.Mode(W.key, holdKey, visible and "split", #merged) ~= "split" then return false end
             elseif not visible then
                 return false
+            end
+
+            if compactOn then
+                ns.CompactBagsGroupHeader(ns.TintText(EUI_CategoryManager:GroupDisplayName(group), "group:" .. group), #merged)
+                for _, m in ipairs(shown) do
+                    local key, how = m.cat._defaultName, m.show and m.how
+                    if holdOn then how = ns.Hold.Mode(W.key, key, how, #m.items) end
+                    if how then
+                        ns.CompactBagsSection(ns.TintText(m.cat.name, key), m.items, how, m.assign, nil, nil, m.cat.isReagentBag, holdOn and key)
+                    end
+                end
+                ns.CompactBagsGroupEnd()
+                return true
             end
 
             headerIdx = headerIdx + 1
@@ -2038,7 +2054,7 @@ function ns.RenderGridView(win, tempItems, displayItems, emptySlots, child, colu
                     if not hiddenGroups[cat.groupName] then
                         local members = EUI_CategoryManager:GetGroupMembers(cat.groupName)
                         -- Group by Category: each item's member
-                        local owner = not compactOn and ns.SplitGroup(cat.groupName) and {} or nil
+                        local owner = ns.SplitGroup(cat.groupName) and {} or nil
                         -- the Item Set Gear anchor while its sets are separated and on
                         local anchor
                         if not FoldSets() then

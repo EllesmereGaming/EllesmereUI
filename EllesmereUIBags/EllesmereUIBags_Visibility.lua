@@ -1665,6 +1665,12 @@ function ns.GridShown()
     return (p.bagDisplayMode ~= "list" and p.bagDisplayMode ~= "compact") or ns.BankDisplayMode(p) == "grid"
 end
 
+-- whether either of them draws groups, which Group By Category splits (the List draws none)
+local function GroupsShown()
+    local p = BP()
+    return p.bagDisplayMode ~= "list" or ns.BankDisplayMode(p) ~= "list"
+end
+
 -- the Group By row: its entries go in it, and closed it names what is on
 local function GroupByRow(root)
     local e = root:CreateButton(EllesmereUI.L("Group By"))
@@ -1691,7 +1697,7 @@ local function AddAllItemsOptions(root)
         end
     end
     local by, Note = GroupByRow(root)
-    if grid then
+    if GroupsShown() then
         Switch(by, EllesmereUI.L("Category"), function() return p.bagSplitGroupsByCategory == true end,
             function(v) p.bagSplitGroupsByCategory = v end,
             EllesmereUI.L("Shows each category in a group as its own sub-section."))
@@ -1775,20 +1781,18 @@ local function AddGroupBy(root, label, openKey, inherited, Get, Set, offTip)
 end
 
 -- Group by Category, Expansion and Gear Slot for a group (cat nil) or a
--- category. The List and Compact displays draw no categories inside a group
+-- category. The List display draws no categories inside a group
 local function AddGroupByOptions(root, key, group, cat)
     local p = BP()
-    local grid = ns.GridShown()
     local by, Note = GroupByRow(root)
-    if not cat and grid then
+    if not cat and GroupsShown() then
         Note(AddGroupBy(by, EllesmereUI.L("Category"), "split", p.bagSplitGroupsByCategory == true,
             function() return ns.SplitGroupChoice(group) end, function(v) ns.SetSplitGroup(group, v) end), EllesmereUI.L("Category"))
     end
     -- a group drawn as one list, in the bags and in the bank, has no place for a category's own choice
     local offTip
-    if cat and group and p.bagDisplayMode ~= "list" and ns.BankDisplayMode(p) ~= "list" and not (grid and ns.SplitGroup(group)) then
-        offTip = grid and EllesmereUI.L("Turn on Group By Category for this category's group first.")
-            or EllesmereUI.L("The Compact display shows this category's group as one list.")
+    if cat and group and p.bagDisplayMode ~= "list" and ns.BankDisplayMode(p) ~= "list" and not ns.SplitGroup(group) then
+        offTip = EllesmereUI.L("Turn on Group By Category for this category's group first.")
     end
     local above
     if cat then above = ns.NestByExpansion(nil, group) else above = p.bagNestByExpansion == true end

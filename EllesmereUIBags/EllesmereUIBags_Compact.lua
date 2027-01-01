@@ -44,6 +44,8 @@ local LABEL_BELOW = 3
 local CLEAR_RESERVE, CLEAR_MIN_ROOM = 40, 80
 -- A label's divider: its gap after the text, and the shortest one drawn
 local LINE_GAP, LINE_MIN = 6, 12
+-- brk[g] == BLOCK_BREAK: the band at g starts a split group, or ends one, BLOCK_END_GAP px lower
+local BLOCK_BREAK, BLOCK_END_GAP = 2, 10
 -- A plan may be this many grid rows taller than the shortest one when its
 -- blocks are less awkward
 local LOOKS_ROWS = 1
@@ -82,7 +84,7 @@ function ns.CompactNewOut()
         bandTop = {}, bandH = {},               -- per band
         labelBand = 0,                          -- label band height used (0: no labels)
         -- Inputs of the last plan
-        _mN = 0, _mColumns = 0, _mBandH = 0, _mLooks = 0, _mPitch = 0, _mGap = 0, _mSize = {}, _mLabel = {},
+        _mN = 0, _mColumns = 0, _mBandH = 0, _mLooks = 0, _mPitch = 0, _mGap = 0, _mSize = {}, _mLabel = {}, _mBrk = {},
         -- The last plan: per group its icon columns and block width in cells,
         -- per band its first and last group and its rows
         _pCols = {}, _pWidth = {}, _pBands = 0, _pFirst = {}, _pLast = {}, _pRows = {},
@@ -92,7 +94,7 @@ end
 -- The plan being made (planning is synchronous): cells and label cells per
 -- group, the column count, the width a band may take (in BandWidth's units),
 -- the label band height
-local pSize, pColumns, pCap, pBand
+local pSize, pColumns, pCap, pBand, pBrk
 local pLabel = {}
 -- FitBand: each block's columns, and the widening offers in the order they go
 local fbCols = {}
@@ -283,6 +285,7 @@ local function Plan(n, out)
         -- another after them, gaps included
         local kMin, kMax, before = 1, 1, -GAP_EXTRA
         for j = i, n do
+            if j > i and pBrk[j] then break end
             local s = pSize[j]
             local need = ceil(s / pColumns)
             if need > kMin then kMin = need end
@@ -360,7 +363,8 @@ end
 -- Lays n groups out as blocks in bands (see the file header). size[g] =
 -- cells of group g (0 = a label with no cells), labelW[g] = its label's text
 -- width in px (0 = no label); with no label in the pass there are no label
--- bands. A block is at least its label wide, less the part of the gap after
+-- bands. brk[g] (optional): true or BLOCK_BREAK starts a new band at group g.
+-- A block is at least its label wide, less the part of the gap after
 -- it that the label may also use (keeping SPACING before the next block); a
 -- band's last block lends its label as much past the right edge. x values
 -- are px from the grid's left edge, y values child space (negative down)
@@ -369,7 +373,7 @@ end
 -- CompactNewOut; out.contentW: the px width the window gives the grid, see
 -- below) and returns cells, bands, bottomY (6 px below the last band, like a
 -- grid section end).
-function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
+function ns.CompactPack(size, labelW, n, columns, bandH, startY, out, brk)
     if n < 1 then
         out.contentW = nil
         return 0, 0, startY
@@ -378,15 +382,16 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     -- Memo inputs: the group count, each group's cells and label width
     -- (rounded up to whole px, which keeps every label cell count), columns,
     -- bandH, LOOKS_ROWS and the slot pitch / gap
-    local mSize, mLabel = out._mSize, out._mLabel
+    local mSize, mLabel, mBrk = out._mSize, out._mLabel, out._mBrk
     local same = out._mN == n and out._mColumns == columns and out._mBandH == bandH
         and out._mLooks == LOOKS_ROWS and out._mPitch == PITCH and out._mGap == GAP_EXTRA
     local band = 0
     for g = 1, n do
         local s, lw = size[g], ceil(labelW[g])
         if lw > 0 then band = bandH end
-        if mSize[g] ~= s or mLabel[g] ~= lw then
-            mSize[g], mLabel[g] = s, lw
+        local b = brk and brk[g] or false
+        if mSize[g] ~= s or mLabel[g] ~= lw or mBrk[g] ~= b then
+            mSize[g], mLabel[g], mBrk[g] = s, lw, b
             same = false
         end
     end
@@ -396,7 +401,7 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     if not same then
         out._mN, out._mColumns, out._mBandH, out._mLooks = n, columns, bandH, LOOKS_ROWS
         out._mPitch, out._mGap = PITCH, GAP_EXTRA
-        pSize, pColumns, pCap, pBand = mSize, columns, columns * PITCH, band
+        pSize, pColumns, pCap, pBand, pBrk = mSize, columns, columns * PITCH, band, mBrk
         for g = 1, n do pLabel[g] = max(1, ceil((mLabel[g] + 2 * SPACING - BLOCK_GAP) / PITCH)) end
         Plan(n, out)
     end
@@ -410,6 +415,7 @@ function ns.CompactPack(size, labelW, n, columns, bandH, startY, out)
     local rightX = columns * PITCH - SPACING
     local y, ci, nb, widest = startY, 0, out._pBands, 0
     for b = 1, nb do
+        if b > 1 and brk and brk[pFirst[b]] == BLOCK_BREAK then y = y - BLOCK_END_GAP end
         local h = band + pRows[b] * PITCH
         bandTop[b], bandHeight[b] = y, h
         local last, x = pLast[b], 0
@@ -572,6 +578,10 @@ local ZONE_PIN, ZONE_ASSIGN = 1, 2
 local gN, cN = 0, 0
 local gLabel, gHint, gInter, gClear, gSize, gW, gLi = {}, {}, {}, {}, {}, {}, {}
 local gZone, gKey, gPlanW, gReag = {}, {}, {}, {}
+-- gBrk: CompactPack's brk; gHead: the block is the name of a split group or
+-- category. brkNext: the next block's brk; inGroup: inside a split group
+local gBrk, gHead = {}, {}
+local brkNext, inGroup = false, false
 local cData = {}
 -- The layout hold is active this pass; per group its hold key (false: none)
 -- and cells with pads, and a section's held buckets (made on first use)
@@ -579,7 +589,7 @@ local holdOn = false
 local gHKey, gCells, holdList
 -- A counted label per group index and what it was made from, so an
 -- unchanged label makes no string (each window keeps its own)
-local lblA, lblB, lblN, lblText
+local lblName, lblN, lblText
 local bagLabels = {}
 ns.CompactBagLabels = bagLabels  -- read by Click to Edit Anything
 EUI_Bags._compactLabels = bagLabels  -- the bags' label pool (each window keeps its own)
@@ -589,11 +599,11 @@ local bagOut  -- its packing (CW._compactOut)
 -- Drop zones are never shown in OneBag / MultiBag (read once per pass)
 local zonesOn = false
 
--- Group g's label: "<a>: <b> (<n>)", or "<b> (<n>)" when a is false
-local function CountLabel(g, a, b, n)
-    if lblA[g] == a and lblB[g] == b and lblN[g] == n then return lblText[g] end
-    local text = a and (a .. ": " .. b .. " (" .. n .. ")") or (b .. " (" .. n .. ")")
-    lblA[g], lblB[g], lblN[g], lblText[g] = a, b, n, text
+-- Group g's label: "<name> (<n>)"
+local function CountLabel(g, name, n)
+    if lblName[g] == name and lblN[g] == n then return lblText[g] end
+    local text = name .. " (" .. n .. ")"
+    lblName[g], lblN[g], lblText[g] = name, n, text
     return text
 end
 
@@ -608,6 +618,7 @@ local function AddGroup(label, hint, interactive, clear, zone, key, reagent, hol
     gReag[gN] = reagent and true or false
     if holdOn then gHKey[gN] = holdKey or false end
     gSize[gN] = 0
+    gBrk[gN], gHead[gN], brkNext = brkNext, false, false
 end
 
 local function AddCell(data)
@@ -616,19 +627,28 @@ local function AddCell(data)
     gSize[gN] = gSize[gN] + 1
 end
 
+-- A name on a band of its own, over the blocks that follow
+local function AddHeader(name, count)
+    brkNext = inGroup or BLOCK_BREAK
+    AddGroup(CountLabel(gN + 1, name, count))
+    gHead[gN] = true
+    brkNext = true
+end
+
 -- Starts a pass: called by ns.RenderGridView right after its per-pass reset.
 -- win: the window laid out; its labels and hold keys are its own. The drop
 -- zones are one pool on the bags' window, so only the bags get them
 function ns.CompactBagsBegin(hold, win)
     gN, cN = 0, 0
+    brkNext, inGroup = false, false
     CW = win
     bagLabels, bagOut = win._compactLabels, win._compactOut
     local memo = win._compactMemo
     if not memo then
-        memo = { {}, {}, {}, {} }
+        memo = { {}, {}, {} }
         win._compactMemo = memo
     end
-    lblA, lblB, lblN, lblText = memo[1], memo[2], memo[3], memo[4]
+    lblName, lblN, lblText = memo[1], memo[2], memo[3]
     zonesOn = win == EUI_Bags and win.GetSelection() >= 0
     holdOn = hold
     if hold and not gCells then gHKey, gCells, holdList = {}, {}, {} end
@@ -640,9 +660,8 @@ end
 -- the name even with no cells. hint: a flat group's label tooltip line (the
 -- single Pinned / Recent views). reagent: a Reagent Bag section (no Reagent
 -- Bag Icon on its cells).
--- A nested section becomes one group per bucket; the first is named
--- "<section>: <bucket>", the others by their bucket. Labels end in their
--- item count.
+-- A nested section becomes its name on a band of its own, then one group per
+-- bucket. Labels end in their item count.
 -- holdKey: the section's hold key (default ns.Hold.LABEL .. name); an emptied held one stays.
 function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, reagent, holdKey)
     local count = #items
@@ -666,13 +685,17 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
             local bItems = bucket.items
             local bn = #bItems
             if bn > 0 or (keys and bItems == ns.Hold.NONE) then
-                AddGroup(CountLabel(gN + 1, first and name,
-                    bucket.band and bucket.band .. ": " .. bucket.label or bucket.label, bn), false, false, false, zone, assignKey, reagent, keys and keys[b])
+                if first and name ~= "" then AddHeader(name, count) end
+                AddGroup(CountLabel(gN + 1, bucket.band and bucket.band .. ": " .. bucket.label or bucket.label, bn),
+                    false, false, false, zone, assignKey, reagent, keys and keys[b])
                 for j = 1, bn do AddCell(bItems[j]) end
                 first = false
             end
         end
-        if not first then return end
+        if not first then
+            brkNext = inGroup or BLOCK_BREAK
+            return
+        end
     end
     local clear = false
     hint = hint or false
@@ -686,9 +709,18 @@ function ns.CompactBagsSection(name, items, kind, assignKey, keepEmpty, hint, re
     -- category stay as a label-only block (a drop target), as does a held one
     if count == 0 and not pin and not assignKey and not keepEmpty
         and not (hk and ns.Hold.Cells(CW.key, hk, 0) > 0) then return end
-    AddGroup(name ~= "" and CountLabel(gN + 1, false, name, count) or false, hint, false, clear, zone, assignKey, reagent, hk)
+    AddGroup(name ~= "" and CountLabel(gN + 1, name, count) or false, hint, false, clear, zone, assignKey, reagent, hk)
     for j = 1, count do AddCell(items[j]) end
 end
+
+-- A split group's name on a band of its own; the sections up to
+-- CompactBagsGroupEnd are its categories
+function ns.CompactBagsGroupHeader(name, count)
+    AddHeader(name, count)
+    inGroup = true
+end
+
+function ns.CompactBagsGroupEnd() brkNext, inGroup = BLOCK_BREAK, false end
 
 -- One OneBag / MultiBag / Reagent Bag section: slots in bag order, empty
 -- slots included and mouse-enabled (drop targets)
@@ -903,7 +935,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
     if not bagOut then bagOut = ns.CompactNewOut(); CW._compactOut = bagOut end
     local out = bagOut
     local bandH = size + BAND_PAD
-    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out)
+    local _, _, bottomY = ns.CompactPack(sizes, gPlanW, n, columns, bandH, startY, out, gBrk)
     local groupX, groupY, groupW = out.groupX, out.groupY, out.groupW
 
     for g = 1, n do
@@ -913,7 +945,7 @@ function ns.CompactBagsPlace(child, startX, startY, columns, slotIdx)
             local room = out.labelRoom[g]
             local clear = gClear[g] and room >= CLEAR_MIN_ROOM
             ns.CompactShowLabel(lf, child, startX + groupX[g], groupY[g], room, bandH,
-                gLabel[g], gW[g], gHint[g] or nil, clear and CLEAR_RESERVE or 0, groupW[g])
+                gLabel[g], gW[g], gHint[g] or nil, clear and CLEAR_RESERVE or 0, gHead[g] and room or groupW[g])
             if clear then
                 ShowRecentClearButton(lf, nil)
                 lf._clearBtn:SetHeight(bandH)  -- inside the band, never over the icons below
