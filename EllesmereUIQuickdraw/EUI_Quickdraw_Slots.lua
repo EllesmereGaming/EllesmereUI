@@ -419,7 +419,8 @@ do
           label = "MAINMENU_BUTTON",            default = "Game Menu" },
         -- Mythic+ Tools' Focus Marker window (EUI_MythicTimer_FocusMarker.lua),
         -- while that module is loaded. Ours, so it opens in combat too.
-        { key = "focusmarker", icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_8", minor = true,
+        -- The icon is the Set Focus macro's (EUI_MacroFactory.lua).
+        { key = "focusmarker", icon = 236203, minor = true,
           fire = function() EllesmereUI.ToggleFocusMarker() end,
           exists = function() return EllesmereUI.ToggleFocusMarker ~= nil end,
           label = {},                           default = "Focus Marker" },
