@@ -1597,9 +1597,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Debuffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow3
     sharedAddRow3, h = W:DualRow(parent, y,
-        -- undoDeep: a pick can move the buffs or leave their merged stack.
+        -- undoDeep: a pick can move the buffs or leave their merged stack, and the
+        -- cog's Max Important is unset until picked and follows Max Count.
         { type="dropdown", text="Debuff Display", values=debuffDispValues, order=debuffDispOrder,
-          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
+          undoDeep=SDB, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs buffs at a spot of their own (not None, not Anchor to Debuffs).
           itemDisabled=function(v)
               return v == "anchor_buffs" and not BuffsPlaced(UNIT_DB_MAP[optState.selectedUnit]())
