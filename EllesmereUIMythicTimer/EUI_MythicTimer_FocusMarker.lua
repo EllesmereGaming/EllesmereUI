@@ -1,21 +1,17 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 --------------------------------------------------------------------------------
 --  EUI_MythicTimer_FocusMarker.lua
---  The Focus Marker window (Mythic+ Tools): a click on a raid marker moves
---  Focus Announce and the Set Focus macro to it and tells the group. It opens
---  from its Quickdraw entry with every marker (EllesmereUI.ToggleFocusMarker),
---  and by itself, as the Kick Tracker's Marker Clash Popup, when a group member
---  announces your marker. Markers of the group are red. Nothing changes without
---  a click. Built at its first open.
+--  The Focus Marker window: a click on a raid marker moves Focus Announce and
+--  the Set Focus macro to it and tells the group. Opens from its Quickdraw
+--  entry (EllesmereUI.ToggleFocusMarker) and by itself, as the Kick Tracker's
+--  Marker Clash Popup, when a group member announces your marker.
 --
---  For the popup, members are heard from the ready check, inside a Mythic
---  dungeon with no key running, until the key starts, combat starts or you
---  zone: the party chat lines of any addon (or hand) with one raid marker in
---  them, and the markers EllesmereUI clients share (Rails in
---  EUI_MythicTimer_KickPlates.lua). Only READY_CHECK is registered outside
---  that time, and nothing while the popup is off.
+--  The popup hears members (party chat of any addon or hand, and Rails in
+--  EUI_MythicTimer_KickPlates.lua) from a ready check in a Mythic dungeon until
+--  the key or combat starts or you zone. Otherwise only READY_CHECK is
+--  registered, and nothing while it is off.
 --------------------------------------------------------------------------------
-local ADDON_NAME, ns = ...
+local _, ns = ...
 if not ns.KT_Refresh then return end
 
 local PlainString = EllesmereUI.PlainString
@@ -36,6 +32,7 @@ local kept = {}          -- member GUID -> the shared marker you chose to keep
 local names, clashers, free, taken = {}, {}, {}, {}
 local dimmer, win        -- the window and the (clear, click-through) frame that shows it
 local clash = false      -- the window is up for a clash, not opened by hand
+local shown              -- the marker the window opened with: what Keep and Create name
 
 -- The one raid marker a chat line names ("{rt8}", "{skull}", the client's own
 -- names), or nil: a line with several is a kill order, not a claim. In plain
@@ -74,6 +71,7 @@ local function Pick(marker)
     local announced = Announced()
     if not announced or announced == marker then return end
     settings.focusMarker = marker
+    EllesmereUI._NotifySettingWrite()
     ns.KT_Refresh()
     ns.KT_AnnounceNow()
     local panel = EllesmereUI._mainFrame
@@ -100,6 +98,24 @@ local function SaveWindow()
     PlaceWindow()
 end
 
+-- Keep only for a clash, Create only while the Set Focus macro is missing.
+local function LayoutButtons()
+    local missing = GetMacroIndexByName("EUI_Focus") == 0
+    win.keep:SetShown(clash)
+    win.create:SetShown(missing)
+    local both = clash and missing
+    win.keep:ClearAllPoints()
+    win.create:ClearAllPoints()
+    win.keep:SetPoint("BOTTOM", both and -70 or 0, 13)
+    win.create:SetPoint("BOTTOM", both and 70 or 0, 13)
+    win:SetHeight((clash or missing) and WIN_H_BUTTONS or WIN_H)
+end
+
+local function CreateFocusMacro()
+    EllesmereUI.SetFocusMacroMarker(shown, true)
+    LayoutButtons()
+end
+
 local function BuildWindow()
     dimmer, win = EllesmereUI.BuildPopupShell("EUIFocusMarker", {
         w = WIN_W, h = WIN_H, bump = 1.5, strata = "DIALOG", dimAlpha = 0, clamp = true,
@@ -109,7 +125,7 @@ local function BuildWindow()
     -- A small window, not a dialog: the ready check behind it keeps its clicks.
     dimmer:EnableMouse(false)
     dimmer:EnableMouseWheel(false)
-    dimmer:SetScript("OnHide", function()
+    dimmer:HookScript("OnHide", function()
         clash = false
         win:StopMovingOrSizing()
     end)
@@ -178,20 +194,8 @@ local function BuildWindow()
     win.keep:SetScript("OnClick", Close)
     win.create = EllesmereUI.MakePopupButton(win, "BOTTOM", win, "BOTTOM", 0, 13,
         ac.r, ac.g, ac.b, 0.9,  ac.r, ac.g, ac.b, 1,  ac.r, ac.g, ac.b, 0.9,  ac.r, ac.g, ac.b, 1)
+    win.create:SetScript("OnClick", CreateFocusMacro)
     win.create._lbl:SetText(EllesmereUI.L("Create Macro"))
-end
-
--- Keep only for a clash, Create only while the Set Focus macro is missing.
-local function LayoutButtons()
-    local missing = GetMacroIndexByName("EUI_Focus") == 0
-    win.keep:SetShown(clash)
-    win.create:SetShown(missing)
-    local both = clash and missing
-    win.keep:ClearAllPoints()
-    win.create:ClearAllPoints()
-    win.keep:SetPoint("BOTTOM", both and -70 or 0, 13)
-    win.create:SetPoint("BOTTOM", both and 70 or 0, 13)
-    win:SetHeight((clash or missing) and WIN_H_BUTTONS or WIN_H)
 end
 
 -- Notes who told marker (the red buttons and their tooltip).
@@ -205,10 +209,7 @@ end
 local function ShowWindow(text, current, lit)
     win.text:SetText(text)
     win.keep._lbl:SetText(EllesmereUI.Lf("Keep %1$s", _G["RAID_TARGET_" .. current]))
-    win.create:SetScript("OnClick", function()
-        EllesmereUI.SetFocusMacroMarker(current, true)
-        LayoutButtons()
-    end)
+    shown = current
     local ac = EllesmereUI.ELLESMERE_GREEN
     for i = 1, 8 do
         local btn, isTaken = win.icons[i], taken[i] ~= nil
@@ -245,7 +246,7 @@ function EllesmereUI.ToggleFocusMarker()
 end
 
 local function Evaluate()
-    local mine = cfg.focusMarker
+    local mine = Announced()
     wipe(names)
     wipe(clashers)
     wipe(free)

@@ -3556,9 +3556,10 @@ local function Announce(marker)
     SendMarker("F")
 end
 
--- After a pick in the Focus Marker window: the ready check's line again.
+-- After a pick in the Focus Marker window: the ready check's line again. The
+-- window also opens during a boss fight, where the client refuses chat.
 function ns.KT_AnnounceNow()
-    if announceMarker >= 1 then Announce(announceMarker) end
+    if announceMarker >= 1 and not C_ChatInfo.InChatMessagingLockdown() then Announce(announceMarker) end
 end
 
 -- From KT_Refresh: keeps the READY_CHECK registration with the setting, and
