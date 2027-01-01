@@ -391,6 +391,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
             end)
         else
             -- Zone transition: re-apply visibility (mounted state etc. may have changed). No rebuild or reanchor -- SPELLS_CHANGED handles the rebuild if the spec changed.
+            if ns.BarGlowZoneChanged then ns.BarGlowZoneChanged() end
             _CDMApplyVisibility()
         end
         -- Flush deferred TBB rebuild that was queued during combat
@@ -427,6 +428,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         -- is recorded yet, so only the gate read matters there.
         ns.RefreshGlowCombatGate()
         ns.CDMGlowCombatSync()
+        if ns.BarGlowZoneChanged then ns.BarGlowZoneChanged() end
         if ns.BarGlowCombatEdge then ns.BarGlowCombatEdge(c == true) end
         -- PvP instance transition backstop: entering or leaving a PvP instance rebuilds viewer pools (PvP talents activate/deactivate). Rebuild + reanchor so the new pool frames are claimed.
         local _, instType = IsInInstance()

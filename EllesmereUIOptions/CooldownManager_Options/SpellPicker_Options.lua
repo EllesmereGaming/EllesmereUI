@@ -3611,6 +3611,32 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                         AddBuffLossRow()
                     end
 
+                    MakeCogRow("Buff Audio Conditions", function()
+                        return ss.buffSoundOnlyInCombat or ss.buffSoundInstanceType
+                    end, function(row)
+                        return EllesmereUI.BuildCogPopup({
+                            title = "Buff Audio Conditions", noOwnerDim = true,
+                            frameStrata = "FULLSCREEN_DIALOG", frameLevel = 350,
+                            rows = {
+                                { type="toggle", label="Only In Combat",
+                                  get=function() return ss.buffSoundOnlyInCombat == true end,
+                                  set=function(v)
+                                      EnsureSS()
+                                      SetOwn("buffSoundOnlyInCombat", v or nil)
+                                      row._updateLabel()
+                                  end },
+                                { type="dropdown", label="Instance Type",
+                                  values=ns.CDMInstanceLabels, order=ns.CDMInstanceOrder,
+                                  get=function() return ss.buffSoundInstanceType or "any" end,
+                                  set=function(v)
+                                      EnsureSS()
+                                      SetOwn("buffSoundInstanceType", v ~= "any" and v or nil)
+                                      row._updateLabel()
+                                  end },
+                            },
+                        })
+                    end)
+
                     -- Reverse Swipe (buffs/custom buffs/buff presets): reverses the buff's fill
                     -- direction. Default off. Same per-spell store (ss) + runtime apply + zero-cost gate as cd/utility spells; placed outside the injected split so it's offered for every buff type.
                     MakeSubnavRow("Reverse Swipe", REVERSE_SWIPE_ITEMS,

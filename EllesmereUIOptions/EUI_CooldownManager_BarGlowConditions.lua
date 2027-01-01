@@ -7,8 +7,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    When (icon) Fingers of Frost is [Active v]  | And [(icon) Brain Freeze v] is [Missing v]  [toggle]
 --    Health         [Ignore v]                   | Health %        [slider]
 --    At Stacks      (gear) [toggle]              | Glow Type       [Pixel Glow v]
---    Only In Combat [toggle]                     | Hero Talent     [Any v]
---    Glow Color     ...                          | (icon) [Duplicate] [Remove]
+--    Only In Combat [toggle]                     | Instance Type   [Any v]
+--    Hero Talent    [Any v]                      | Glow Color      ...
+--    (icon) [Duplicate] [Remove]
 --
 --  Left of row 1 is the glow's own Glow When (entry.mode). The And toggle is
 --  entry.andMode = "and" | nil (its buff and state grey out while off); the
@@ -478,11 +479,24 @@ function ns.BarGlowStanceCfg(entry)
         end }
 end
 
--- Only In Combat | Hero Talent (the current spec's hero trees; glows are
--- saved per spec). Retail only: WoW Forever has no hero talents, so the page
--- pairs Only In Combat with Glow Color there instead. Returns the new y.
+ns.CDMInstanceLabels = { any = EllesmereUI.L("Any"), raid = EllesmereUI.L("Raid Instance"), party = EllesmereUI.L("Dungeon") }
+ns.CDMInstanceOrder = { "any", "raid", "party" }
+
 function ns.BuildBarGlowCombatRow(W, parent, y, entry, onChange)
-    local combatCfg = ns.BarGlowCombatCfg(entry, onChange)
+    local row, h = W:DualRow(parent, y, ns.BarGlowCombatCfg(entry, onChange),
+        { type = "dropdown", text = "Instance Type",
+          values = ns.CDMInstanceLabels, order = ns.CDMInstanceOrder,
+          getValue = function() return entry.instanceType or "any" end,
+          setValue = function(v)
+              entry.instanceType = v ~= "any" and v or nil
+              if onChange then onChange() end
+          end })
+    ns.BarGlowCompareRow("Only In Combat", row._leftRegion)
+    ns.BarGlowCompareRow("Instance Type", row._rightRegion)
+    return y - h
+end
+
+function ns.BarGlowHeroCfg(entry, onChange)
     local heroValues, heroOrder = { any = EllesmereUI.L("Any") }, { "any" }
     for _, t in ipairs(ns.BarGlowHeroTrees and ns.BarGlowHeroTrees() or {}) do
         local key = tostring(t.id)
@@ -494,9 +508,7 @@ function ns.BuildBarGlowCombatRow(W, parent, y, entry, onChange)
         heroValues[tostring(cur)] = "Hero Tree " .. cur
         heroOrder[#heroOrder + 1] = tostring(cur)
     end
-    local row, h = W:DualRow(parent, y,
-        combatCfg,
-        { type = "dropdown", text = "Hero Talent",
+    return { type = "dropdown", text = "Hero Talent",
           values = heroValues, order = heroOrder,
           getValue = function()
               local t = tonumber(entry.heroTree)
@@ -505,10 +517,7 @@ function ns.BuildBarGlowCombatRow(W, parent, y, entry, onChange)
           setValue = function(v)
               entry.heroTree = (v ~= "any") and tonumber(v) or nil
               if onChange then onChange() end
-          end })
-    ns.BarGlowCompareRow("Only In Combat", row._leftRegion)
-    ns.BarGlowCompareRow("Hero Talent", row._rightRegion)
-    return y - h
+          end }
 end
 
 -- Health [Ignore / Below / Above] | Health % (entry.healthBelow or

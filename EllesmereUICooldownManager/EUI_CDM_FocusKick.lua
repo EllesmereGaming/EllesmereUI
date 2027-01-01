@@ -492,6 +492,18 @@ local function EnsureFocusCastProxy()
 end
 ns.EnsureFocusCastProxy = EnsureFocusCastProxy
 
+-- Buff icon and preset sounds share the same per-spell filters. Test the
+-- edge itself, before the next-frame flush and before spending the throttle.
+function ns.BuffSoundAllowed(ss)
+    if ss.buffSoundInstanceType and ss.buffSoundInstanceType ~= select(2, IsInInstance()) then return false end
+    if ss.buffSoundOnlyInCombat and not InCombatLockdown() then
+        local active = UnitAffectingCombat("player")
+        if issecretvalue and issecretvalue(active) then return ns.CDMInCombat() end
+        return active == true
+    end
+    return true
+end
+
 -- Per-icon "Audio on Buff Gain/Loss": play a sound when a buff becomes active (gain) or drops
 -- (loss). Blizzard's buff viewer item frames fire TriggerAuraAppliedAlert on the apply edge and
 -- TriggerAuraRemovedAlert on the drop edge, so hooksecurefunc both (taint-safe post-hook, no
@@ -536,6 +548,7 @@ do
     local function PickBuffSoundKey(ss, sid, field, f)
         local hidden = ns._cdmAnyShowSpec and ns.SpecShowHidden(ss)
         local k = not hidden and ss and ss[field]
+        local source = k and ss
         if not k then
             local tbbOn = ns._tbbAnyBuffSound
             local bv = tbbOn and f and _G.BuffBarCooldownViewer
@@ -545,11 +558,13 @@ do
                 k = ns.FindTBBSoundKey(f, sid, field)
                 owned = k == false
             end
-            if not k and not owned and not hidden then k = ns.FindBuffSoundKey(sid, field) end
+            if not k and not owned and not hidden then
+                k, source = ns.FindBuffSoundKey(sid, field, ss, f and f.cooldownID)
+            end
             if not k and tbbOn and not barFrame then k = ns.FindTBBSoundKey(f, sid, field) end
         end
         if not k or k == "none" then return nil end
-        return k
+        return k, source
     end
 
     local function PlayThrottled(key, sid, throttle)
@@ -619,10 +634,12 @@ do
         end
         -- A silent edge still has to be recorded so it can cancel its partner, but only
         -- when the OTHER edge has a cue -- so the second lookup runs only on that path.
-        local key = PickBuffSoundKey(ss, sid, gainEdge and "buffActiveSoundKey" or "buffLostSoundKey", f)
+        local key, source = PickBuffSoundKey(ss, sid, gainEdge and "buffActiveSoundKey" or "buffLostSoundKey", f)
         if not key and not PickBuffSoundKey(ss, sid, gainEdge and "buffLostSoundKey" or "buffActiveSoundKey", f) then
             return
         end
+        -- A filtered edge still pairs with a replacement on the other edge.
+        if source and not ns.BuffSoundAllowed(source) then key = nil end
         -- A new frame closes the previous batch: pairing must never reach across the
         -- boundary, or a real drop and an unrelated real gain a frame later cancel out.
         local now = GetTime()
