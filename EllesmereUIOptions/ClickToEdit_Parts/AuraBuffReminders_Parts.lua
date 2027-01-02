@@ -121,6 +121,7 @@ local KINDS = {
     { key = "consumable:pet_passive", label = "Passive Pet", nav = Nav("PETS", "Passive Pet") },
     { key = "consumable:wrong_pet", label = "Wrong Demon", nav = Nav("WARLOCK", "Wrong Demon") },
     { key = "aura:soulstone", label = "Soulstone", nav = Nav("WARLOCK") },
+    { key = "consumable:runeforge", label = "Missing Runeforge", nav = Nav("DEATH KNIGHT", "Missing Runeforge") },
     -- WoW Forever: CONSUMABLES and SELF BUFFS
     { key = "forever:camp", label = "Camp Benefits", nav = Nav("CONSUMABLES", "Camp Benefits") },
     { key = "forever:sleepingbag", label = "Sleeping Bag", nav = Nav("CONSUMABLES", "Sleeping Bag") },

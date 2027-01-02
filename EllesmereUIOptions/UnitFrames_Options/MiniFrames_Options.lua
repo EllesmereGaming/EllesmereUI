@@ -352,7 +352,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Gradient Settings", tip = "Gradient Settings",
                 disabled = function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
-                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end,
+                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end, requireState = "disabled",
                 rows = {
                     { type = "toggle", label = "Follow Copy Look From",
                       get = Following,
@@ -391,7 +391,7 @@ local function BuildMiniTextAndSize(W, parent, y, settingsTable, unitKey, enable
             })
             EllesmereUI.BuildInlineSwatches(rgn, { swatch }, {
                 disabled = function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
-                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end,
+                disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end, requireState = "disabled",
             })
         end
         -- Width / Height Offset under the donor's textured style (ns.UF_BorderOffsets: an
@@ -2020,6 +2020,8 @@ function ns.UFO_BuildPetOptions(W, parent, y)
         local P = db.profile.pet
         ns.UFO_RebindUnit(P, function(t) P = t end)
         local function castOff() return P.showCastbar ~= true end
+        local cwDis, cwTip, cwRaw = EllesmereUI.MatchGuard("petCastbar", "Width", castOff, "Show Cast Bar")
+        local chDis, chTip, chRaw = EllesmereUI.MatchGuard("petCastbar", "Height", castOff, "Show Cast Bar")
         _, h = W:SectionHeader(parent, "CAST BAR", y);  y = y - h
         _, h = W:DualRow(parent, y,
             { type="toggle", text="Show Cast Bar", undoDeep=true,
@@ -2041,13 +2043,13 @@ function ns.UFO_BuildPetOptions(W, parent, y)
                   EllesmereUI:RefreshPage()
               end },
             { type="slider", text="Cast Bar Width", min=30, max=400, step=1,
-              disabled=castOff, disabledTooltip="Show Cast Bar",
+              disabled=cwDis, disabledTooltip=cwTip, rawTooltip=cwRaw,
               getValue=function() return P.castbarWidth or 120 end,
               setValue=function(v) P.castbarWidth = v; ReloadAndUpdate() end });  y = y - h
         local petCastRow
         petCastRow, h = W:DualRow(parent, y,
             { type="slider", text="Cast Bar Height", min=1, max=40, step=1,
-              disabled=castOff, disabledTooltip="Show Cast Bar",
+              disabled=chDis, disabledTooltip=chTip, rawTooltip=chRaw,
               getValue=function() return P.castbarHeight or 12 end,
               setValue=function(v) P.castbarHeight = v; ReloadAndUpdate() end },
             { type="toggle", text="Hide When Idle",

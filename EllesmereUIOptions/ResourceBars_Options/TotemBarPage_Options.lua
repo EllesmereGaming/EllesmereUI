@@ -360,7 +360,7 @@ local function BuildTotemSection(parent, y, S)
               getValue = function() local t = T(); return t and t.rangeTint ~= false end,
               setValue = function(v)
                   local t = T(); if not t then return end
-                  t.rangeTint = (not v) and false or nil
+                  if v then t.rangeTint = nil else t.rangeTint = false end
                   RefreshTotem()
               end },
             EllesmereUI.BlankRowCfg());  y = y - h

@@ -713,6 +713,9 @@ local function BuildColorPickerPopup()
                     ToggleFavorite(c[1], c[2], c[3])
                 end
                 RefreshSwatchRows()
+                -- The next color moved under the cursor, which the game does not
+                -- report: the tooltip follows here. A hidden swatch gets its OnLeave.
+                if self:IsShown() then self:GetScript("OnEnter")(self) end
             elseif not lockOn then
                 currentH, currentS, currentV = RGBtoHSV(c[1], c[2], c[3])
                 UpdateAllControls(); FireCallbacks()

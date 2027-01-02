@@ -144,8 +144,11 @@ function ns.MigrateProfile(p)
     local disp = p and p.display
     if disp then
         if disp.showUnderDurationDungeon ~= nil or disp.showUnderDurationRaid ~= nil then
-            if disp.showUnder == nil then disp.showUnder = disp.showUnderDurationRaid or 5 end
-            if disp.showUnderMPlus == nil then disp.showUnderMPlus = disp.showUnderDurationDungeon or 40 end
+            -- The defaults stand in the new keys by now: an old key left over is this profile's own
+            -- pick, unless the new one was moved since (this runs at login, never at a profile switch).
+            local raid, dungeon = disp.showUnderDurationRaid, disp.showUnderDurationDungeon
+            if raid ~= nil and (disp.showUnder or 5) == 5 then disp.showUnder = raid end
+            if dungeon ~= nil and (disp.showUnderMPlus or 40) == 40 then disp.showUnderMPlus = dungeon end
             disp.showUnderDurationDungeon = nil
             disp.showUnderDurationRaid = nil
         end
@@ -723,6 +726,8 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         if pendingStrata then _G._EABR_ApplyStrata() end
         if EABR._unlockPosPending then ApplyUnlockPos() end
         EABR.RescanOwnOtherAuras()
+        -- The end of the eating buff can have passed unread in the fight.
+        EABR.ScanEatingState()
         RequestRefresh()
         return
     end
@@ -785,9 +790,10 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
                 EABR.ReevaluateOwnOtherAuraTracking()
             end)
         else
-            -- The minimap's trackers, the Sleeping Bag and the Arcane Censer
-            -- are read afresh after a loading screen.
+            -- The minimap's trackers, the leading talent tree, the Sleeping Bag
+            -- and the Arcane Censer are read afresh after a loading screen.
             EABR._fvTrackDirty = true
+            EABR._fvLeadTree = nil
             if EABR._fvHunterTrackingEvents then EABR._fvHunterMatchMask = nil end
             EABR._fvSleepBag, EABR._fvCenser = nil, nil
             local guid = EllesmereUI.CharGUID()
@@ -920,7 +926,7 @@ mainFrame:SetScript("OnEvent", function(_, e, arg1, arg2, arg3)
         C_Timer.After(2.1, RequestRefresh)
     end
 
-    -- WoW Forever: a talent change re-reads the class buff tree filter's leading tree (EABR.FvSyncTalentEvents).
+    -- WoW Forever: a talent change re-reads the leading tree of the class buff tree filter and Stance (EABR.FvSyncTalentEvents).
     -- Retail: talent/spec changes affect group aura tracking and form availability.
     if EABR.FOREVER then
         if EABR.FV_TALENT_EVENT_SET[e] then EABR._fvLeadTree = nil end
@@ -995,7 +1001,8 @@ if EABR.FOREVER then
     -- events itself (EABR.FvSyncGroupWatch), the two trackers their minimap
     -- event (EABR.FvSyncTrackingEvent), the Action Picker and stat consumables
     -- share the spellbook event (EABR.FvSyncSpellbookEvents).
-    -- Hunter tracking and the pre-combat Mark reminder share their target events.
+    -- Hunter tracking and the pre-combat Mark reminder share their target events,
+    -- a warrior's Stance has the stance bar's two (EABR.FvSyncStanceEvents).
     mainFrame:RegisterEvent("PLAYER_UPDATE_RESTING")
     mainFrame:RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE")
     mainFrame:RegisterEvent("ENCOUNTER_START")

@@ -1312,7 +1312,10 @@ do
     end
 
     local function Me(name)
-        return name ~= nil and Ambiguate(name, "none") == UnitName("player")
+        if name == nil then return false end
+        -- the list's full names carry the surname, whatever My Surname is set to
+        local first, surname = UnitNameUnmodified("player")
+        return Ambiguate(name, "none") == EUI.WithSurname(first, surname, true)
     end
     local function CanAsk(name)
         if not name or Me(name) or UnitInParty(name) or UnitInRaid(name) then return false end
@@ -1615,12 +1618,15 @@ do
         wcd = CreateFrame("Cooldown", nil, go:GetParent(), "CooldownFrameTemplate")
         wcd:SetPoint("TOPLEFT", go, "TOPLEFT", px, -px)
         wcd:SetPoint("BOTTOMRIGHT", go, "BOTTOMRIGHT", -px, px)
+        -- blizzard's button stands in a strata of its own, over any level below it
+        wcd:SetFrameStrata(go:GetFrameStrata())
         wcd:SetFrameLevel(go:GetFrameLevel() + 3)
         if wcd.SetDrawEdge then wcd:SetDrawEdge(false) end
         if wcd.SetHideCountdownNumbers then wcd:SetHideCountdownNumbers(true) end
         if wcd.SetSwipeColor then wcd:SetSwipeColor(0, 0, 0, 0.65) end
         wcover = CreateFrame("Button", nil, go:GetParent())
         wcover:SetAllPoints(go)
+        wcover:SetFrameStrata(go:GetFrameStrata())
         wcover:SetFrameLevel(go:GetFrameLevel() + 8)
         wcover:SetScript("OnEnter", function(self)
             Tip(self, SEARCH or "Search", EUI.Lf("Limited to every %d seconds to prevent lock-out", CD_SEARCH))

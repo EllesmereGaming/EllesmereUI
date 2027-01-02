@@ -436,7 +436,11 @@ local function SetupAuraCVars()
         local npSize = tonumber(db.nameplateSize) or 3
         if npSize < 1 or npSize > 5 then npSize = 3 end
         EllesmereUI.SetCVar("nameplateSize", math.floor(npSize + 0.5), "EllesmereUINameplates")
-        EllesmereUI.SetCVar("nameplateShowAll", 1, "EllesmereUINameplates")
+        -- Always Show Nameplates is a box in the game's own options: set on once, and
+        -- from then on what the player makes of it stays.
+        if EllesmereUI.CVarLastSet("nameplateShowAll", "EllesmereUINameplates") == nil then
+            EllesmereUI.SetCVar("nameplateShowAll", 1, "EllesmereUINameplates")
+        end
         EllesmereUI.SetCVar("nameplateMinScale", 1, "EllesmereUINameplates")
         EllesmereUI.SetCVar("nameplateOverlapH", 1, "EllesmereUINameplates")
         -- nameplateOverlapV is deliberately left alone: it's the user's own vertical-spacing

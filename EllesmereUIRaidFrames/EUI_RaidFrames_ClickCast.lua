@@ -1287,6 +1287,25 @@ local function FitMacro(text, hover)
     return nil
 end
 
+-- A player's own macro that does not fit behind its HoverCast guards: the guards
+-- in one /stopmacro and the macro's # lines (icon and tooltip, they run nothing)
+-- left out; then without the mount guard too, since the key itself is given back
+-- while mounted or flying (eui_hoverguard, CC_ApplyBindings). The commands stay
+-- whole; nil when they still do not fit (over about 220 characters).
+local function FitUserMacro(binding)
+    local idx = GetBindingMacroIndex(binding)
+    local body = idx and GetMacroBody(idx)
+    if not body then return nil end
+    body = ("\n" .. body):gsub("\n#[^\n]*", ""):gsub("^\n", "")
+    local unitType = ns.CC_GetBindingUnitType(binding)
+    local stop = (unitType == "friendly" and "[@mouseover,nohelp]" or unitType == "harmful" and "[@mouseover,noharm]" or "")
+        .. (binding.oocOnly and "[combat]" or "")
+    local text = "/stopmacro " .. stop .. "[mounted][flying]\n" .. body
+    if #text <= MACRO_MAX then return text end
+    text = (stop ~= "" and "/stopmacro " .. stop .. "\n" or "") .. body
+    return #text <= MACRO_MAX and text or nil
+end
+
 -- Wraps base macrotext with Smart Rez: when binding.smartRez is set, dynamic-rez
 -- /cast lines are prepended (they fail their [dead] condition on a living unit,
 -- so the macro falls through to the normal action). Every result fits the
@@ -1299,7 +1318,8 @@ local function BuildMacroText(binding)
     -- A user macro body is theirs: only the lines this file writes get clears.
     local cleared = plain
     if binding.type ~= "macro" then cleared = AddTargetingClears(plain) end
-    local base = FitMacro(cleared, hover) or FitMacro(plain, hover) or plain
+    local base = FitMacro(cleared, hover) or FitMacro(plain, hover)
+        or (hover and binding.type == "macro" and FitUserMacro(binding)) or plain
     if not binding.smartRez then return base end
     -- A pinned WoW Forever rez rank is the rez itself: the by-name rez lines
     -- would cast the top rank ahead of it on every dead target.
@@ -1592,7 +1612,7 @@ function ns.CC_GetEquippedItems()
     end
     -- Bag on-use items (potions, healthstones, consumables, etc.)
     if C_Container then
-        for bag = 0, 4 do
+        for bag = 0, Enum.BagIndex.ReagentBag do
             local numSlots = C_Container.GetContainerNumSlots(bag)
             for slot = 1, numSlots do
                 local containerInfo = C_Container.GetContainerItemInfo(bag, slot)
@@ -3068,7 +3088,7 @@ end
 function ns.CC_Init()
     if ccInitialized then return end
     if not ns.db then return end
-    -- Both would bind the same clicks, so click-casting goes off. cliqueAsk stays until the
+    -- The other addon would bind the same clicks, so click-casting goes off. cliqueAsk stays until the
     -- login popup is answered, or turns click-casting back on once the conflict is gone.
     local ccDB = GetClickCastDB()
     if C_AddOns.IsAddOnLoaded("Clique") then
@@ -3427,6 +3447,11 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
 
         local OnWheel  -- set below; on the button only while listening
 
+        local function RestingLook()
+            kbBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_A)
+            if kbBtn._border and kbBtn._border.SetColor then kbBtn._border:SetColor(1, 1, 1, EllesmereUI.DD_BRD_A) end
+        end
+
         -- Stops capturing: disables keyboard + wheel so the page scrolls
         -- normally again. A wheel script takes the wheel by itself (Blizzard's
         -- own key binding capture turns it on and off this way), so it goes too.
@@ -3435,6 +3460,8 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             kbBtn:EnableKeyboard(false)
             kbBtn:SetScript("OnMouseWheel", nil)
             kbBtn:EnableMouseWheel(false)
+            -- OnLeave keeps the hover look while listening; drop it once capture ends.
+            if not kbBtn:IsMouseOver() then RestingLook() end
             RefreshLabel()
         end
 
@@ -3501,10 +3528,8 @@ function ns.CC_BuildPage(pageName, parent, yOffset)
             EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Left-click to set keybind.\nRight-click to clear."))
         end)
         kbBtn:SetScript("OnLeave", function()
-            if listening then return end
-            kbBg:SetColorTexture(EllesmereUI.DD_BG_R, EllesmereUI.DD_BG_G, EllesmereUI.DD_BG_B, EllesmereUI.DD_BG_A)
-            if kbBtn._border and kbBtn._border.SetColor then kbBtn._border:SetColor(1, 1, 1, EllesmereUI.DD_BRD_A) end
             EllesmereUI.HideWidgetTooltip()
+            if not listening then RestingLook() end
         end)
 
         parentFrame:SetScript("OnHide", function()

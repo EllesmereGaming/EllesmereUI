@@ -679,21 +679,18 @@ local function Build()
 
     local ar, ag, ab = EllesmereUI.GetAccentColor()
     local saveBtn = EllesmereUI.MakeActionButton(popup, fontPath, EllesmereUI.L("Save"), ar, ag, ab, { w = BTN_W })
-    saveBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -SIDE_PAD, BTN_BOTTOM)
     saveBtn:SetScript("OnClick", Commit)
     popup._saveBtn = saveBtn
     KeepButtonLabel(saveBtn)
 
     local cancelBtn = EllesmereUI.MakeActionButton(popup, fontPath, EllesmereUI.L("Cancel"), 1, 1, 1,
         { w = BTN_W, secondary = true, hoverA = 0.8 })
-    cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -BTN_GAP, 0)
     cancelBtn:SetScript("OnClick", Close)
     popup._cancelBtn = cancelBtn
     KeepButtonLabel(cancelBtn)
 
     local clearBtn = EllesmereUI.MakeActionButton(popup, fontPath, EllesmereUI.L("Clear All"), 1, 1, 1,
         { w = BTN_W, secondary = true, hoverA = 0.8 })
-    clearBtn:SetPoint("RIGHT", cancelBtn, "LEFT", -BTN_GAP, 0)
     clearBtn:SetScript("OnClick", function()
         wipe(pending)
         wipe(offTree)
@@ -770,6 +767,14 @@ function EllesmereUI.ShowTalentConditionsPopup(opts)
     LayoutOffTree()
     RepaintAll()
     UpdateStatus()
+    -- Clear All, then Cancel and Save, from the right edge.
+    local left, right = EllesmereUI.PopupButtonOrder(popup._cancelBtn, popup._saveBtn)
+    right:ClearAllPoints()
+    right:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -SIDE_PAD, BTN_BOTTOM)
+    left:ClearAllPoints()
+    left:SetPoint("RIGHT", right, "LEFT", -BTN_GAP, 0)
+    popup._clearBtn:ClearAllPoints()
+    popup._clearBtn:SetPoint("RIGHT", left, "LEFT", -BTN_GAP, 0)
     EllesmereUI.PadPopupOpen(dimmer, popup, popup._cancelBtn, Close)  -- controller cursor
     dimmer:Show()
 end

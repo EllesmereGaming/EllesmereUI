@@ -166,9 +166,10 @@ local function UpdateHealthBar()
     local _hpTsEntry = ResolveThresholdSpecEntry(hp)
     local _hpTsEnabled = _hpTsEntry and (_hpTsEntry.thresholdEnabled ~= false) or false
     local _hpBandOn, _hpBands, _hpBandMode, _hpBandRev = ResolveBandConfig(hp, _hpTsEntry)
+    -- From the card itself: the bands recolor the text with Threshold Color off too.
+    local _hpTextInstead = _hpTsEntry and _hpTsEntry.thresholdTextInstead and hp.textFormat ~= "none"
     if not _hpTsEnabled then _hpTsEntry = nil end
     local ft = healthBar:GetStatusBarTexture()
-    local _hpTextInstead = _hpTsEntry and _hpTsEntry.thresholdTextInstead and hp.textFormat ~= "none"
     if (_hpTsEntry or _hpBandOn) and ft and UnitHealthPercent then
         local curve
         local baseR, baseG, baseB
@@ -300,6 +301,7 @@ local function UpdatePrimaryBar()
         -- ResolveBandConfig must see the RAW entry, not the enabled-gated one.
         pc.bandOn, pc.bands, pc.bandMode, pc.bandRev = ResolveBandConfig(pc.pp, e)
         pc.tsEntry = (e and (e.thresholdEnabled ~= false)) and e or nil
+        pc.textInstead = e and e.thresholdTextInstead   -- as on the health bar
         -- Primary power type is spec/form/profile state; every path that can
         -- change it funnels through BuildBars, which bumps CfgGen.
         pc.primary = GetPrimaryPowerType()
@@ -420,7 +422,7 @@ local function UpdatePrimaryBar()
     local _ppTsEnabled = _ppTsEntry ~= nil
     local _ppBandOn, _ppBands, _ppBandMode, _ppBandRev = pc.bandOn, pc.bands, pc.bandMode, pc.bandRev
     local ft = primaryBar:GetStatusBarTexture()
-    local _ppTextInstead = _ppTsEntry and _ppTsEntry.thresholdTextInstead and pp.textFormat ~= "none"
+    local _ppTextInstead = pc.textInstead and pp.textFormat ~= "none"
     -- A castable tracked spender outranks threshold and band coloring; Recolor
     -- Text Instead sends it to the text.
     local spOn = ns.PowTracks()
@@ -2240,20 +2242,30 @@ local function UpdateSecondaryResource()
                         else
                             ft:SetVertexColor(r, g, b, a)
                         end
-                    elseif _tsEntry and powerType == "SOUL_FRAGMENTS_DEVOURER" then
-                        local threshVal = _tsThreshCount or 30
-                        if _tsEntry.thresholdMode ~= "value" and maxC and maxC > 0 then
-                            threshVal = maxC * threshVal / 100
-                        end
-                        -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+                    elseif (_tsEntry or _tsBandOn) and powerType == "SOUL_FRAGMENTS_DEVOURER" then
                         local trig
-                        if _tsReverse then trig = cur <= threshVal else trig = cur >= threshVal end
+                        local tR, tG, tB, tA = _tsR or 1, _tsG or 0.2, _tsB or 0.2, _tsA or 1
+                        if _tsBandOn then
+                            -- The count is plain here: the band it stands in, as for the pips.
+                            local v = cur
+                            if _tsBandMode ~= "value" and maxC and maxC > 0 then v = cur * 100 / maxC end
+                            local band = FindCountBand(_tsBands, v, _tsBandReverse)
+                            trig = band ~= nil
+                            if band then tR, tG, tB, tA = band.r or 1, band.g or 1, band.b or 1, band.a or 1 end
+                        else
+                            local threshVal = _tsThreshCount or 30
+                            if _tsEntry.thresholdMode ~= "value" and maxC and maxC > 0 then
+                                threshVal = maxC * threshVal / 100
+                            end
+                            -- Direction: "From" (>=, default) or "Up to" (<=, thresholdReverse).
+                            if _tsReverse then trig = cur <= threshVal else trig = cur >= threshVal end
+                        end
                         if _spTextInstead then
                             -- Fill at base; tint the count text on the threshold's side.
                             ft:SetVertexColor(r, g, b, a)
-                            colorText(true, trig, _tsR or 1, _tsG or 0.2, _tsB or 0.2, _spTextBaseR, _spTextBaseG, _spTextBaseB)
+                            colorText(true, trig, tR, tG, tB, _spTextBaseR, _spTextBaseG, _spTextBaseB)
                         elseif trig then
-                            ft:SetVertexColor(_tsR or 1, _tsG or 0.2, _tsB or 0.2, _tsA or 1)
+                            ft:SetVertexColor(tR, tG, tB, tA)
                         else
                             ft:SetVertexColor(r, g, b, a)
                         end
@@ -3187,12 +3199,13 @@ function ns.ERB_MissingPaint(bar)
     -- 12.2 CHANGE [SetAlpha asks for the Color capability]
     elseif EllesmereUI.IS_122 == true then
         local pct
-        if pt then pct = UnitPowerPercent("player", pt, false) else pct = UnitHealthPercent("player", false) end
+        if pt then pct = UnitPowerPercent("player", pt, false) else pct = UnitHealthPercent("player", true) end
         a = MissingCurve(bar):Evaluate(pct).a
     elseif pt then
         a = UnitPowerPercent("player", pt, false, MissingCurve(bar))
     else
-        a = UnitHealthPercent("player", false, MissingCurve(bar))
+        -- Predicted, as the bar's fill: the plain value trails it, and no event follows.
+        a = UnitHealthPercent("player", true, MissingCurve(bar))
     end
     bar._missWrap:SetAlpha(a)
 end
@@ -3903,9 +3916,10 @@ end, 0.05)
 
 -- Power Text's Smart Text: whether this character's bar reads as a percent.
 -- Unit Frames publishes the rule in the suite (EUI_IsSmartPowerPercent in
--- EUI_UnitFrames_Text.lua); a standalone has no Unit Frames, so it takes this
--- copy. CO-MAINTAIN: the two answer alike. WoW Forever lists no Smart Text.
-if EllesmereUI._IS_STANDALONE and not EllesmereUI.IS_FOREVER then
+-- EUI_UnitFrames_Text.lua, written over this copy when it loads later); this copy
+-- stands where that module is not loaded. CO-MAINTAIN: the two answer alike. WoW
+-- Forever lists no Smart Text.
+if not EllesmereUI.IsSmartPowerPercent and not EllesmereUI.IS_FOREVER then
     -- true = every spec, a table = these spec indexes: Holy and Protection,
     -- Arcane, Preservation.
     local PERCENT_SPECS = {

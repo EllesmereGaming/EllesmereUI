@@ -364,11 +364,9 @@ local function Build()
     local ar, ag, ab = EllesmereUI.GetAccentColor()
     local font = EllesmereUI.EXPRESSWAY
     v.populate = EllesmereUI.MakeActionButton(popup, font, EllesmereUI.L("Populate"), ar, ag, ab, { w = BTN_W })
-    v.populate:SetPoint("BOTTOMLEFT", popup, "BOTTOM", 6, 18)
     v.populate:SetScript("OnClick", OnPopulate)
     v.cancel = EllesmereUI.MakeActionButton(popup, font, EllesmereUI.L("Cancel"), 1, 1, 1,
         { w = BTN_W, secondary = true, hoverA = 0.8 })
-    v.cancel:SetPoint("BOTTOMRIGHT", popup, "BOTTOM", -6, 18)
     v.cancel:SetScript("OnClick", Cancel)
 
     v.shell = ns.TakeShell()
@@ -720,6 +718,7 @@ function V.Open()
         geterrorhandler()(err)
         return false, "error"
     end
+    EllesmereUI.PlacePopupButtons(view.popup, view.cancel, view.populate, 12, 18)
     view.dimmer:Show()
     local sh = view.shell
     sh:RegisterEvent("PLAYER_REGEN_DISABLED")

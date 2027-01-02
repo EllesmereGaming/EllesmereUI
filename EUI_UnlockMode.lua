@@ -778,6 +778,7 @@ UM.anchorDropdownFrame = nil    -- lazy-created dropdown for anchor direction se
 UM.anchorDropdownCatcher = nil    -- click-catcher behind anchor dropdown
 UM.growDropdownFrame = nil    -- lazy-created dropdown for grow direction selection
 UM.growDropdownCatcher = nil    -- click-catcher behind grow dropdown
+UM.cogMenu = nil    -- the cog menu opened last (each mover has its own)
 
 -- Cursor speed tracking for hover intent detection (stored on EllesmereUI to avoid upvalue pressure)
 EllesmereUI._unlockCursorX     = 0

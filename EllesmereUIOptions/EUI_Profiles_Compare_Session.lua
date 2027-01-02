@@ -2234,6 +2234,7 @@ End = function(keep)
     S.specA, S.specB = nil, nil
     S.ovA, S.ovB, S.ovName = nil, nil, nil
     wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig); wipe(S.peekCopies)
+    EllesmereUI.CompareForgetCfgs()
     if I.TourSync then I.TourSync() end
     for region in pairs(marked) do HideMark(region) end
     local banner, previewHint = I.Strip()
@@ -2412,6 +2413,7 @@ local function BuildPicker()
         1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
     cancel._lbl:SetText(EllesmereUI.L("Cancel"))
     cancel:SetScript("OnClick", function() Close() end)
+    f._cancel = cancel
     EllesmereUI:RegisterOnHide(function() Close() end)
     return f
 end
@@ -2459,6 +2461,7 @@ local function OpenPicker()
     end
     if picker._ddLbl then picker._ddLbl:SetText(EllesmereUI.L("Choose a profile")) end
     SetStartEnabled(false)
+    EllesmereUI.PlacePopupButtons(picker, picker._cancel, picker._start, 16, 13)
     picker._dimmer:Show()
 end
 

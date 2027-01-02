@@ -565,7 +565,8 @@ end
 -- to go back to 10 (_erbRaised on our slot).
 function ns.ERB_ClassRaise(sp)
     local f = secondaryFrame
-    local want = 10
+    local base = f._erbMouseTrack and 9980 or 10   -- on the cursor: ApplyBarAnchor's level
+    local want = base
     if sp.raiseLevel then
         local strata, top = f:GetFrameStrata(), 0
         local hb = healthBar and healthBar._border and healthBar._border._frame
@@ -574,7 +575,7 @@ function ns.ERB_ClassRaise(sp)
         if pbf and pbf:GetFrameStrata() == strata then top = max(top, pbf:GetFrameLevel()) end
         local gb = ERB.db.profile.gcdBar
         if gb and gb.enabled and (gb.frameStrata or "MEDIUM") == strata then top = max(top, 20) end
-        want = max(10, top + 5)
+        want = max(base, top + 5)
     end
     if f:GetFrameLevel() ~= want then f:SetFrameLevel(want) end
     f._erbRaised = sp.raiseLevel and true or nil

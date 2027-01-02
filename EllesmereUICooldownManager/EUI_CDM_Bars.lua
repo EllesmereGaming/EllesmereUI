@@ -1087,11 +1087,17 @@ LayoutCDMBar = function(barKey)
             local mx = EllesmereUI.GetMatchExtra and EllesmereUI.GetMatchExtra("h", ns._cdmUKey[barKey])
             if mx then physTarget = physTarget + mx end
             local physSp = math.floor(spacing / onePx + 0.5)
-            local rawPhysIcon = (physTarget - (curDim - 1) * physSp) / curDim / cropFactor
-            if rawPhysIcon < 8 then rawPhysIcon = 8 end
-            local basePhysIcon = math.floor(rawPhysIcon)
-            iconW = basePhysIcon * onePx
-            local basePhysIconH = math.floor(basePhysIcon * cropFactor)
+            -- The height is the icon's own share of the target. Floored from the
+            -- floored width, it could leave more over than the one px per icon that
+            -- is handed out.
+            local share = (physTarget - (curDim - 1) * physSp) / curDim
+            local basePhysIconH = math.floor(share)
+            local rawPhysIcon = share / cropFactor
+            if rawPhysIcon < 8 then
+                rawPhysIcon = 8
+                basePhysIconH = math.floor(8 * cropFactor)
+            end
+            iconW = math.floor(rawPhysIcon) * onePx
             heightMatchIconHPx = basePhysIconH
             local idealPhys = curDim * basePhysIconH + (curDim - 1) * physSp
             local extra = physTarget - idealPhys
@@ -1686,6 +1692,8 @@ function ns.QueueShiftLayout(bk)
             elseif grow == "DOWN" then fixedEdge = frame:GetTop() end
         end
         LayoutCDMBar(bk)
+        if ns.CDM_QueueImmuneMarks then ns.CDM_QueueImmuneMarks() end
+        if ns.CDM_WeakenedSoulSync then ns.CDM_WeakenedSoulSync() end
         -- The icon that joined or left the layout changes who may take the
         -- mouse on a bar whose tooltips are on (see ApplyCDMTooltipState).
         -- Mouse calls on the viewer's frames are blocked in combat, so a

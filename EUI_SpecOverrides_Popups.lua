@@ -304,6 +304,15 @@ local nameIconPopup
 -- Name + icon popup chrome shared by spec groups and conditional groups: an
 -- icon grid built from defs, Create runs onCreate(p). Callers set the title,
 -- button label, name text and icon selection on every show.
+-- The action (110) and Cancel (80) with their gap of 8, centered as a pair of 198.
+local function PlaceButtons(p)
+    local left, right = EllesmereUI.PopupButtonOrder(p._cancelBtn, p._actionBtn)
+    left:ClearAllPoints()
+    right:ClearAllPoints()
+    left:SetPoint("BOTTOMLEFT", p, "BOTTOM", -99, 14)
+    right:SetPoint("LEFT", left, "RIGHT", 8, 0)
+end
+
 local function BuildNameIconPopup(defs, onCreate)
     -- Controller cursor: overlay parent (UIParent unless a controller cursor is loaded).
     local p = CreateFrame("Frame", nil, EllesmereUI.OverlayParent())
@@ -377,8 +386,6 @@ local function BuildNameIconPopup(defs, onCreate)
 
     local create = CreateFrame("Button", nil, p)
     create:SetSize(110, 28)
-    -- +44 centers the action+cancel pair (110 + 8 gap + 80 = 198 wide).
-    create:SetPoint("BOTTOM", p, "BOTTOM", 44, 14)
     local createBg = EllesmereUI.SolidTex(create, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
     createBg:SetAllPoints()
     local cbrd = EllesmereUI.MakeRoundedBorder(create, ACCENT_R, ACCENT_G, ACCENT_B, 0.5, createBg)
@@ -391,7 +398,7 @@ local function BuildNameIconPopup(defs, onCreate)
 
     local cancel = CreateFrame("Button", nil, p)
     cancel:SetSize(80, 28)
-    cancel:SetPoint("RIGHT", create, "LEFT", -8, 0)
+    p._cancelBtn, p._actionBtn = cancel, create
     local cancelBg = EllesmereUI.SolidTex(cancel, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
     cancelBg:SetAllPoints()
     local xbrd = EllesmereUI.MakeRoundedBorder(cancel, 1, 1, 1, 0.22, cancelBg)
@@ -494,6 +501,7 @@ local function ShowNameIconPopup(specIDs, editing)
             end
         end
     end
+    PlaceButtons(nameIconPopup)
     nameIconPopup:Show()
     -- Controller cursor: move it into the popup.
     EllesmereUI.PadFocus(nameIconPopup)
@@ -1600,6 +1608,7 @@ function Cond.ShowNameIconPopup(conds, keyStr, existing)
             end
         end
     end
+    PlaceButtons(p)
     p:Show()
     -- Controller cursor: move it into the popup.
     EllesmereUI.PadFocus(p)
@@ -1829,8 +1838,6 @@ function Cond.ShowPickerPopup(existing)
 
         local nextBtn = CreateFrame("Button", nil, p)
         nextBtn:SetSize(110, 28)
-        -- +44 centers the action+cancel pair (110 + 8 gap + 80 = 198 wide).
-        nextBtn:SetPoint("BOTTOM", p, "BOTTOM", 44, 14)
         local nextBtnBg = EllesmereUI.SolidTex(nextBtn, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
         nextBtnBg:SetAllPoints()
         local nbrd = EllesmereUI.MakeRoundedBorder(nextBtn, ACCENT_R, ACCENT_G, ACCENT_B, 0.5, nextBtnBg)
@@ -1854,7 +1861,7 @@ function Cond.ShowPickerPopup(existing)
 
         local cancel = CreateFrame("Button", nil, p)
         cancel:SetSize(80, 28)
-        cancel:SetPoint("RIGHT", nextBtn, "LEFT", -8, 0)
+        p._cancelBtn, p._actionBtn = cancel, nextBtn
         local cancelBg = EllesmereUI.SolidTex(cancel, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
         cancelBg:SetAllPoints()
         local xbrd2 = EllesmereUI.MakeRoundedBorder(cancel, 1, 1, 1, 0.22, cancelBg)
@@ -1889,6 +1896,7 @@ function Cond.ShowPickerPopup(existing)
     p._title:SetText(existing and string.format(L("Edit Conditional: %s"), existing.name or "?")
         or L("New Conditional Group"))
     p._syncKeyRow()
+    PlaceButtons(p)
     p:Show()
     -- Controller cursor: move it into the popup.
     EllesmereUI.PadFocus(p)

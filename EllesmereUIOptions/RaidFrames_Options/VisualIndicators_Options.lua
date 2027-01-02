@@ -97,7 +97,7 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
         eyeBtn:SetScript("OnClick", function()
             if IsPreviewOff() then return end
             ns._indicatorsVisible = not ns._indicatorsVisible
-            -- Indicators are exclusive with health/power/dispel effects.
+            -- Indicators are exclusive with health/power/dispel/absorb effects.
             if ns._indicatorsVisible then
                 if ns._healthAnimActive then
                     if ns._stopHealthAnim then ns._stopHealthAnim() end
@@ -110,6 +110,10 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                 if ns._dispelsVisible then
                     ns._dispelsVisible = false
                     if EYE.refreshDispelEye then EYE.refreshDispelEye() end
+                end
+                if ns._absorbsPreviewVisible then
+                    ns._absorbsPreviewVisible = false
+                    if EYE.refreshAbsorbEye then EYE.refreshAbsorbEye() end
                 end
             end
             RefreshIndicatorEye()
@@ -228,7 +232,12 @@ local function BuildVisualIndicators(parent, y, W, onSection, EYE, CustomBorderO
                   end,
                   set=function(key, on, order) Save(order, key, on) end,
                   setOrder=function(keys) Save(keys) end,
-                  openOrder=picked }
+                  openOrder=picked,
+                  summaryLabel=function()
+                      local names = {}
+                      for _, k in ipairs(picked()) do names[#names + 1] = blessValues[k] end
+                      return #names > 0 and table.concat(names, ", ") or EllesmereUI.L("None")
+                  end }
             end
             -- Class exceptions: the classes that can fill each role, one list
             -- each in a popup beside this one; a class's own list replaces

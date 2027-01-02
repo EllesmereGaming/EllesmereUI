@@ -225,6 +225,9 @@ if EllesmereUI.IS_FOREVER then
     for _, id in ipairs({ 5145, 8416, 8417, 10211, 10212, 25345 }) do
         CHANNEL_TICK_DATA[id] = { ticks = 5 }
     end
+    -- Rank 1 shares its ID with retail's spell, whose tick count is another one.
+    CHANNEL_TICK_DATA[740] = { ticks = 5 }                         -- Tranquility (10s / 2s)
+    CHANNEL_TICK_DATA[755] = { ticks = 10 }                        -- Health Funnel (10s / 1s)
     -- Warlock: the rank IDs by tick count.
     local WARLOCK_TICKS = {
         [5]  = { 689, 699, 709, 7651, 11699, 11700,                -- Drain Life (5s / 1s)

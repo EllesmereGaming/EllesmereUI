@@ -1479,7 +1479,11 @@ function EAB:FinishSetup()
             for i = 1, NUM_PET_ACTION_SLOTS do
                 sig = sig .. (GetPetActionInfo(i) and "1" or "0")
             end
-            if sig ~= ns._eabPetLayoutSig then
+            -- A hidden bar whose pet reports no action at all keeps its buttons:
+            -- a fight that shows the bar could not bring them back.
+            local petFrame = barFrames["PetBar"]
+            if sig ~= ns._eabPetLayoutSig
+               and (sig ~= "p0000000000" or not petFrame or petFrame:IsVisible()) then
                 LayoutBar("PetBar")
                 self:ApplyAlwaysShowButtons("PetBar")
                 ns._eabPetLayoutSig = sig
@@ -1488,7 +1492,6 @@ function EAB:FinishSetup()
             -- Re-register the state driver so the [pet] condition is always
             -- current after a pet summon, swap, or dismissal.
             local petInfo = BAR_LOOKUP["PetBar"]
-            local petFrame = barFrames["PetBar"]
             local petS = self.db.profile.bars["PetBar"]
             -- Not while a runtime rule owns the driver (a surfacing override from
             -- the toggle keybind or the spellbook, or Hide Bar When Using
@@ -1509,9 +1512,15 @@ function EAB:FinishSetup()
             or event == "PLAYER_ENTERING_WORLD" then petAttackStopped = false end
         -- Hidden pet bar: skip entirely. The [pet] visibility driver
         -- evaluates engine-side regardless, and the show edge runs a full
-        -- reconcile pass, so nothing here can be missed.
+        -- reconcile pass. Only that pass in combat cannot show a button the
+        -- last pet left empty: with Always Show Buttons off a changed pet bar
+        -- gets its pass out of combat although the bar is hidden.
         local pf = barFrames["PetBar"]
-        if pf and not pf:IsVisible() then return end
+        if pf and not pf:IsVisible() then
+            local ps = self.db.profile.bars["PetBar"]
+            if event ~= "PET_BAR_UPDATE" or not ps or ps.alwaysShowButtons ~= false
+                or EAB.VisibilityCompat.IsNever(ps) or InCombatLockdown() then return end
+        end
         local kind = (event == "PET_BAR_UPDATE_COOLDOWN") and "cd" or "full"
         local prev = _petPendingKind
         _petPendingKind = (kind == "full" or prev == "full") and "full" or "cd"

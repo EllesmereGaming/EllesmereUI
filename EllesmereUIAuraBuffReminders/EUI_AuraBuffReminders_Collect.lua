@@ -979,7 +979,8 @@ local specialsActive = EABR.SectionShows(EABR.SpecialsWhere(co, specialFields an
     ---------------------------------------------------------------------------
     if not inCombat and playerClass == "DEATHKNIGHT" then
         local co3 = db.profile.consumables
-        if co3 and co3.enabled and co3.enabled.runeforge ~= false then
+        if co3 and co3.enabled and co3.enabled.runeforge ~= false
+           and EABR.SectionShows(co3.deathKnightWhereToShow, inInstance) then
             local needsRune = false
             for i = 1, 2 do
                 local slot = (i == 1) and 16 or 17

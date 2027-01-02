@@ -276,7 +276,7 @@ local function SkinCheckbox(cb)
     local tick = boxF:CreateTexture(nil, "OVERLAY")
     tick:SetPoint("TOPLEFT", 3, -3)
     tick:SetPoint("BOTTOMRIGHT", -3, 3)
-    tick:SetColorTexture(Theme.accR, Theme.accG, Theme.accB, 1)
+    WSkin.AccentTick(tick)
     local wash = SolidTex(boxF, "ARTWORK", 1, 1, 1, 0.1)
     wash:SetAllPoints(boxF)
     wash:Hide()
@@ -486,7 +486,8 @@ end
 
 -- Left category rail button (GroupFinderGroupButtonTemplate): keep the icon,
 -- flatten the rest, add a selected-state accent border. opts.keepRing spares
--- the icon's ring border (PvP rail keeps it per user; D&R strips it).
+-- the icon's ring border (PvP rail keeps it per user; D&R strips it); opts.grow
+-- is how much taller the button gets (12).
 -- Re-apply a rail button's converted anchors from its stored spec. Chained
 -- buttons hang off the previous button; the chain root pins to the rail wash.
 local function ApplyRailAnchors(btn)
@@ -518,7 +519,7 @@ local function SkinCategoryButton(btn, opts)
         local wash = pd and pd.leftWash
         if h and h > 10 and wash and btn:GetTop() and wash:GetTop() then
             d.railWide = true
-            btn:SetHeight(h + 12)
+            btn:SetHeight(h + (opts and opts.grow or 12))
             local p, rel, rp, x, y = btn:GetPoint(1)
             if p and rel and FFD[rel] and FFD[rel].isRail then
                 d.railAnchors = { rel = rel, y = (y or 0) + 10 }
@@ -838,6 +839,10 @@ local function Skin_LFGList()
         SkinPanel(SP, { noBg = true, noBorder = true })
         if SP.ResultsInset then FadeInset(SP.ResultsInset) end
         if SP.SearchBox then SkinEditBox(SP.SearchBox) end
+        -- The suggestions under the search box, and the button a search with no
+        -- result offers.
+        SkinPanel(SP.AutoCompleteFrame)
+        if SP.ScrollBox then SkinButton(SP.ScrollBox.StartGroupButton) end
         if SP.FilterButton then SkinButton(SP.FilterButton) end
         if SP.RefreshButton then WSkin.RefreshGlyph(SP.RefreshButton) end
         if SP.BackButton then SkinButton(SP.BackButton) end
@@ -1144,7 +1149,7 @@ end
 
 local function UpdatePVPCategorySelection()
     local sel = ResolveRailSelection(PVPCategoryButton, _pvpSel, _G.PVPQueueFrame)
-    for i = 1, 4 do
+    for i = 1, 5 do
         local btn = PVPCategoryButton(i)
         local d = btn and FFD[btn]
         if d and d.selWash then
@@ -1279,9 +1284,13 @@ local function Skin_PVP()
     local pq = _G.PVPQueueFrame
     if pq then
         SkinPanel(pq, { noBg = true, noBorder = true })
-        for i = 1, 4 do
+        -- The fifth shows only while a Plunderstorm event runs; five cards grow
+        -- a little less, so that the last one still ends inside the rail.
+        local five = PVPCategoryButton(5)
+        local grow = five and five:IsShown() and 10 or 12
+        for i = 1, 5 do
             local b = PVPCategoryButton(i)
-            if b then SkinCategoryButton(b, { keepRing = true, onSelect = UpdatePVPCategorySelection }) end
+            if b and b:IsShown() then SkinCategoryButton(b, { keepRing = true, onSelect = UpdatePVPCategorySelection, grow = grow }) end
         end
         UpdatePVPCategorySelection()
     end
@@ -1422,9 +1431,9 @@ end
 
 -- REMEMBER SIGN-UP ROLES ------------------------------------------------------
 -- Persists the Tank/Healer/DPS checkboxes you last applied with and restores
--- them when the sign-up dialog opens (intersected with the roles your spec can
--- actually fill, so it never checks an impossible role). Pure clean widget
--- state; reads/writes no search-result data.
+-- them when the same character opens the sign-up dialog again (intersected with
+-- the roles your spec can actually fill, so it never checks an impossible
+-- role). Pure clean widget state; reads/writes no search-result data.
 local _restoringRoles = false
 
 local function RememberRolesOn()
@@ -1446,6 +1455,7 @@ local function SaveAppRoles(dialog)
         tank    = tank,
         healer  = healer,
         damager = damager,
+        char    = EllesmereUI.CharGUID(),
     }
 end
 
@@ -1456,16 +1466,22 @@ local function RestoreAppRoles(dialog)
     _restoringRoles = true
     pcall(function()
         local saved = EllesmereUIDB.lfgSavedRoles
-        local function apply(btn, want)
-            local cb = btn and btn.CheckButton
-            if cb and cb:IsEnabled() then cb:SetChecked(want and true or false) end
+        -- Ticked on another character: this one keeps the game's own choice,
+        -- which Quick Signup would confirm unseen.
+        if saved.char ~= EllesmereUI.CharGUID() then return end
+        -- Blizzard hides the buttons of the roles this character cannot fill.
+        local function usable(btn)
+            return btn and btn:IsShown() and btn.CheckButton and btn.CheckButton:IsEnabled()
         end
-        apply(dialog.TankButton, saved.tank)
-        apply(dialog.HealerButton, saved.healer)
-        apply(dialog.DamagerButton, saved.damager)
-        -- Re-run Blizzard's role update so the Sign Up button reflects our
-        -- restored selection. The reentry guard stops our own hook recursing.
-        if LFGListApplicationDialog_UpdateRoles then LFGListApplicationDialog_UpdateRoles(dialog) end
+        local tank, healer, damager = usable(dialog.TankButton), usable(dialog.HealerButton), usable(dialog.DamagerButton)
+        -- None of the saved roles fits this character: the game's own choice stays.
+        if not ((tank and saved.tank) or (healer and saved.healer) or (damager and saved.damager)) then return end
+        if tank then dialog.TankButton.CheckButton:SetChecked(saved.tank) end
+        if healer then dialog.HealerButton.CheckButton:SetChecked(saved.healer) end
+        if damager then dialog.DamagerButton.CheckButton:SetChecked(saved.damager) end
+        -- The Sign Up button follows the ticks. Never Blizzard's whole role
+        -- update: it writes the game's stored roles over them.
+        LFGListApplicationDialog_UpdateValidState(dialog)
     end)
     _restoringRoles = false
 end
@@ -1499,12 +1515,11 @@ end
 -- Raids); both anchor near the same default screen position, so opening one while the
 -- other is open overlaps them. Any addon that docks its own panel to PVEFrame's edge
 -- is unaware of CharacterFrame, so that panel gets partially covered by CharacterFrame
--- in turn. PVEFrame is PROTECTED (it parents the LFGList
--- applicant viewer, which throws on tainted secret-value comparisons -- see
--- EllesmereUIQoL_Shifter.lua's SecureSetPoint), so it is never repositioned here;
--- CharacterFrame docks beside PVEFrame instead. It is not protected by itself, but
--- becomes so when another addon parents a secure frame to it: such a sheet is moved
--- out of combat only. Reading
+-- in turn. PVEFrame is PROTECTED (it parents the LFGList applicant viewer, which
+-- throws on tainted secret-value comparisons -- see EllesmereUIQoL_Shifter.lua's
+-- SecureSetPoint), so it is never repositioned here; CharacterFrame docks beside
+-- PVEFrame instead. It is not protected by itself, but becomes so when another addon
+-- parents a secure frame to it: such a sheet is moved out of combat only. Reading
 -- PVEFrame's position does not taint it -- only writing to it would. Independent of
 -- reskinLFGMenu: a positioning fix, not part of the skin.
 local PVE_DOCK_MARGIN = 4
@@ -1675,7 +1690,7 @@ local function InstallPVEDockHooks()
 
     -- Direct everywhere: DockCharacterFrame already no-ops safely if either frame isn't
     -- shown yet, so there's no unsettled-state risk to defer for, and
-    -- FindOutermostFrame is cheap now (named lookups, not a frame scan). Deferring a
+    -- FindOutermostEdge is cheap now (named lookups, not a frame scan). Deferring a
     -- SetPoint-triggered re-dock to next frame (e.g. if Blizzard's layout system
     -- repositions CharacterFrame again after it's already rendering) is exactly what
     -- shows one frame at the wrong position before snapping into place. Blizzard's

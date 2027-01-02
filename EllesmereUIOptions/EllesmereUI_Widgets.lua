@@ -572,7 +572,8 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             if sn and sn.onSelect then sn.onSelect(v) else _r(v) end
         end
         setValue = function(...)
-            local u = EllesmereUI._UndoBegin(ddBtn, getValue, childSubs and Replay or _r, "dropdown", values)
+            -- _undoDeep: a cog row's own undoDeep.
+            local u = EllesmereUI._UndoBegin(ddBtn, getValue, childSubs and Replay or _r, "dropdown", values, nil, ddBtn._undoDeep)
             -- Spec Overrides auto-capture (see BuildToggleControl): dropdown button sits inside the host slot's region.
             local snap = EllesmereUI._SOAttribution(ddBtn)
             -- The slot's Apply to link stays a few seconds after the pick (read before

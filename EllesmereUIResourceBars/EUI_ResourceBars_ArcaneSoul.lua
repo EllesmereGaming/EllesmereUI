@@ -12,9 +12,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- Fire tracks the live Combustion aura (190319), then the Hyperthermia aura
 -- (383874). Neither countdown depends on predicting Combustion's duration.
 --
--- Hidden one-slot aura
--- containers on the player (includeSpellIDs -- helpful-on-self passes the
--- identity gate regardless of secrecy) whose slot subtrees ARE the display:
+-- Hidden one-slot aura containers on the player (includeSpellIDs --
+-- helpful-on-self passes the identity gate regardless of secrecy) whose slot
+-- subtrees ARE the display:
 -- the button shows only while its aura is up, and a bound FontString renders
 -- the countdown through a NumericRuleFormatter evaluated C-side. Exact in
 -- restricted content, and zero Lua per frame -- no OnUpdate, no polling, no
@@ -69,17 +69,18 @@ local FOREVER         = EllesmereUI.IS_FOREVER == true
 
 local DEFAULT_POS = { point = "CENTER", relPoint = "CENTER", x = 0, y = -150 }
 
--- The two Sunfury specs share profile.arcaneSoul settings.
+-- The two Sunfury specs share profile.arcaneSoul settings. words: the countdown in
+-- GCDs, in tenths of a second, and the helper's name.
 local VARIANTS = {
     arcane = {
         key = "arcane", specID = ARCANE_SPEC_ID,
         enabledKey = "enabled",
-        title = "Arcane Soul", preCount = "Soul in %d", preTenths = "Soul in %.1f",
+        words = function() return EllesmereUI.L("Soul in %d"), EllesmereUI.L("Soul in %.1f"), EllesmereUI.L("Arcane Soul") end,
     },
     fire = {
         key = "fire", specID = FIRE_SPEC_ID,
         enabledKey = "fireEnabled",
-        title = "Hyperthermia", preCount = "Hyper in %d", preTenths = "Hyper in %.1f",
+        words = function() return EllesmereUI.L("Hyper in %d"), EllesmereUI.L("Hyper in %.1f"), EllesmereUI.L("Hyperthermia") end,
     },
 }
 local VARIANT_ORDER = { VARIANTS.arcane, VARIANTS.fire }
@@ -405,8 +406,7 @@ local function PreFormatter(variant, mode, thr, gcd)
 
     local Up   = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up
     local Down = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Down
-    local inCount = EllesmereUI.L(variant.preCount)
-    local inTenths = EllesmereUI.L(variant.preTenths)
+    local inCount, inTenths = variant.words()
     local attempts
     if mode == "gcd" then
         attempts = {
@@ -735,9 +735,9 @@ local function ApplySettings()
     ApplyPosition()
 end
 
--- Builds every phase the gate wants that has no container yet; a phase
--- turned on later (the other spec's helper) is built by
--- the next EnsureBuilt. Containers are never torn down: an unwanted one hides.
+-- Builds every phase the gate wants that has no container yet; a phase turned
+-- on later (the other spec's helper) is built by the next EnsureBuilt.
+-- Containers are never torn down: an unwanted one hides.
 local function Build()
     local AK = EllesmereUI.AuraKit
     if not AK then return end
@@ -747,7 +747,6 @@ local function Build()
     for key in pairs(S.ph) do
         if PhaseWanted(key) then BuildPhase(key) end
     end
-
 end
 
 local function NeedsBuild()
@@ -800,9 +799,9 @@ local function StyleSample(fs)
         fs._asStamp = stamp
     end
     fs:SetTextColor(PreColor())
-    fs:SetText(mode == "gcd" and string.format(EllesmereUI.L(v.preCount), 3)
-        or string.format(EllesmereUI.L(v.preTenths), 3.2))
-    return size, changed, EllesmereUI.L(v.title)
+    local inCount, inTenths, title = v.words()
+    fs:SetText(mode == "gcd" and string.format(inCount, 3) or string.format(inTenths, 3.2))
+    return size, changed, title
 end
 _G._ERB_StyleArcaneSoulSample = StyleSample
 
@@ -852,11 +851,11 @@ local function DemoText(fs, t, gcd)
     local r, g, b
     if t < thr then
         local left = math.min(thr - t, thr - 0.01)
-        local v = DemoVariant()
+        local inCount, inTenths = DemoVariant().words()
         if PhaseMode("pre") == "gcd" then
-            fs:SetFormattedText(EllesmereUI.L(v.preCount), DemoGcdCount(left, gcd))
+            fs:SetFormattedText(inCount, DemoGcdCount(left, gcd))
         else
-            fs:SetFormattedText(EllesmereUI.L(v.preTenths), math.floor(left * 10) / 10)
+            fs:SetFormattedText(inTenths, math.floor(left * 10) / 10)
         end
         r, g, b = PreColor()
     else
@@ -950,6 +949,20 @@ end
 --  Combustion cast, which is where the GCD length is worth re-reading.
 -------------------------------------------------------------------------------
 
+local applyPending
+local function RunPendingApply()
+    applyPending = nil
+    ns.AS_Apply()
+end
+
+-- Talent/loadout changes fire in a burst (a loadout swap applies many nodes at
+-- once); coalesce into one gate re-evaluation.
+local function ScheduleApply()
+    if applyPending then return end
+    applyPending = true
+    C_Timer.After(0.1, RunPendingApply)
+end
+
 local function OnGateEvent(_, event, _, _, spellID)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if not CAST_IDS[spellID] then return end
@@ -965,7 +978,7 @@ local function OnGateEvent(_, event, _, _, spellID)
         BindAllPhases()
         return
     end
-    if ns.AS_Apply then ns.AS_Apply() end
+    ScheduleApply()
 end
 
 local function EnsureGateEvents()
@@ -1061,17 +1074,18 @@ function ns.AS_Apply()
         end
         if S.removeLift then
             S.removeLift()
-            S.removeLift = nil
+            S.removeLift, S.liftHooked = nil, nil
         end
         DropGateEvents()
         Park()
         return
     end
-    if not S.unlockHooked and EllesmereUI.RegisterUnlockModeListener then
+    if not S.unlockHooked then
         S.unlockHooked = true
         EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
     end
-    if not S.removeLift and EllesmereUI.AuraKit.OnRestrictionLift then
+    if not S.liftHooked then
+        S.liftHooked = true
         S.removeLift = EllesmereUI.AuraKit.OnRestrictionLift(OnRestrictionLift)
     end
     EnsureGateEvents()
@@ -1095,6 +1109,13 @@ function ns.AS_Apply()
     Activate()
 end
 
+-- Applied a frame later, once: a rebuild hides and shows the watcher in one
+-- pass, and Compare Profiles' peek builds the header under the other profile.
+local function ApplyDemoState()
+    S.demoPending = nil
+    if SyncDemo() then ns.AS_Apply() end
+end
+
 _G._ERB_ArcaneSoulScreenDemo = function(owner, on)
     if on then
         S.demoOwner = owner
@@ -1103,7 +1124,10 @@ _G._ERB_ArcaneSoulScreenDemo = function(owner, on)
     else
         return
     end
-    if SyncDemo() and ns.AS_Apply then ns.AS_Apply() end
+    if not S.demoPending then
+        S.demoPending = true
+        C_Timer.After(0, ApplyDemoState)
+    end
 end
 
 -------------------------------------------------------------------------------

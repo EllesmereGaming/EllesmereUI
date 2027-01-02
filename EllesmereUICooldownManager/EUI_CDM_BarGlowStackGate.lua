@@ -346,10 +346,11 @@ local function Watch(on)
     if ns.CdmHideWatch then ns.CdmHideWatch("barGlowStackGate", on and OnHideEdge or nil) end
 end
 
--- SetupOverlays (every bind, and with nil while Bar Glows is off): the bound
--- At Stacks entries (entry.spellID, stackOperator, stackThreshold, read as
--- UpdateOverlayVisuals reads them).
-function ns.BarGlowStackGate_Set(list)
+-- SetupOverlays (and with nil while Bar Glows is off) and the rebind after a bar
+-- change: the bound At Stacks entries (entry.spellID, stackOperator,
+-- stackThreshold, read as UpdateOverlayVisuals reads them). keep (the rebind): an
+-- entry not in the list stays wanted.
+function ns.BarGlowStackGate_Set(list, keep)
     local n = list and #list or 0
     if n == 0 and not next(wants) and not next(gates) then return end
     for i = 1, n do
@@ -368,7 +369,7 @@ function ns.BarGlowStackGate_Set(list)
         end
     end
     for gkey, w in pairs(wants) do
-        if w.seen then w.seen = nil else wants[gkey] = nil end
+        if w.seen then w.seen = nil elseif not keep then wants[gkey] = nil end
     end
     Watch(next(wants) ~= nil)
     JudgeAll(true)

@@ -1251,11 +1251,11 @@ local function ShowMovementSlot(index, cdInfo, spellEntry, duration)
         -- shows while the spell is unavailable), text_d is the bare number; the
         -- legacy "text" value keeps the old default's duration-first order.
         if displayMode == "text_nd" then
-            fmtStr = "No " .. escapedName .. " " .. precFmt
+            fmtStr = EllesmereUI.L("No ") .. escapedName .. " " .. precFmt
         elseif displayMode == "text_d" then
             fmtStr = precFmt
         else
-            fmtStr = precFmt .. " No " .. escapedName
+            fmtStr = precFmt .. " " .. EllesmereUI.L("No ") .. escapedName
         end
         spellEntry._maFmt, spellEntry._maFmtMode = fmtStr, displayMode
         spellEntry._maFmtPrec, spellEntry._maFmtName = precision, spellName
@@ -1408,7 +1408,7 @@ local function ShowMovementSlot(index, cdInfo, spellEntry, duration)
             -- Icon mode with no icon falls back to text, so it needs the same
             -- guard as the text branch below.
             if not showRemaining then
-                slot.text:SetText("No " .. spellName)
+                slot.text:SetText(EllesmereUI.L("No ") .. spellName)
                 if fromDuration and ShowEngineCountdown(slot, displayMode, duration) then
                     slot._maKind = "engine"
                 end
@@ -1478,7 +1478,7 @@ local function ShowMovementSlot(index, cdInfo, spellEntry, duration)
             -- both producers and drops the fragile type() test with it.
             -- text_d shows only the number, so the label stays empty and the
             -- engine countdown is centred on the slot instead of beside it.
-            slot.text:SetText(displayMode == "text_d" and "" or ("No " .. spellName))
+            slot.text:SetText(displayMode == "text_d" and "" or (EllesmereUI.L("No ") .. spellName))
             -- The number Lua cannot format, drawn by the engine.
             if fromDuration and ShowEngineCountdown(slot, displayMode, duration) then
                 slot._maKind = "engine"
@@ -1976,11 +1976,11 @@ local function ApplyMovementFrame()
     local pos = ma.pos
     if pos and pos.point then
         movementFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
-        movementFrame:SetSize(pos.width or 200, pos.height or 40)
     else
         movementFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 50)
-        movementFrame:SetSize(200, 40)
     end
+    -- A size set in Unlock Mode can stand without a position.
+    movementFrame:SetSize(pos and pos.width or 200, pos and pos.height or 40)
     for _, slot in ipairs(displayPool) do StyleSlot(slot) end
     if MovementEnabled() and not (EllesmereUI._unlockActive) then CheckMovementCooldown() end
 end
@@ -2178,7 +2178,10 @@ local function UpdateTimeSpiralCountdown()
     local remaining = 10 - (GetTime() - timeSpiralActiveTime)
     if remaining > 0 then
         local fmtStr = (ma.tsTextFormat or "FREE MOVEMENT\\n%.1f"):gsub("\\n", "\n")
-        timeSpiralText:SetFormattedText(fmtStr, remaining)
+        -- A typed "%" that makes no number format shows as typed.
+        if not pcall(timeSpiralText.SetFormattedText, timeSpiralText, fmtStr, remaining) then
+            timeSpiralText:SetText(fmtStr)
+        end
         timeSpiralFrame:Show()
         timeSpiralCountdownTimer = C_Timer.NewTimer(0.1, UpdateTimeSpiralCountdown)
     else
@@ -2205,11 +2208,11 @@ local function ApplyTimeSpiralFrame()
     local pos = ma.tsPos
     if pos and pos.point then
         timeSpiralFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
-        timeSpiralFrame:SetSize(pos.width or 200, pos.height or 40)
     else
         timeSpiralFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
-        timeSpiralFrame:SetSize(200, 40)
     end
+    -- A size set in Unlock Mode can stand without a position.
+    timeSpiralFrame:SetSize(pos and pos.width or 200, pos and pos.height or 40)
     local fontPath, outline = AlertFontPath(), AlertFontOutline()
     local fontSize = math.max(10, math.min(72, math.floor(timeSpiralFrame:GetHeight() * 0.55)))
     if not timeSpiralText:SetFont(fontPath, fontSize, outline) then timeSpiralText:SetFont(FALLBACK_FONT, fontSize, outline) end
@@ -2303,11 +2306,11 @@ local function ApplyGatewayFrame()
     local pos = ma.gwPos
     if pos and pos.point then
         gatewayFrame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
-        gatewayFrame:SetSize(pos.width or 200, pos.height or 40)
     else
         gatewayFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 150)
-        gatewayFrame:SetSize(200, 40)
     end
+    -- A size set in Unlock Mode can stand without a position.
+    gatewayFrame:SetSize(pos and pos.width or 200, pos and pos.height or 40)
     local fontPath, outline = AlertFontPath(), AlertFontOutline()
     local fontSize = math.max(10, math.min(72, math.floor(gatewayFrame:GetHeight() * 0.55)))
     if not gatewayText:SetFont(fontPath, fontSize, outline) then gatewayText:SetFont(FALLBACK_FONT, fontSize, outline) end

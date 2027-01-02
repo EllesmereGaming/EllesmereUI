@@ -1213,6 +1213,8 @@ local function StyleIcon(b)
         Gate.SizeStep(b.step, sSize + ICON_GAP, cw)
         local ef, ep = Gate.AnchorStep(b.step, wrap, leftward and "RIGHT" or "LEFT", 0, leftward)
         b.endFill, b.endPoint = ef, ep
+        -- Its end may have moved: the element after it is hung again (LayoutPlate).
+        b.endGen = (b.endGen or 0) + 1
         b.rowEnd:SetSize(1, cw)
         b.rowEnd:ClearAllPoints()
         b.rowEnd:SetPoint(leftward and "LEFT" or "RIGHT", ef, ep, 0, 0)
@@ -3469,6 +3471,12 @@ local function RestyleLive()
         end
     end
     Ghosts.Restyle()
+    -- Every row linked again now that all its elements have their new ends: an
+    -- icon was placed above by the end its neighbor had then. A plate with a
+    -- rail is laid out by the rail's own pass.
+    for unit in pairs(onPlate) do
+        if not Rails.railOf[unit] then LayoutPlate(unit) end
+    end
     Rails.Restyle()
 end
 

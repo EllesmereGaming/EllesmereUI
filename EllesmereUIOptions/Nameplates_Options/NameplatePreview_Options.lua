@@ -982,16 +982,20 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
         MAX_POSSIBLE = 10,
         FILL_FRAC = 0.70,
         DEFAULT_COLOR = { 1.00, 0.84, 0.30 },
-        CLASS_MAP = {
+        CLASS_MAP = {  -- as the plates' CLASS_POWER_MAP, less Arms (drawn only with Resource Bars on)
             ROGUE   = { Enum.PowerType.ComboPoints,   5 },
-            DRUID   = { Enum.PowerType.ComboPoints,   5 },
+            DRUID   = { [103] = { Enum.PowerType.ComboPoints, 5 },
+                        [105] = { Enum.PowerType.ComboPoints, 5 } },
             PALADIN = { Enum.PowerType.HolyPower,     5 },
             MONK    = { [268] = { "BREWMASTER_STAGGER", 1 },
                         [269] = { Enum.PowerType.Chi, 5 } },
             WARLOCK = { Enum.PowerType.SoulShards,     5 },
-            MAGE    = { Enum.PowerType.ArcaneCharges,  4 },
+            MAGE    = { [62] = { Enum.PowerType.ArcaneCharges, 4 },
+                        [64] = { "ICICLES", 5 } },
+            PRIEST  = { [258] = { "INSANITY_BAR", 1 } },
             EVOKER  = { Enum.PowerType.Essence,        5 },
-            DEMONHUNTER = { [581] = { "SOUL_FRAGMENTS_VENGEANCE", 6 } },
+            DEMONHUNTER = { [581] = { "SOUL_FRAGMENTS_VENGEANCE", 6 },
+                            [1480] = { "SOUL_FRAGMENTS_DEVOURER", 1 } },
             SHAMAN  = { [263] = { "MAELSTROM_WEAPON", 10 } },
             HUNTER  = { [255] = { "TIP_OF_THE_SPEAR", 3 } },
             WARRIOR = { [72]  = { "WHIRLWIND_STACKS", 4 } },
@@ -2235,6 +2239,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
 
         -- Helper: position a health-related element in a bar slot
         local function PlaceHealthInBar(element, anchor, point, xOff, yOff, fontSize, cr, cg, cb, slotKey)
+            if element == "none" then return end  -- an empty slot styles no other slot's text
             yOff = yOff or 0
             local namesUnit
             local dec = slotKey and DBVal(slotKey .. "PctDecimal") == true
@@ -3166,7 +3171,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             -- so previewing the rest would promise pips that never appear.
             if EllesmereUI.IS_FOREVER then
                 cpInfo = (playerClass == "ROGUE" or playerClass == "DRUID")
-                    and CP.CLASS_MAP[playerClass] or nil
+                    and CP.CLASS_MAP.ROGUE or nil
             end
             local cpMax = 0
             if cpInfo then
@@ -3179,7 +3184,8 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 if cpInfo then
                     cpResourceName = type(cpInfo[1]) == "string" and cpInfo[1] or nil
                     if type(cpInfo[1]) == "string" then
-                        if cpInfo[1] == "BREWMASTER_STAGGER" then
+                        if cpInfo[1] == "BREWMASTER_STAGGER" or cpInfo[1] == "INSANITY_BAR"
+                            or cpInfo[1] == "SOUL_FRAGMENTS_DEVOURER" then
                             cpIsBarType = true
                             cpMax = 1
                         elseif cpInfo[1] == "SOUL_FRAGMENTS_VENGEANCE" then
@@ -3214,7 +3220,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
             local cpBgCol = (DB() and DB().classPowerBgColor) or defaults.classPowerBgColor
 
             if cpIsBarType then
-                -- Bar-type preview (stagger): single StatusBar
+                -- Bar-type preview (stagger, insanity, a Devourer's fragments): single StatusBar
                 for i = 1, CP.MAX_POSSIBLE do
                     CP.pips[i]:Hide()
                     if CP.pips[i]._bg then CP.pips[i]._bg:Hide() end
@@ -3249,7 +3255,11 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                     Snap(cpXOff), Snap(yDir * cpYShown))
                 bar:SetMinMaxValues(0, 100)
                 bar:SetValue(45)  -- preview at 45% (moderate stagger)
-                bar:SetStatusBarColor(1.0, 0.85, 0.2, 1)  -- yellow for preview
+                if cpResourceName == "BREWMASTER_STAGGER" then
+                    bar:SetStatusBarColor(1.0, 0.85, 0.2, 1)  -- yellow for preview
+                else
+                    bar:SetStatusBarColor(cpColor[1], cpColor[2], cpColor[3], 1)
+                end
                 bar._bg:SetColorTexture(cpBgCol.r, cpBgCol.g, cpBgCol.b, cpBgCol.a)
                 bar:Show()
 
@@ -3273,6 +3283,7 @@ local function BuildNameplatePreview(parent, parentW, mode, standalone, profileS
                 local cpPos   = DBVal("classPowerPos") or defaults.classPowerPos
                 local cpGap   = DBVal("classPowerGap") or defaults.classPowerGap
                 local cpShape     = DBVal("classPowerShape") or defaults.classPowerShape
+                if cpResourceName == "SOUL_FRAGMENTS_VENGEANCE" then cpShape = "rectangle" end  -- as live
                 local cpBorderOn  = DBVal("classPowerBorder") == true
                 local cpBorderCol = (DB() and DB().classPowerBorderColor) or defaults.classPowerBorderColor
                 -- Thickness in screen pixels, as on the real plates (Snap rounds to UI units).

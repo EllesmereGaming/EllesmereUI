@@ -116,7 +116,9 @@ end
 
 local function InstallAutoQuests()
     local autoFrame = CreateFrame("Frame")
-    local autoPreventNPCGUID = nil
+    -- Prevent Multi: the quests of the last choice left to the player, by quest ID.
+    -- Never the giver's GUID, which the game can hide in an instance.
+    local choice = {}
     -- Deliberately NOT enrolled in EQT._eventFrames, so the raid/arena/M+
     -- suspension leaves it alone. That suspension exists to stop skin and
     -- layout work while the tracker is hidden; this frame does neither, it
@@ -156,14 +158,14 @@ local function InstallAutoQuests()
                         end
                     end
                     if available and #available > 0 then
-                        local npcGUID = UnitGUID("npc")
                         if Cfg("autoAcceptPreventMulti") then
                             if #available > 1 then
-                                autoPreventNPCGUID = npcGUID
-                            end
-                            if autoPreventNPCGUID == npcGUID then
-                                -- do nothing; let user pick manually
-                            elseif available[1].questID then
+                                -- let user pick manually
+                                wipe(choice)
+                                for _, quest in ipairs(available) do
+                                    if quest.questID then choice[quest.questID] = true end
+                                end
+                            elseif available[1].questID and not choice[available[1].questID] then
                                 C_GossipInfo.SelectAvailableQuest(available[1].questID)
                                 return
                             end
@@ -198,21 +200,23 @@ local function InstallAutoQuests()
                 end
             end
             if Cfg("autoAccept") and ShiftAllows("autoAccept") then
-                local first, count = nil, 0
+                local first, firstID, count = nil, nil, 0
                 for i = 1, GetNumAvailableQuests() do
                     local isTrivial, _, _, _, questID = GetAvailableQuestInfo(i)
                     if not IsIgnoredQuest(questID, isTrivial) and not (questID and turnIns[questID]) then
                         count = count + 1
-                        first = first or i
+                        if not first then first, firstID = i, questID end
                     end
                 end
                 if first then
                     if Cfg("autoAcceptPreventMulti") then
-                        local npcGUID = UnitGUID("npc")
                         if count > 1 then
-                            autoPreventNPCGUID = npcGUID
-                        end
-                        if autoPreventNPCGUID ~= npcGUID then
+                            wipe(choice)
+                            for i = 1, GetNumAvailableQuests() do
+                                local questID = select(5, GetAvailableQuestInfo(i))
+                                if questID then choice[questID] = true end
+                            end
+                        elseif not (firstID and choice[firstID]) then
                             SelectAvailableQuest(first)
                         end
                     else

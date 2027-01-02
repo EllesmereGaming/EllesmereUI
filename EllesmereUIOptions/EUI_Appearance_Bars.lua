@@ -235,9 +235,10 @@ do
         apply = function(u, side)
             Write(u, side, false)
             EllesmereUI.RefreshDarkMode()
-            if EllesmereUI.Conditions_Recheck then EllesmereUI.Conditions_Recheck() end
-            -- After the switch: each value lands with the owner it had.
-            if u.held then Write(u, side, true) end
+            EllesmereUI.Conditions_Recheck()
+            -- After the switch: each value lands with the owner it had. Another
+            -- override in effect by now (the group changed since) owns none of them.
+            if u.held and EllesmereUI.Conditions_AppliedGid() == u.gid[side] then Write(u, side, true) end
         end,
     }
 end

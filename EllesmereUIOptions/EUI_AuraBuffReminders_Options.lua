@@ -34,6 +34,7 @@ local SECTION_ROGUE        = "ROGUE POISONS"
 local SECTION_PALADIN      = "PALADIN RITES"
 local SECTION_SHAMAN       = "SHAMAN IMBUES & SHIELDS"
 local SECTION_WARLOCK      = "WARLOCK"
+local SECTION_DEATHKNIGHT  = "DEATH KNIGHT"
 local SPECIAL_WHERE_TIP    = "Rested areas always stay hidden."
 
 -- The DISPLAY section's look picks over a display table d. Its rows and the
@@ -759,6 +760,7 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
     local function CWarlockWhere() local c = CDB(); if not c then return nil end; c.warlockWhereToShow = c.warlockWhereToShow or {}; return c.warlockWhereToShow end
+    local function CDeathKnightWhere() local c = CDB(); if not c then return nil end; c.deathKnightWhereToShow = c.deathKnightWhereToShow or {}; return c.deathKnightWhereToShow end
     local function FWhere() local f = FDB(); if not f then return nil end; f.whereToShow = f.whereToShow or {}; return f.whereToShow end
     local function FSelfWhere() local f = FDB(); if not f then return nil end; f.selfWhereToShow = f.selfWhereToShow or {}; return f.selfWhereToShow end
     local function RShowWhen() local r = RDB(); if not r then return nil end; r.showWhen = r.showWhen or {}; return r.showWhen end
@@ -2048,7 +2050,7 @@ initFrame:SetScript("OnEvent", function(self)
                   setValue=function(v)
                       local d = DDB(); if not d then return end; d.iconSpacing = v
                       RefreshAll()
-                      RelayoutPreviewIcons()
+                      UpdatePreviewHeader()
                   end }
             );  y = y - h
             EllesmereUI.BuildInlineCog(growRow._leftRegion, {
@@ -2565,8 +2567,9 @@ initFrame:SetScript("OnEvent", function(self)
 
         -----------------------------------------------------------------------
         --  WoW Forever sections: on that client the rest of the page.
-        --  SELF BUFFS: Mage Armors or Class Buffs | Weapon Imbues, Gathering
-        --  Tracking | Find Treasure, then the custom spells and spell groups.
+        --  SELF BUFFS: Mage Armors or Class Buffs | Weapon Imbues, Demonic
+        --  Sacrifice or Stance, Gathering Tracking | Find Treasure, then the custom
+        --  spells and spell groups.
         --  CONSUMABLES: Camp Benefits | Sleeping Bag, Well Fed | Arcane Censer,
         --  Scrolls and Elixirs | Weapon Stones and Oils. The retail sections
         --  below never build.
@@ -2680,6 +2683,18 @@ initFrame:SetScript("OnEvent", function(self)
                     end }
                 sacrificeIdx = #selfSlots
             end
+            local stanceIdx
+            if class == "WARRIOR" then
+                selfSlots[#selfSlots + 1] = { type="toggle", text="Stance",
+                    tooltip="Arms: Battle, Fury: Berserker, Protection: Defensive. Also shows in combat.",
+                    getValue=function() local f = FDB(); return f and f.stance == true end,
+                    setValue=function(v)
+                        local f = FDB(); if not f then return end; f.stance = v
+                        RefreshAll()
+                        EllesmereUI:RefreshPage()
+                    end }
+                stanceIdx = #selfSlots
+            end
             selfSlots[#selfSlots + 1] = { type="toggle", text="Gathering Tracking",
                 getValue=function() local f = FDB(); return f and f.gather == true end,
                 setValue=function(v)
@@ -2695,15 +2710,6 @@ initFrame:SetScript("OnEvent", function(self)
                     local f = FDB(); if not f then return end; f.treasure = v
                     RefreshAll()
                 end }
-            if class == "WARRIOR" then
-                selfSlots[#selfSlots + 1] = { type="toggle", text="Stance",
-                    tooltip="Arms: Battle, Fury: Berserker, Protection: Defensive. Also shows in combat.",
-                    getValue=function() local f = FDB(); return f and f.stance == true end,
-                    setValue=function(v)
-                        local f = FDB(); if not f then return end; f.stance = v
-                        RefreshAll()
-                    end }
-            end
             local selfRegions = {}
             for i = 1, #selfSlots, 2 do
                 local row
@@ -2740,6 +2746,19 @@ initFrame:SetScript("OnEvent", function(self)
                           order={ "auto", "imp", "voidwalker", "succubus", "felhunter" },
                           get=function() local f = FDB(); return f and f.sacrificeDemon or "auto" end,
                           set=function(v) local f = FDB(); if f then f.sacrificeDemon = v ~= "auto" and v or nil; RefreshAll() end end },
+                    },
+                })
+            end
+            if stanceIdx then
+                EllesmereUI.BuildInlineCog(selfRegions[stanceIdx], {
+                    title = "Stance",
+                    disabled = function() local f = FDB(); return not (f and f.stance == true) end,
+                    disabledTooltip = "Stance",
+                    rows = {
+                        { type="toggle", label="Use Reminder Sound",
+                          tooltip="Plays this section's Reminder Sound when the icon appears, also in combat.",
+                          get=function() local f = FDB(); return f and f.stanceSound == true end,
+                          set=function(v) local f = FDB(); if f then f.stanceSound = v; RefreshAll() end end },
                     },
                 })
             end
@@ -3137,6 +3156,27 @@ initFrame:SetScript("OnEvent", function(self)
             end, _gridCellRefs)
             y = y - h
         end
+
+        _, h = W:Spacer(parent, y, 10);  y = y - h
+
+        -----------------------------------------------------------------------
+        --  DEATH KNIGHT sub-section
+        -----------------------------------------------------------------------
+        _, h = W:SectionHeader(parent, SECTION_DEATHKNIGHT, y);  y = y - h
+
+        local dkRow
+        dkRow, h = SectionControlRow(parent, y, {
+            whereStore = CDeathKnightWhere,
+            whereTooltip = SPECIAL_WHERE_TIP,
+            onChange = RefreshAll,
+            rightCfg = { type="toggle", text="Missing Runeforge",
+              tooltip="Out of combat, when a weapon you wear has no runeforge.",
+              getValue=function() local c = CDB(); return c and c.enabled and c.enabled.runeforge ~= false end,
+              setValue=function(v) local c = CDB(); if c and c.enabled then c.enabled.runeforge = v; RefreshAll(); RebuildPreviewHeader() end end },
+        });  y = y - h
+
+        local dkc = RAID_CLASS_COLORS and RAID_CLASS_COLORS.DEATHKNIGHT
+        if dkc and dkRow._rightRegion._label then dkRow._rightRegion._label:SetTextColor(dkc.r, dkc.g, dkc.b, 1) end
 
         _, h = W:Spacer(parent, y, 10);  y = y - h
 

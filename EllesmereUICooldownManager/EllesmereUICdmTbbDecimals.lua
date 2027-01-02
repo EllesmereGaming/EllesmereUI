@@ -1243,6 +1243,20 @@ local function PaintTwin(rec, cfg, bar)
         bh:Hide()
     end
 
+    -- Show Icon Divider (the whole bar only): the bar's own line, under the texts.
+    local divider = rec.divider
+    if cfg.showIconDivider and hasIcon and bSz > 0 then
+        if not divider then
+            divider = rec.textHost:CreateTexture(nil, "BACKGROUND")
+            divider._icon, divider._twinBar = icon, bar
+            rec.divider = divider
+        end
+        divider._cfg = cfg
+        ns.LayoutTBBIconDivider(divider)
+    elseif divider then
+        divider:Hide()
+    end
+
     -- Texts.
     local th = rec.textHost
     th:ClearAllPoints()

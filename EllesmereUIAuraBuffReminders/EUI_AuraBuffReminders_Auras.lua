@@ -164,8 +164,10 @@ end
 -- Stances are shapeshift forms, not auras (GetPlayerAuraBySpellID can't see them); scan the stance bar instead. Returns (known-in-bar, currently-active).
 local function GetStanceState(stanceSpellID)
     local numForms = GetNumShapeshiftForms()
+    if isSecret(numForms) then return false, false end
     for i = 1, numForms do
         local _, isActive, _, spellID = GetShapeshiftFormInfo(i)
+        if isSecret(spellID) or isSecret(isActive) then return false, false end
         if spellID == stanceSpellID then
             return true, isActive
         end
@@ -356,25 +358,23 @@ local function _unitHasBuffFromPlayer(u, spellIDs, strictSource)
     return false
 end
 
--- Forward-declared earlier; assigned now that _unitHasBuffFromPlayer exists.
-local _snapScratch = {}  -- reused for SnapshotOwnOnRaidBuffs
+-- Runs as combat starts, when InCombat() may already answer true: it asks the
+-- lookup that works in a fight (_unitHasBuffFromPlayer finds nothing on others there).
 SnapshotOwnOnRaidBuffs = function()
     wipe(_preCombatOwnOnRaidCache)
     for _, id in ipairs(_ownOnRaidIDs) do
         -- Secret right now (Blistering Scales in a key): no lookup can see it,
         -- so leave the entry nil (unknown, suppressed) instead of a false miss.
         if EABR.IsRuntimeNonSecret(id) then
-            local found = false
-            _snapScratch[1] = id
-            if _unitHasBuffFromPlayer("player", _snapScratch) then found = true end
+            local found = EABR._OwnCastOn("player", id)
             if not found then
                 if IsInRaid() then
                     for i = 1, GetNumGroupMembers() do
-                        if _unitHasBuffFromPlayer("raid"..i, _snapScratch) then found = true; break end
+                        if EABR._OwnCastOn("raid"..i, id) then found = true; break end
                     end
                 elseif IsInGroup() then
                     for i = 1, GetNumSubgroupMembers() do
-                        if _unitHasBuffFromPlayer("party"..i, _snapScratch) then found = true; break end
+                        if EABR._OwnCastOn("party"..i, id) then found = true; break end
                     end
                 end
             end

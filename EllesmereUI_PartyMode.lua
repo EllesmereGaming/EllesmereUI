@@ -434,6 +434,7 @@ EllesmereUI:RegisterOnHide(OnSettingsClose)
 -- restricted combat -- so detection rides the READABLE Sated debuff edge.)
 local PM_SATED_DEBUFFS = { 57723, 57724, 80354, 95809, 160455, 264689, 390435 }
 local _pmSatedPresent = false
+local _pmZoneGuard = 0  -- a loading screen just ended: no edge before this time
 local function _pmPlayerHasSated()
     if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return false end
     for i = 1, #PM_SATED_DEBUFFS do
@@ -455,8 +456,10 @@ function EllesmereUI_UpdatePartyModeLustListener()
     if not EllesmereUI.IS_FOREVER and EllesmereUIDB and EllesmereUIDB.partyModeTriggerBloodlust then
         _pmSatedPresent = _pmPlayerHasSated()  -- baseline so only NEW edges fire
         pmInit:RegisterUnitEvent("UNIT_AURA", "player")
+        pmInit:RegisterEvent("PLAYER_ENTERING_WORLD")
     else
         pmInit:UnregisterEvent("UNIT_AURA")
+        pmInit:UnregisterEvent("PLAYER_ENTERING_WORLD")
     end
 end
 
@@ -526,12 +529,23 @@ pmInit:SetScript("OnEvent", function(self, event, ...)
     elseif event == "UNIT_AURA" then
         if not (EllesmereUIDB and EllesmereUIDB.partyModeTriggerBloodlust) then return end
         local present = _pmPlayerHasSated()
-        if present and not _pmSatedPresent then
-            -- Rising edge: lust just went out. Hardcoded 40s (NOT the slider),
-            -- and this trigger never enables the Auto Celebration Duration setting.
-            Celebrate(40)
+        if present and not _pmSatedPresent and GetTime() >= _pmZoneGuard then
+            -- Not on a full refresh, which sends again what the player already
+            -- had. A secret payload (combat) counts as an ordinary update.
+            local _, info = ...
+            local full = not EllesmereUI.IsSecret(info) and info and info.isFullUpdate
+            if EllesmereUI.IsSecret(full) or not full then
+                -- Rising edge: lust just went out. Hardcoded 40s (NOT the slider),
+                -- and this trigger never enables the Auto Celebration Duration setting.
+                Celebrate(40)
+            end
         end
         _pmSatedPresent = present
+
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- The game sends every aura again around a loading screen.
+        _pmSatedPresent = _pmPlayerHasSated()
+        _pmZoneGuard = GetTime() + 1.5
 
     elseif event == "CHALLENGE_MODE_COMPLETED" then
         if not EllesmereUIDB or not EllesmereUIDB.partyModeTriggerKeystone then return end

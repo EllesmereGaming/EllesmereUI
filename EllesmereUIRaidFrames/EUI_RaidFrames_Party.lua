@@ -438,12 +438,24 @@ end })
 -- values live, editing another spec's or condition's override has that one's. The
 -- debuffs on the frames keep the overrides of the current spec or condition meanwhile:
 -- an aura button cannot be restyled while auras are secret, so a pull would leave the
--- other ones on it. ns._heldRF: those values, nil otherwise.
+-- other ones on it. ns._heldRF: those values, nil otherwise. The icon scales count too,
+-- and the Blizzard style party frames' own debuff size and place.
 do
     local F = "EllesmereUIRaidFrames"
     local MORE = { hideLustDebuff = true, showDispelIcons = true }
     local function IsDebuffKey(key)
         return MORE[key] or key:find("^debuff") ~= nil or key:find("^dispel") ~= nil
+    end
+
+    local SIZES = {
+        autoResizeIndicators = "raid",
+        partyAutoResizeIndicators = "party", partyCustomIconScale = "party", partyIndicatorScale = "party",
+        partyKitDebuffSize = "kit", partyKitDebuffX = "kit", partyKitDebuffY = "kit",
+    }
+    -- Which size of the debuffs a setting decides, nil for none.
+    local function SizeKind(path)
+        local leaf = path:match("^raidSizeOverrides\30[^\30]+\30(.+)$")
+        return SIZES[path] or (leaf == "customIconScale" or leaf == "indicatorScale") and "raid" or nil
     end
 
     -- Does the current spec or the applied condition hold this key itself? A key only
@@ -460,26 +472,74 @@ do
     -- Read anew by every containers reload while other values are live (RFC_ReloadAll).
     -- Ended by a pull: kept to the end of the fight, the live values come back only then.
     local flat   -- _heldRF by full key
+    local raidScale, partyScale, kitHeld   -- the icon scales with the held values, nil while live ones
+
+    -- The held value of a path, else live.
+    local function HeldOr(path, live)
+        local v = flat[F .. "\31" .. path]
+        if v == nil then return live end
+        if v == EllesmereUI.SPECOV_NIL then return nil end
+        return v
+    end
+
+    local function HoldScales(kinds)
+        raidScale, partyScale, kitHeld = nil, nil, kinds and (kinds.kit or kinds.party)
+        local s = db.profile
+        if kinds and kinds.raid then
+            local ov, key = ns._activeTierOverride, nil
+            for tier, t in pairs(s.raidSizeOverrides or {}) do
+                if t == ov then key = "raidSizeOverrides\30" .. tier .. "\30" end
+            end
+            raidScale = select(2, ns.RF_ResolveTierScales({
+                frameWidth = s.frameWidth, frameHeight = s.frameHeight,
+                autoResizeIndicators = HeldOr("autoResizeIndicators", s.autoResizeIndicators),
+            }, key and {
+                width = ov.width, height = ov.height,
+                customIconScale = HeldOr(key .. "customIconScale", ov.customIconScale),
+                indicatorScale = HeldOr(key .. "indicatorScale", ov.indicatorScale),
+            }))
+        end
+        if kinds and kinds.party then
+            if HeldOr("partyCustomIconScale", s.partyCustomIconScale) then
+                partyScale = select(2, ns.RF_CustomIconScales(nil, HeldOr("partyIndicatorScale", s.partyIndicatorScale)))
+            else
+                partyScale = HeldOr("partyAutoResizeIndicators", s.partyAutoResizeIndicators)
+                    and ns._PartySizeScale(s) or 1
+            end
+        end
+    end
+
+    -- The icon scale a frame kind's debuffs take: "raid", "party" or "extra".
+    function ns.RF_DebuffScale(class)
+        if class == "party" then return partyScale or ns._partyIndicatorScale or 1 end
+        local scale = raidScale or ns._indicatorScale or 1
+        if class == "extra" then scale = scale * (ns._xfExtraRatio or 1) end
+        return scale
+    end
+
     function ns.RF_HeldSync()
         local session = EllesmereUI.SpecOverrides_EditSessionInfo()
         if not (EllesmereUI._soDmHeld or EllesmereUI.SpecOverrides_ViewActive()) then
             if ns._heldRF and InCombatLockdown() then return end
-            if not session then ns._heldRF, flat = nil, nil; return end
+            if not session then ns._heldRF, flat = nil, nil; HoldScales(nil); return end
         end
-        local own
+        local own, kinds
         for fkey, v in pairs(EllesmereUI.SpecOverrides_PeekEffectiveValues(F) or {}) do
             local path = fkey:match("^[^\31]+\31(.+)$")
             local top = path and path:match("^[^\30]+"):gsub("^party_", "")
-            if top and IsDebuffKey(top) then
+            local kind = top and SizeKind(path)
+            if kind or top and IsDebuffKey(top) then
                 local hold
                 if session then hold = EllesmereUI.SpecOverrides_SessionCovers(fkey, v) else hold = Owned(path) end
                 if hold then
                     own = own or {}
                     own[fkey] = v
+                    if kind then kinds = kinds or {}; kinds[kind] = true end
                 end
             end
         end
         flat = own
+        HoldScales(kinds)
         ns._heldRF = own and ns.RF_OverlayTable(own) or nil
     end
 
@@ -504,7 +564,13 @@ do
         if ns._heldRF then C_Timer.After(0, _G._ERF_HeldSync) end
     end)
 
+    -- The party settings with the held values, for the Blizzard style's debuff row.
+    local kitView = setmetatable({}, { __index = function(_, key)
+        return HeldOr(key, ns._partyProxy[key])
+    end })
+
     -- found, value: what the held values give for key (party: the party view's rules).
+    -- A third true: the value has its scale already.
     local function Held(key, party)
         local ov = ns._heldRF
         if not ov or type(key) ~= "string" or not IsDebuffKey(key) then return false end
@@ -512,7 +578,10 @@ do
         local v = ov[key]
         if party then
             local kit = ns.RF_PartyKit() and ns.RF_KitViewKeys(ns._partyProxy)
-            if kit and kit[key] ~= nil then return false end
+            if kit and kit[key] ~= nil then
+                if not kitHeld then return false end
+                return true, ns.RF_KitViewKeys(kitView, ns.RF_DebuffScale("party"))[key], true
+            end
             local section = ns._PARTY_KEY_SECTION[key]
             if section and ns._IsPartySectionCustom(section) then
                 local pv = ov["party_" .. key]
@@ -526,21 +595,25 @@ do
         return true, v
     end
 
-    local function View(base, party, Scale)
+    -- base: the live settings, scaled. class: the frame kind, nil for the unscaled profile.
+    local function View(base, class)
+        local party = class == "party"
         return setmetatable({}, { __index = function(_, key)
-            local found, v = Held(key, party)
-            if not found then return base()[key] end
-            if INDICATOR_SCALE_KEYS[key] and type(v) == "number" then return v * Scale() end
+            local found, v, scaled = Held(key, party)
+            local scales = class and INDICATOR_SCALE_KEYS[key]
+            if not found then
+                local held = scales and IsDebuffKey(key) and (party and partyScale or not party and raidScale)
+                if not held then return base()[key] end
+                v = (party and ns._partyProxy or db.profile)[key]
+            end
+            if scales and not scaled and type(v) == "number" then return v * ns.RF_DebuffScale(class) end
             return v
         end })
     end
-    local raid = View(function() return ns._scaledProfile end, false,
-        function() return ns._indicatorScale or 1 end)
-    local extra = View(function() return ns._scaledExtraProxy end, false,
-        function() return (ns._indicatorScale or 1) * (ns._xfExtraRatio or 1) end)
-    local party = View(function() return ns._scaledPartyProxy end, true,
-        function() return ns._partyIndicatorScale or 1 end)
-    local plain = View(function() return db.profile end, false, function() return 1 end)
+    local raid = View(function() return ns._scaledProfile end, "raid")
+    local extra = View(function() return ns._scaledExtraProxy end, "extra")
+    local party = View(function() return ns._scaledPartyProxy end, "party")
+    local plain = View(function() return db.profile end)
 
     -- The settings a button's debuffs read: d's frame kind, or nil for the unscaled profile.
     function ns.RF_DebuffSettings(d)
@@ -693,6 +766,20 @@ end
 -- ReloadFrames). Party frames have a fixed size (no tiers), so the scale is the
 -- party frame size relative to the configured raid base, clamped to [0.7, 1.5].
 -- Independent of raid: gated on partyAutoResizeIndicators (default off).
+function ns._PartySizeScale(s)
+    if ns.RF_PartyKit() then
+        -- Party Frames kit: its Frame Scale is the frame size (at 100% the
+        -- user's own icon and text sizes apply, whatever the raid size), and
+        -- icons follow it over its whole range.
+        return s.partyKitScale or ns.RF_KIT_SCALE or 1.2
+    end
+    local baseW = s.frameWidth or 72
+    local baseH = s.frameHeight or 46
+    -- The bars' size (an attached portrait does not enlarge the icons).
+    local pw, ph, _, pres = ns.RF_PartyDims(s)
+    pw = pw - (pres or 0)
+    return math.max(math.min(math.min(pw / baseW, ph / baseH), 1.3), 0.7)
+end
 ns._UpdatePartyIndicatorScale = function()
     if not (db and db.profile) then return end
     local s = db.profile
@@ -702,20 +789,7 @@ ns._UpdatePartyIndicatorScale = function()
         if ns._RefreshProxyModes then ns._RefreshProxyModes() end
         return
     end
-    local scale
-    if ns.RF_PartyKit() then
-        -- Party Frames kit: its Frame Scale is the frame size (at 100% the
-        -- user's own icon and text sizes apply, whatever the raid size), and
-        -- icons follow it over its whole range.
-        scale = s.partyKitScale or ns.RF_KIT_SCALE or 1.2
-    else
-        local baseW = s.frameWidth or 72
-        local baseH = s.frameHeight or 46
-        -- The bars' size (an attached portrait does not enlarge the icons).
-        local pw, ph, _, pres = ns.RF_PartyDims(s)
-        pw = pw - (pres or 0)
-        scale = math.max(math.min(math.min(pw / baseW, ph / baseH), 1.3), 0.7)
-    end
+    local scale = ns._PartySizeScale(s)
     -- Auto Resize Icons (two independent checkboxes): Tracked Buffs gates the
     -- Buff Manager scale; Indicators & Auras gates indicator/aura/text sizes.
     -- Tracked Buffs defaults on (nil treated as on) to preserve the prior

@@ -636,11 +636,11 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
                 EllesmereUI.HideWidgetTooltip()
             end)
             local blockIdx = bi
-            del:SetScript("OnClick", function()
+            del:SetScript("OnClick", DmStep("Delete", EllesmereUI.Lf("Icon Effects %1$d", bi), function()
                 table.remove(list, blockIdx)
                 DmApply()
                 EllesmereUI:RefreshPage(true)
-            end)
+            end))
         end
 
         -- Row 1: Filters | Icon Glow (shared glow controls)
@@ -718,11 +718,11 @@ local function BuildFxEffects(frame, sy, fxOwner, ownerFn)
             addBtn:SetWidth(lbl:GetStringWidth() + 8)
             addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
             addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
-            addBtn:SetScript("OnClick", function()
+            addBtn:SetScript("OnClick", DmStep("Add Icon Effects Per-Filter", false, function()
                 if not fxOwner.fxList then fxOwner.fxList = {} end
                 fxOwner.fxList[#fxOwner.fxList + 1] = { filters = {} }
                 EllesmereUI:RefreshPage(true)
-            end)
+            end))
         end
         if ownerFn and EllesmereUI.CompareItems then
             local slot = {}
@@ -2782,6 +2782,7 @@ function ns.DMP_BuildPage(pageName, parent, yOffset)
                     title = L("Rename Indicator"),
                     message = L("Enter a new name for this indicator:"),
                     placeholder = cur,
+                    allowEmpty = true,
                     confirmText = L("Rename"),
                     cancelText = L("Cancel"),
                     onConfirm = DmStep("Rename Indicator", cur, function(text)
@@ -4602,7 +4603,7 @@ function ns.BMP_BuildAssignedFilters(parent, sy, ind, fontPath)
             local _, root = EffectiveShowIn()
             return root ~= nil
         end,
-        disabledTooltip = "Remove the Anchor To position",
+        disabledTooltip = "Remove the Anchor To position", rawTooltip = true,
         getValue = function()
             local v = EffectiveShowIn()
             return (v == "raid" or v == "party") and v or "both"

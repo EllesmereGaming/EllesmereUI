@@ -58,6 +58,17 @@ function EBS._MapMiddleClick()
     if mp and mp.openMicroMenuOnMiddleClick == false then return end
     EBS._ToggleMicroMenu()
 end
+-- Whether a middle click where the cursor is runs the toggle above on its release: the
+-- open menu leaves that press alone, or the toggle would open it again.
+EBS._middleClickFrames = {}
+function EBS._OverMapMiddleClick()
+    local mp = EBS.db and EBS.db.profile and EBS.db.profile.minimap
+    if mp and mp.openMicroMenuOnMiddleClick == false then return false end
+    for _, f in ipairs(GetMouseFoci()) do
+        if EBS._middleClickFrames[f] then return true end
+    end
+    return false
+end
 
 -- The border's Gradient (borderGradientEnabled / borderGradientDir /
 -- borderGradientColor, off by default): from the border color to the
@@ -374,6 +385,7 @@ local function ApplyMinimap()
         blocker:SetScript("OnMouseUp", function(_, btn)
             if btn == "MiddleButton" then EBS._MapMiddleClick() end
         end)
+        EBS._middleClickFrames[blocker] = true
         blocker:SetScript("OnMouseWheel", function(_, delta)
             local mp = EBS.db and EBS.db.profile.minimap
             if not mp or not mp.scrollZoom then return end
@@ -847,6 +859,7 @@ local function ApplyMinimap()
             clockBg:SetBackdrop({ bgFile = "Interface\\ChatFrame\\ChatFrameBackground" })
             clockBg:SetFrameLevel(minimap:GetFrameLevel() + EBS._INFO_TEXT_LEVEL)
             clockBg:RegisterForClicks("AnyUp")
+            EBS._middleClickFrames[clockBg] = true
             clockBg:SetScript("OnClick", function(_, button)
                 -- The clock sits above the map's middle-click interceptor, which lets
                 -- only the left and right buttons through: the clock acts on those two,
@@ -1209,6 +1222,7 @@ local function ApplyMinimap()
             end)
             -- With the Great Vault hover tooltip assigned, clicking the readout opens
             -- the vault. Mouse is enabled only while a hover tooltip is assigned, so this never intercepts clicks otherwise.
+            EBS._middleClickFrames[fpsBg] = true
             fpsBg:SetScript("OnMouseUp", function(_, button)
                 -- Above the map's middle-click interceptor, like the clock.
                 if button == "MiddleButton" then EBS._MapMiddleClick(); return end

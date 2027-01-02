@@ -192,6 +192,8 @@ local defaults = {
             -- Warlock-section reminders (Soulstone and Wrong Demon) have
             -- their own visibility settings.
             warlockWhereToShow = {},
+            -- The Death Knight section's (Missing Runeforge).
+            deathKnightWhereToShow = {},
             -- Pets allowed by the wrong-demon reminder. Absent/false = not allowed.
             wrongPetAllowed = { felguard = true },
             preferredFlask = "last_used",
@@ -246,6 +248,7 @@ if EABR.FOREVER then
         huntersMark = false, -- Hunter: mark the current hostile target before combat
         treasure = false,   -- Find Treasure reminder (Dwarf); opt-in, it shows while it is off
         stance = false,     -- Stance reminder (Warrior); opt-in, in and out of combat, the stance of the leading talent tree
+        stanceSound = false, -- Stance plays Self Buffs' Reminder Sound
         wellFed = false,    -- Well Fed reminder; opt-in, matched by aura name (every food has its own spell ID)
         wellFedShowBelow = 0, -- minutes before the food buff runs out at which it also shows; 0 = off
         wellFedHideNoItem = false, -- Hide Well Fed when you carry no usable food
@@ -348,7 +351,10 @@ function EABR.HandleAppearSounds(missing)
         if dk and not missing[i].hunterTrackingStatus and not _dismissedUntilLoad[dk] then
             cur[dk] = true
             -- The Hunter's Mark reminder comes with every unmarked target: silent.
-            if primed and not prev[dk] and dk ~= "forever:huntersmark" then
+            -- So is Stance, which comes with every switch, unless its cog asks for
+            -- the section's sound.
+            if primed and not prev[dk] and dk ~= "forever:huntersmark"
+               and (dk ~= "forever:stance" or db.profile.forever.stanceSound == true) then
                 local skey = EABR.ResolveReminderSound(dk, missing[i].fvSelf)
                 if skey and skey ~= "none" then
                     local paths = EllesmereUI._groupDeathSoundPaths

@@ -1209,6 +1209,7 @@ local function BuildCoreFields(frame, fontPath, sy, cfg, apply, isBuff)
         {
             type = "dropdown", text = "Growth Direction",
             values = GROW_DIR_VALUES, order = GROW_DIR_ORDER,
+            undoDeep = function() return cfg end, undoAfter = apply,
             getValue = function() return cfg.growDirection or "LEFT" end,
             setValue = function(v)
                 -- Change the wrap direction to be a valid value from the new growth direction
@@ -2069,6 +2070,8 @@ end
 --  category -- see PAB_ApplyDmFx/PAB_FxBlockFor there.
 -------------------------------------------------------------------------------
 
+local PabStep -- the page's undo step, set below
+
 local function BuildFxEffects(frame, sy, cfg, apply)
     local W = EllesmereUI.Widgets
     local PP = EllesmereUI.PanelPP
@@ -2133,11 +2136,11 @@ local function BuildFxEffects(frame, sy, cfg, apply)
                 EllesmereUI.HideWidgetTooltip()
             end)
             local blockIdx = bi
-            del:SetScript("OnClick", function()
+            del:SetScript("OnClick", PabStep("Delete", EllesmereUI.Lf("Icon Effects %1$d", bi), function()
                 table.remove(list, blockIdx)
                 apply()
                 EllesmereUI:RefreshPage(true)
-            end)
+            end))
         end
 
         -- Row 1: Filters | Icon Glow (shared glow controls)
@@ -2246,11 +2249,11 @@ local function BuildFxEffects(frame, sy, cfg, apply)
             addBtn:SetWidth(lbl:GetStringWidth() + 8)
             addBtn:SetScript("OnEnter", function() lbl:SetAlpha(1) end)
             addBtn:SetScript("OnLeave", function() lbl:SetAlpha(0.9) end)
-            addBtn:SetScript("OnClick", function()
+            addBtn:SetScript("OnClick", PabStep("Add Icon Effects Per-Filter", false, function()
                 cfg.fxList = cfg.fxList or {}
                 cfg.fxList[#cfg.fxList + 1] = { filters = {} }
                 EllesmereUI:RefreshPage(true)
-            end)
+            end))
         end
         if resolve and EllesmereUI.CompareItems then
             local slot = {}
@@ -2506,7 +2509,7 @@ end
 -- the bar store and the Unlock Mode links a delete prunes; undo and redo
 -- reload every bar. The id counter stays out (ids are never reused).
 -- PabStep(label, tag, fn) returns fn wrapped in that step.
-local PabStep = EllesmereUI._UndoAction(function() return ns._pabRoot end,
+PabStep = EllesmereUI._UndoAction(function() return ns._pabRoot end,
     EllesmereUI._UndoUnlockRoot(function()
         local p = ns.db and ns.db.profile
         return p and p.playerAuraBars
@@ -3841,9 +3844,13 @@ function ns.PABMP_BuildPage(pageName, parent, yOffset)
         L("Turns off the built-in Buffs and Debuffs bars. Custom bars keep working."),
         function(v)
             if not sPABTop then return end
-            sPABTop.useBlizzardBuffs = v and true or nil
-            if ns.PAB_ApplyUseBlizzard then ns.PAB_ApplyUseBlizzard() end
-            EllesmereUI:RefreshPage(true)
+            EllesmereUI._UndoDo(ns._pabRoot, "Use Blizzard Buffs", false,
+                function() return ns.db.profile.playerAuraBars end, ns.PAB_ApplyUseBlizzard,
+                function()
+                    sPABTop.useBlizzardBuffs = v and true or nil
+                    if ns.PAB_ApplyUseBlizzard then ns.PAB_ApplyUseBlizzard() end
+                    EllesmereUI:RefreshPage(true)
+                end)
         end, "Use Blizzard Buffs")
     -- No divider under the toggles (user call): just breathing room before
     -- the Editing Spec block.

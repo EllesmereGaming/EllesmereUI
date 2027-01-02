@@ -34,7 +34,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    hand-built color swatches                  BuildInlineSwatches, or
 --                                               _UndoSwatchClick(frame, swatches, i, run)
 --    hand-built edit box commit                 _UndoInputBegin / _UndoInputEnd
---    module action (add, delete, copy, rename)  _UndoDo(frame, label, tag, deep, after, fn, keep),
+--    module action (add, delete, copy, rename)  _UndoDo(frame, label, tag, deep, after, fn, keep, settle),
 --                                               or a page wrapper from _UndoAction
 --    confirm prompt whose Enable writes         undoOwnStep = true + _UndoDo in onConfirm
 --    one write into several modules             frame._undoRecord (see Appearance)
@@ -479,14 +479,15 @@ local function SyncTo(live, target)
 end
 
 -- Makes the step's own change (from to to) in live; a value something else
--- changed since stays. A list's places belong together: it is one value.
+-- changed since stays. A list's places belong together, as do a color's or a
+-- position's parts: each is one value.
 local function MergeTo(live, from, to)
     if Eq(live, from) then SyncTo(live, to); return end
     if rawget(from, 1) ~= nil or rawget(to, 1) ~= nil then return end
     for k, tv in pairs(to) do
         local fv, lv = rawget(from, k), rawget(live, k)
         if type(tv) == "table" and type(fv) == "table" and type(lv) == "table" then
-            MergeTo(lv, fv, tv)
+            if Eq(lv, fv) or not (Leaf(fv) and Leaf(tv)) then MergeTo(lv, fv, tv) end
         elseif not Eq(fv, tv) and Eq(lv, fv) then
             live[k] = Own(tv)
         end
@@ -1518,9 +1519,11 @@ local function LitSwatch(swatches)
             if swatches[i] == g then return i end
         end
     end
+    -- A disabled gradient colors nothing, whatever its own switch says: not lit.
+    local off = not g and EllesmereUI.GradientOf and EllesmereUI.GradientOf(swatches) or nil
     local lit = 0
     for i = 1, #swatches do
-        local ra = swatches[i].refreshAlpha
+        local ra = swatches[i] ~= off and swatches[i].refreshAlpha
         local a = ra and ra()
         if type(a) == "number" and a > 0.65 then
             if lit ~= 0 then return false end

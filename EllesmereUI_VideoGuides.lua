@@ -252,7 +252,7 @@ local function BuildShell()
     eb:SetScript("OnEnterPressed", function(self) Dismiss() end)
     eb:SetScript("OnKeyDown", function(self, key)
         if key == "C" and IsControlKeyDown() then
-            hint:SetText("Link copied - paste it into your browser")
+            hint:SetText(EllesmereUI.L("Link copied - paste it into your browser"))
             hint:SetTextColor(cur.r, cur.g, cur.b, 0.9)
         end
     end)
@@ -270,7 +270,7 @@ local function BuildShell()
     local okLbl = okBtn:CreateFontString(nil, "OVERLAY")
     okLbl:SetFont(FONT, 15, "")
     PP.Point(okLbl, "CENTER", okBtn, "CENTER", 0, 0)
-    okLbl:SetText("Okay")
+    okLbl:SetText(EllesmereUI.L("Okay"))
     ui.okLbl = okLbl
     ui.okBtn = okBtn
     okBtn:SetScript("OnEnter", function()

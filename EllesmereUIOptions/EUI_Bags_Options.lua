@@ -193,7 +193,7 @@ initFrame:SetScript("OnEvent", function(self)
                         { type="input", text="Amount", inputStyle="popup", inputJustify="CENTER", placeholder="Amount", inputWidth=110,
                           tooltip="Leave empty to move nothing.",
                           disabled=function() return not AutoGold.Enabled() end,
-                          disabledTooltip="Turn on Auto Deposit/Withdraw first.",
+                          disabledTooltip="Turn on Auto Deposit/Withdraw first.", rawTooltip=true,
                           getValue=function()
                               local g = AutoGold.Target()
                               return g and tostring(g) or ""

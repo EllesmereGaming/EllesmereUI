@@ -212,7 +212,7 @@ local function BeaconApplyText(f)
         local tp, ip = GetTextAnchorPoints(p)
         f._text:SetPoint(tp, f, ip, xOff, yOff)
         f._text:SetTextColor(tc.r, tc.g, tc.b, 1)
-        f._text:SetText(ShortLabel(f._spellID == _B.BOL and "Beacon of Light" or "Beacon of Faith"))
+        f._text:SetText(ShortLabel(_G._EABR_SpellName(f._spellID, "Beacon")))
         f._text:Show()
     else
         f._text:SetText("")

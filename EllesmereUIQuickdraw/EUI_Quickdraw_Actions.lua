@@ -659,7 +659,7 @@ local function FireInsecure(slot, bagsToggled)
         C_MountJournal.SummonByID(type(id) == "number" and id or 0)
 
     elseif slot.kind == "panel" then
-        -- Only the panels ResolveAction had no micro button for. Out of combat
+        -- The panels ResolveAction had no button for, and Bags. Out of combat
         -- only, which is the game's rule rather than ours: an insecure
         -- ShowUIPanel is refused in a fight, and it refuses it quietly.
         -- The Bags entry's macro may have toggled the bags already.

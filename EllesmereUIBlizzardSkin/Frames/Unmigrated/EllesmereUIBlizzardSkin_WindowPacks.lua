@@ -238,6 +238,29 @@ local function Skin_Collections()
         end)
     end
 
+    -- Names of toys and heirlooms the player lacks: Blizzard's dark brown is made
+    -- for the page art faded above, so they take its gray for missing mounts and pets.
+    if not cd.missingNames then
+        cd.missingNames = true
+        -- The toy buttons hold Blizzard's painter itself, so the name's color is heard.
+        local toys = _G.ToyBox and _G.ToyBox.iconsFrame
+        for i = 1, 18 do
+            local b = toys and toys["spellButton" .. i]
+            if b and b.name then
+                hooksecurefunc(b.name, "SetTextColor", function(fs, r)
+                    if r == 0.33 then fs:SetTextColor(0.5, 0.5, 0.5) end
+                end)
+            end
+        end
+        if _G.HeirloomsJournal then
+            hooksecurefunc(_G.HeirloomsJournal, "UpdateButton", function(_, button)
+                if C_Heirloom.PlayerHasHeirloom(button.itemID) then return end
+                button.name:SetTextColor(0.5, 0.5, 0.5)
+                button.special:SetTextColor(0.5, 0.5, 0.5)
+            end)
+        end
+    end
+
     -- Warband campsites is a preview journal: Show Owned sits outside the
     -- button sweep, treat checkbox + label directly.
     local wj = _G.WarbandSceneJournal
@@ -1882,6 +1905,8 @@ local function SkinProfSpellButton(b)
     local nt = b.GetNormalTexture and b:GetNormalTexture()
     if nt and nt.SetAlpha then nt:SetAlpha(0) end
     local icon = b.IconTexture or (bn and _G[bn .. "IconTexture"])
+    -- Blizzard's rounded mask is hidden there, but a masked icon takes no crop.
+    if icon and b.OutlineMask and icon:GetNumMaskTextures() > 0 then icon:RemoveMaskTexture(b.OutlineMask) end
     if icon then WSkin.SquareIcon(icon, b) end
     if b.spellString then WSkin.Font(b.spellString); WSkin.White(b.spellString) end
     if b.subSpellString then WSkin.Font(b.subSpellString); WSkin.White(b.subSpellString, 0.8, 0.8, 0.8) end
@@ -2667,15 +2692,17 @@ local _guildNewsHook = false
 local GUILD_CONTROL_HOSTS = {
     "CommunitiesControlFrame", "GuildMemberDetailFrame", "InvitationFrame",
     "ClubFinderInvitationFrame", "TicketFrame", "GuildFinderFrame",
-    "CommunityFinderFrame", "NotificationSettingsDialog",
+    "CommunityFinderFrame", "NotificationSettingsDialog", "GuildPreferredPlaySettingsFrame",
 }
 local GUILD_BUTTON_KEYS = {
     "InviteButton", "GuildLogButton", "GuildControlButton", "GuildRecruitmentButton",
     "CommunitiesSettingsButton", "RemoveButton", "GroupInviteButton",
     "AcceptButton", "DeclineButton", "ApplyButton", "FindAGuildButton",
-    "OkayButton", "AllButton", "NoneButton",
+    "OkayButton", "AllButton", "NoneButton", "LocaleApplyButton", "DatacenterApplyButton",
 }
-local GUILD_TAB_KEYS = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab" }
+local GUILD_TAB_KEYS = {
+    "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab", "GuildPreferredPlaySettingsTab",
+}
 local function SkinGuildControlHost(host)
     if not host then return end
     for _, key in ipairs(GUILD_BUTTON_KEYS) do
@@ -2683,6 +2710,8 @@ local function SkinGuildControlHost(host)
     end
     if host.ScrollBar then WSkin.ScrollBar(host.ScrollBar) end
     if host.RankDropdown then WSkin.Dropdown(host.RankDropdown) end
+    if host.LocaleDropdown then WSkin.Dropdown(host.LocaleDropdown) end
+    if host.DatacenterDropdown then WSkin.Dropdown(host.DatacenterDropdown) end
     if host.InsetFrame then WSkin.Inset(host.InsetFrame) end
 end
 local function SkinGuildControls(f)
@@ -2797,7 +2826,7 @@ local function SkinGuildDialogs(f)
         end
         if esd.NameEdit then PopupEditBox(esd.NameEdit) end
         if esd.Description then PopupEditBox(esd.Description) end
-        local modCheck = esd.TypeCheckBox or esd.ModeratorsOnlyCheckBox
+        local modCheck = esd.TypeCheckbox or esd.TypeCheckBox or esd.ModeratorsOnlyCheckBox
             or esd.ModeratorsOnlyCheckbox
         if modCheck then SkinGuildCheck(modCheck) end
     end
@@ -3369,6 +3398,7 @@ local function Skin_Guild()
             if not rd.bg then
                 local keep = {}
                 if row.Icon then keep[row.Icon] = true end
+                if row.Lock then keep[row.Lock] = true end
                 WSkin.FadeRegions(row, keep)
                 local bg = row:CreateTexture(nil, "BACKGROUND", nil, -3)
                 bg:SetColorTexture(Theme.bgR, Theme.bgG, Theme.bgB, Theme.bgA)
@@ -3961,6 +3991,30 @@ local function Skin_Calendar()
         end
         SkinEventPicker()
         WSkin.HookShow(pf, WSkin.Debounce(SkinEventPicker))
+    end
+
+    -- The windows beside the calendar built like the two above: another player's
+    -- event, a raid reset, Mass Invite and the event picture picker.
+    for _, n in ipairs({ "CalendarViewEventFrame", "CalendarViewRaidFrame",
+                         "CalendarMassInviteFrame", "CalendarTexturePickerFrame" }) do
+        local w = _G[n]
+        if w then
+            WSkin.Shell("calendar", w)
+            w.Border:SetAlpha(0)
+            WSkin.FadeRegions(w.Header)
+            WSkin.Font(w.Header.Text)
+            WSkin.White(w.Header.Text)
+            CalReseat(w.Header.Text, -5)
+            local x = _G[(n:gsub("Frame$", "CloseButton"))]
+            if x then
+                WSkin.CloseButton(x)
+                local xd = GetFFD(x)
+                if xd.x and not xd.xNudged then
+                    xd.xNudged = true
+                    xd.x:SetPoint("CENTER", -2, 6)
+                end
+            end
+        end
     end
 
     if not _calendarHook and type(_G.CalendarFrame_Update) == "function" then
@@ -6096,6 +6150,8 @@ local function Skin_Housing()
                 and info.HouseFinderButton:GetFontString()
             if hfs then WSkin.White(hfs) end
         end
+        local picker = f.HouseDropdown and f.HouseDropdown.Dropdown
+        if picker then WSkin.Dropdown(picker) end
         if info.HouseDropdown then
             WSkin.Dropdown(info.HouseDropdown)
             local hdd = GetFFD(info.HouseDropdown)
@@ -6667,7 +6723,12 @@ local function Skin_Professions()
                     fav:SetPoint("LEFT", searchBar, "RIGHT", 10, 0)
                 end
             end
-            if bf.BackButton then WSkin.Button(bf.BackButton) end
+            -- Its arrow is the state textures, which the plain button clears with the plate.
+            local back = bf.BackButton
+            if back and not GetFFD(back).block then
+                WSkin.FadeRegions(back)
+                WSkin.PageButton(back, "<")
+            end
             local ord = bf.OrdersRemainingDisplay
             if ord then
                 WSkin.FadeRegions(ord)
@@ -6983,7 +7044,7 @@ local function SkinLogCheckbox(cb)
     if mark then
         mark:SetAlpha(1)
         mark:SetDesaturated(true)
-        mark:SetVertexColor(Theme.accR, Theme.accG, Theme.accB, 1)
+        WSkin.AccentTick(mark, true)
     end
 end
 
@@ -8437,6 +8498,8 @@ local function CreateMerchantListHeader(sf, parent)
         search:ClearFocus()
         search:SetText("")
         if sf.searchEmpty then sf.searchEmpty:Hide() end
+        -- Every vendor opens at the top of its list.
+        if sf.resetScroll then sf.resetScroll() end
     end)
 end
 
@@ -9028,6 +9091,8 @@ local function UpdateCustomMerchantList(sf, child)
         local row = sf.rows[i]
         if not row then
             row = CreateFrame("Button", "EUI_MerchantItem"..i, child, "MerchantItemTemplate")
+            -- The template's OnShow lays the coins out again after the price is painted.
+            _G["EUI_MerchantItem"..i.."MoneyFrame"]:SetScript("OnShow", nil)
             row.listIndex = i
             row:SetHeight(rowHeight)
             row.stripe = SolidTex(row, "BACKGROUND", 1, 1, 1, 0.03, -7)
@@ -9733,6 +9798,8 @@ local function EX_GetTile(i)
     local tile = ex.tiles[i]
     if tile then return tile end
     tile = CreateFrame("Frame", EX_PREFIX .. i, _G.MerchantFrame, "MerchantItemTemplate")
+    -- The template's OnShow lays the coins out again after the price is painted.
+    _G[EX_PREFIX .. i .. "MoneyFrame"]:SetScript("OnShow", nil)
     ex.tiles[i] = tile
     ex.buttons[tile.ItemButton] = true
     return tile
@@ -10743,6 +10810,9 @@ local function Skin_Merchant()
     if f:IsVisible() and not MerchantLayoutYields(f) then
         BuildMerchantLayout(f, d)
         if d.merchantGrid then ex.updateSoon() end
+    elseif ex.yielded and OwnedOn() and not owned.on then
+        -- Another addon lays the vendor out: Blizzard's own tiles are flagged all the same.
+        EllesmereUI._Merchant_RefreshOwned()
     end
 
     if not _merchantHooked then
@@ -10810,6 +10880,7 @@ BuildMerchantLayout = function(f, d)
                             local previous = row.listQuality
                             PaintMerchantListQuality(row, row.ItemButton.link, row.listIsBound)
                             if previous ~= row.listQuality then qualityChanged = true end
+                            if owned.markRow then owned.markRow(row, row.listIndex, f.selectedTab == 2) end
                         end
                     end
                     if qualityChanged and MerchantListSortMode() == "quality" then
@@ -11981,7 +12052,9 @@ local function LayoutQuestMoney(money, card, split)
                 local width = math.ceil(textWidth)
                 local coinWidth = width + (icon and coinSize + 2 or 0)
                 RememberQuestRegion(coin, "points", "width")
-                RememberQuestRegion(label, "points", "width")
+                -- The amount has no width of its own in Blizzard's layout: back to its text's.
+                RememberQuestRegion(label, "points")
+                questRegionRestores[label].width = 0
                 coin:SetWidth(coinWidth)
                 coin:ClearAllPoints()
                 coin:SetPoint("LEFT", money, "LEFT", offset, 0)
@@ -12585,6 +12658,23 @@ local function SkinEUIQuest(frame)
             end
         end
     end
+    -- Under a friendship bar (it comes and goes by NPC) the lists start as much
+    -- lower as the gossip list does. Written only when they move, never in combat.
+    local listTop = QUEST_LIST_TOP
+    local function PlaceQuestLists()
+        local friendship = frame.FriendshipStatusBar
+        local top = QUEST_LIST_TOP
+        if friendship and friendship:IsShown() then top = top + GOSSIP_LIST_TOP_BAR - GOSSIP_LIST_TOP end
+        if top == listTop or InCombatLockdown() then return end
+        listTop = top
+        for _, scroll in ipairs({ detail, reward, progress, greeting }) do
+            if CanSkinQuestFrame(scroll) then
+                scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", (scroll == detail or scroll == reward) and QUEST_INSET or 6, -top)
+            end
+        end
+    end
+    frame:HookScript("OnShow", PlaceQuestLists)
+    PlaceQuestLists()
     local rewards = QuestInfoRewardsFrame
     local money = rewards.MoneyFrame
     hooksecurefunc("MoneyFrame_Update", function(target)
@@ -13097,6 +13187,9 @@ local function Skin_QuestClassic()
                 if ri and ri.SetTextColor then ri:SetTextColor(1, 0.82, 0) end
                 local rm = _G.QuestProgressRequiredMoneyText
                 if rm and rm.SetTextColor then rm:SetTextColor(1, 1, 1) end
+                -- Blizzard colors both for its parchment each time the page shows.
+                _G.QuestProgressTitleText:SetTextColor(1, 0.82, 0)
+                WSkin.White(_G.QuestProgressText)
             end)
         end
     end
@@ -13151,7 +13244,14 @@ local function MapQuestTexts(contents)
     QuestColor(title, QUEST_YELLOW_R, QUEST_YELLOW_G, QUEST_YELLOW_B)
     for _, text in ipairs({ QuestInfoObjectivesText, QuestInfoDescriptionText, QuestInfoGroupSize }) do
         if text:GetParent() == contents and CanSkinQuestFrame(text) then
-            QuestFont(text, true, nil, true)
+            if text == QuestInfoDescriptionText then
+                -- The quest window sets this string's face itself, and a string with a
+                -- face of its own takes no font family.
+                RememberQuestRegion(text, "font")
+                WSkin.Font(text, nil, nil, nil, QUEST_TEXT_SIZE)
+            else
+                QuestFont(text, true, nil, true)
+            end
             QuestColor(text, QUEST_MUTED)
         end
     end
@@ -13299,7 +13399,12 @@ local function MapRewardsHeader(container, rewards)
     label:SetPoint("TOPLEFT", container, "TOPLEFT", MAP_REWARDS_X, -MAP_LABEL_Y)
     local d = GetFFD(container)
     local width = rewards:GetWidth()
-    if not d.mapRewardsRule then d.mapRewardsRule = QuestDivider(container, label, width, QUEST_RULE_OFFSET) end
+    if not d.mapRewardsRule then
+        -- On a frame of ours: the map skin fades the container's own textures again.
+        local host = CreateFrame("Frame", nil, container)
+        host:SetAllPoints()
+        d.mapRewardsRule = QuestDivider(host, label, width, QUEST_RULE_OFFSET)
+    end
     d.mapRewardsRule:SetWidth(width)
     d.mapRewardsRule:SetShown(rewards:IsShown())
 end
@@ -14473,10 +14578,13 @@ local function Skin_AuctionHouse()
             return
         end
         local any = false
+        -- An opened item or the WoW Token is a page of the Buy tab with a mode of its own.
+        local modes = _G.AuctionHouseFrameDisplayMode
+        local buying = dm == modes.ItemBuy or dm == modes.CommoditiesBuy or dm == modes.WoWTokenBuy
         for _, t in ipairs(ahTabs) do
             if t.displayMode ~= nil then
                 any = true
-                GetFFD(t).selOverride = (t.displayMode == dm)
+                GetFFD(t).selOverride = t.displayMode == dm or (buying and t.displayMode == modes.Buy)
             end
         end
         if any then WSkin.UpdateAllTabs() end
@@ -15340,10 +15448,6 @@ local function Skin_CraftOrders()
             WhiteBtn(sb.SearchButton)
             if sb.FavoritesSearchButton then
                 WSkin.Button(sb.FavoritesSearchButton, { "Icon" })
-                for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture" }) do
-                    local t = sb.FavoritesSearchButton[g] and sb.FavoritesSearchButton[g](sb.FavoritesSearchButton)
-                    if t and t.SetAlpha then t:SetAlpha(1) end
-                end
             end
             local fb = sb.FilterDropdown or sb.FilterButton
             if fb then
@@ -15530,7 +15634,7 @@ local function Skin_CraftOrders()
         local cls = form.CurrentListings
         if cls then
             WSkin.Panel(cls)
-            if cls.CloseButton then WSkin.CloseButton(cls.CloseButton) end
+            WhiteBtn(cls.CloseButton)
             List(cls.OrderList)
         end
         local qd = form.QualityDialog
@@ -15572,8 +15676,10 @@ local function Skin_CraftOrders()
         end
     end
     WSkin.NormalizeTabRow(coTabs)
+    -- An open order form hides both pages: the tab it was opened from stays lit.
+    local onPage = (f.BrowseOrders and f.BrowseOrders:IsShown()) or (f.MyOrdersPage and f.MyOrdersPage:IsShown())
     for _, t in ipairs(coTabs) do
-        local name = t.GetName and t:GetName()
+        local name = onPage and t.GetName and t:GetName()
         if name and name:find("BrowseTab", 1, true) then
             GetFFD(t).selOverride = (f.BrowseOrders and f.BrowseOrders:IsShown()) and true or false
         elseif name and name:find("OrdersTab", 1, true) then
@@ -16375,7 +16481,11 @@ local function Skin_LootToast()
         -- over our write. Clear the TEXTURE instead (an animation can animate
         -- nothing). Re-run per toast: Blizzard's setup re-applies atlases every time a pooled frame is reused.
         local keep = {}
-        if icon then keep[icon] = true end
+        if icon then
+            keep[icon] = true
+            -- The shell's first build fades a picture that is the toast's own texture.
+            icon:SetAlpha(1)
+        end
         -- The dice or coin beside the roll number says how the item was won.
         -- The shell's first build has faded it with the art.
         local roll = t.RollTypeIcon
@@ -17115,13 +17225,17 @@ function LP.ApplyHistory()
                 local ddBottom, tTop = dd:GetBottom(), timer:GetTop()
                 if ddBottom and tTop then gap = ddBottom - tTop end
                 local h = timer:GetHeight()
+                -- Blizzard runs the fill down from 234, wider than the dropdown: at this
+                -- scale a full fill is as wide as the dropdown.
+                local s = dd:GetWidth() / 234
+                timer:SetScale(s)
                 -- 2px overhang each side: the FILL is left-anchored 2px inside
                 -- the frame with a matching right-side track inset, so the
                 -- frame overhangs the dropdown by exactly that inset and the fill lands flush with its edges.
                 timer:ClearAllPoints()
-                timer:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", -2, -gap)
-                timer:SetPoint("TOPRIGHT", dd, "BOTTOMRIGHT", 2, -gap)
-                if h and h > 0 then timer:SetHeight(h) end
+                timer:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", -2, -gap / s)
+                timer:SetPoint("TOPRIGHT", dd, "BOTTOMRIGHT", 2, -gap / s)
+                if h and h > 0 then timer:SetHeight(h / s) end
             end
         end
         if fill then
@@ -18280,7 +18394,13 @@ function HP.SkinChoiceOption(opt)
             local r = kids[i]
             if r and not r:IsForbidden() then
                 HP.Icon(r.Icon, r)
-                if r.Name then WSkin.Font(r.Name) end
+                local fs = r.Name or r.Text
+                if fs then
+                    WSkin.Font(fs)
+                    -- Light and gold inks stay; the dark ones are made for Blizzard's parchment.
+                    local cr, cg, cb = fs:GetTextColor()
+                    if cr + cg + cb < 1.5 then WSkin.White(fs) end
+                end
             end
         end
     end

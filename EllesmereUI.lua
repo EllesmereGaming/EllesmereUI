@@ -1645,9 +1645,10 @@ function EllesmereUI.HexColor(r, g, b)
         math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
 end
 
--- Red "[EllesmereUI]" chat line through Print (same combat/instance muting).
+-- Red "[EllesmereUI]" chat line through Print (same combat/instance muting). A plain
+-- English key is translated here; a line translated by its caller stays as it is.
 function EllesmereUI.PrintError(msg)
-    EllesmereUI.Print(EllesmereUI.COLOR_CODES.ERROR .. "[EllesmereUI]|r " .. msg)
+    EllesmereUI.Print(EllesmereUI.COLOR_CODES.ERROR .. "[EllesmereUI]|r " .. EllesmereUI.L(msg))
 end
 
 -- Shared options-dropdown data, read-only. The menu renders ONLY the keys its order array
@@ -2949,7 +2950,23 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         UpdateThumb()
         if onScroll then onScroll(v) end
     end
+    -- Content that got shorter under a scrolled view: the offset goes back to the new
+    -- end. Asked a frame after the range change, so a list cleared and filled again in
+    -- one go keeps its place. Guarded: a preview's scroll offset can be a secret value.
+    local settle = false
+    local function PastEnd() return sf:GetVerticalScroll() > MaxScroll() + 0.3 end
     smoothFrame:SetScript("OnUpdate", function(_, elapsed)
+        if settle then
+            settle = false
+            local ok, past = pcall(PastEnd)
+            if ok and past then
+                Stop()
+                target = MaxScroll()
+                Set(target)
+                return
+            end
+            if not smoothing then smoothFrame:Hide(); return end
+        end
         local cur = sf:GetVerticalScroll()
         local maxScroll = MaxScroll()
         target = math.max(0, math.min(maxScroll, target))
@@ -2984,7 +3001,11 @@ function EllesmereUI.AttachSmoothScrollbar(sf, opts)
         Set(target)
     end
     if not thumb then return UpdateThumb, ScrollTo end
-    sf:SetScript("OnScrollRangeChanged", function() UpdateThumb() end)
+    sf:SetScript("OnScrollRangeChanged", function()
+        UpdateThumb()
+        local ok, past = pcall(PastEnd)
+        if ok and past then settle = true; smoothFrame:Show() end
+    end)
 
     -- Controller cursor: it scrolls the frame itself to reach a control, so the
     -- thumb follows (the lerp and a thumb drag already paint their own frames).
@@ -3346,12 +3367,10 @@ function EllesmereUI.ResolveTexturePath(texTable, key, fallback)
     if smName then
         local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
         if LSM then
+            -- Never stored in texTable: AppendSharedMediaTextures leaves a key it finds there out of
+            -- the lists, and a name nobody registered yet fetches the library's default art.
             local fetched = LSM:Fetch("statusbar", smName)
-            if fetched then
-                -- Cache it back into the table so future lookups are instant
-                if texTable then texTable[key] = fetched end
-                return fetched
-            end
+            if fetched then return fetched end
         end
     end
     return fallback
@@ -3464,6 +3483,8 @@ end
 --    names   - key -> display name string table
 --    order   - ordered array of keys (receives "---" + SM keys appended)
 --  Safe to call repeatedly; duplicate keys are skipped via the paths guard.
+--  The library's own silent sound (path 1, "None") is not listed, since every
+--  list has a None of its own; it keeps its name for a setting that holds it.
 -------------------------------------------------------------------------------
 function EllesmereUI.AppendSharedMediaSounds(paths, names, order)
     local LSM = LibStub and LibStub("LibSharedMedia-3.0", true)
@@ -3474,7 +3495,9 @@ function EllesmereUI.AppendSharedMediaSounds(paths, names, order)
     local sorted = {}
     for name in pairs(smSounds) do
         local key = "sm:" .. name
-        if not paths[key] then
+        if smSounds[name] == 1 then
+            names[key] = name
+        elseif not paths[key] then
             sorted[#sorted + 1] = name
         end
     end
@@ -3705,7 +3728,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.2.9"
+EllesmereUI.VERSION = "10.3"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3788,16 +3811,18 @@ EllesmereUI._RunConflictCheck = function()
         -- conflict list: { addon, label, targets, message, moduleCheck, choice }
         --   targets = "all" or a table of Ellesmere folder names
         --   message = optional custom popup message override
-        --   choice = optional { confirmText, cancelText, reload, onConfirm, onCancel }: the popup's
-        --     buttons settle the conflict, so it has no "Don't show again"
         --   moduleCheck = optional function returning true while the conflict applies: an
         --     EllesmereUI sub-feature is on (HoverCast, the Mythic+ Timer, the Character Sheet
         --     skin), or a clashing option is on in the other addon
-        -- Blizzard UI Enhanced has sub-features stored as flags on EllesmereUIDB; conflicts against a specific sub-feature only fire when that feature is actually enabled.
+        --   choice = optional { confirmText, cancelText, reload, onConfirm, onCancel }: the popup's
+        --     buttons settle the conflict, so it has no "Don't show again"
+        -- Blizzard Skins+ has sub-features stored as flags on EllesmereUIDB; conflicts against a specific sub-feature only fire when that feature is actually enabled.
+        -- The profile's Window Skins switch turns them all off (its function is there only while the module is loaded).
         local function BlizzardSkinSubEnabled(key)
             if EllesmereUI._FRIENDS_ONLY then return false end
             if not EllesmereUIDB then return true end
-            return EllesmereUIDB[key] ~= false
+            local killed = EllesmereUI.BlizzWindowSkinsKilled
+            return EllesmereUIDB[key] ~= false and not (killed and killed())
         end
         -- Another Mythic+ timer addon only clashes with the Mythic+ Timer window,
         -- so it is named only while that window is on, and the message points at
@@ -3897,13 +3922,13 @@ EllesmereUI._RunConflictCheck = function()
               moduleCheck = MPlusTimerOn, message = MPlusTimerMsg("MPlusTimer") },
             { addon = "ChonkyCharacterSheet",     label = "Chonky Character Sheet",     targets = { "EllesmereUIBlizzardSkin" },
               moduleCheck = function() return BlizzardSkinSubEnabled("themedCharacterSheet") end,
-              message = "Chonky Character Sheet conflicts with the EllesmereUI's Character Sheet. Disable either Chonky or the Character Sheet skin in Blizzard UI Enhanced settings." },
+              message = "Chonky Character Sheet conflicts with the EllesmereUI's Character Sheet. Disable either Chonky or the Character Sheet skin in Blizzard Skins+ settings." },
             { addon = "DejaCharacterStats",       label = "Deja Character Stats",       targets = { "EllesmereUIBlizzardSkin" },
               moduleCheck = function() return BlizzardSkinSubEnabled("themedCharacterSheet") end,
-              message = "Deja Character Stats conflicts with the EllesmereUI's Character Sheet. Disable either Deja or the Character Sheet skin in Blizzard UI Enhanced settings." },
+              message = "Deja Character Stats conflicts with the EllesmereUI's Character Sheet. Disable either Deja or the Character Sheet skin in Blizzard Skins+ settings." },
             { addon = "BetterCharacterPanel",     label = "Better Character Panel",     targets = { "EllesmereUIBlizzardSkin" },
               moduleCheck = function() return BlizzardSkinSubEnabled("themedCharacterSheet") end,
-              message = "Better Character Panel conflicts with the EllesmereUI's Character Sheet. Disable either Better Character Panel or the Character Sheet skin in Blizzard UI Enhanced settings." },
+              message = "Better Character Panel conflicts with the EllesmereUI's Character Sheet. Disable either Better Character Panel or the Character Sheet skin in Blizzard Skins+ settings." },
             { addon = "idTip",                    label = "idTip",                      targets = "all",
               message = "idTip conflicts with EllesmereUI's tooltip systems. Disable the idTip addon to stay compatible." },
             -- Old name of EllesmereUIDataBars: a leftover copy of the addon from before the rename duplicates the entire bar.
@@ -3973,16 +3998,12 @@ EllesmereUI._RunConflictCheck = function()
             end
             local names = {}
             for _, a in ipairs(affected) do
-                -- Prefer the module's registered display title; fall back to stripping the EllesmereUI prefix from the folder name.
-                local displayName = (modules[a] and modules[a].title)
-                    or a:gsub("^EllesmereUI", "")
-                names[#names + 1] = displayName
+                -- The roster's name, as the sidebar shows it; fall back to stripping the EllesmereUI prefix from the folder name.
+                local info = EllesmereUI._addonInfoByFolder[a]
+                names[#names + 1] = EllesmereUI.L(info and info.display or (a:gsub("^EllesmereUI", "")))
             end
-            local msg = entry.message or (
-                entry.label .. " is not compatible with EllesmereUI's " .. table.concat(names, ", ")
-                .. ". Running both at the same time may cause errors or unexpected behavior."
-                .. "\n\nPlease disable one of them."
-            )
+            local msg = entry.message or EllesmereUI.Lf("%1$s is not compatible with EllesmereUI's %2$s. Running both at the same time may cause errors or unexpected behavior.\n\nPlease disable one of them.",
+                entry.label, table.concat(names, ", "))
             if EllesmereUI.ShowConfirmPopup then
                 EllesmereUI:ShowConfirmPopup({
                     title       = "Incompatible Addon Detected",
@@ -4803,7 +4824,6 @@ initFrame:SetScript("OnEvent", function(self, event)
             return reloadBtn
         end
 
-        local _gameMenuBaseHeight = nil
         hooksecurefunc(GameMenuFrame, "Layout", function()
             if InCombatLockdown() then
                 btn:Hide()
@@ -4909,10 +4929,8 @@ initFrame:SetScript("OnEvent", function(self, event)
                 end
             end
 
-            if not _gameMenuBaseHeight then
-                _gameMenuBaseHeight = GameMenuFrame:GetHeight()
-            end
-            GameMenuFrame:SetHeight(_gameMenuBaseHeight + extraH)
+            -- Layout has just sized the menu for the buttons it holds this time
+            GameMenuFrame:SetHeight(GameMenuFrame:GetHeight() + extraH)
         end)
     end
 
@@ -5328,7 +5346,7 @@ initFrame:SetScript("OnEvent", function(self, event)
     local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     btn:SetSize(200, 30)
     btn:SetPoint("CENTER", panel, "CENTER", 0, 0)
-    btn:SetText("Open EllesmereUI")
+    btn:SetText(EllesmereUI.L("Open EllesmereUI"))
     btn:SetScript("OnClick", function()
         if InCombatLockdown() then
             EllesmereUI.PrintError("Cannot open options during combat.")

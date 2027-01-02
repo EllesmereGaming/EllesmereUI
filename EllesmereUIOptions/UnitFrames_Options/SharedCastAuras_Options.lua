@@ -1376,6 +1376,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
           itemDisabledTooltip=function(v)
               if v == "anchor_debuffs" then return "Requires a Debuff Display" end
           end,
+          itemRawTooltip=true,
           getValue=function()
               local s = UNIT_DB_MAP[optState.selectedUnit]()
               -- Active merge presents as its own display choice; an inert merge
@@ -1609,6 +1610,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
           itemDisabledTooltip=function(v)
               if v == "anchor_buffs" then return "Requires a Buff Display" end
           end,
+          itemRawTooltip=true,
           getValue=function()
               if DebuffsLead(UNIT_DB_MAP[optState.selectedUnit]()) then return "anchor_buffs" end
               return SValSupported("debuffAnchor", "bottomleft")

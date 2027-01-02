@@ -250,11 +250,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             local bg = popup:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.077, 0.068, 0.058, 1)
             P.brd = EllesmereUI.MakeRoundedBorder(popup, 1, 1, 1, 0.15, bg)
             local titleFs = EllesmereUI.MakeFont(popup, 15, nil, 1, 1, 1, 1)
-            titleFs:SetPoint("TOP", popup, "TOP", 0, -14); titleFs:SetText("Sync From")
+            titleFs:SetPoint("TOP", popup, "TOP", 0, -14); titleFs:SetText(EllesmereUI.L("Sync From"))
             local subFs = EllesmereUI.MakeFont(popup, 11, nil, 1, 1, 1, 0.45)
             subFs:SetPoint("TOP", titleFs, "BOTTOM", 0, -4)
             subFs:SetWidth(DDW); subFs:SetJustifyH("CENTER")
-            subFs:SetText("Choose the spec to copy trinkets, pots, racials & buff presets from")
+            subFs:SetText(EllesmereUI.L("Choose the spec to copy trinkets, pots, racials & buff presets from"))
             local search = CreateFrame("EditBox", nil, popup)
             PP.Size(search, DDW, 26)
             search:SetPoint("TOP", subFs, "BOTTOM", 0, -10)
@@ -264,7 +264,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             local sbg = search:CreateTexture(nil, "BACKGROUND"); sbg:SetAllPoints(); sbg:SetColorTexture(0, 0, 0, 0.4)
             EllesmereUI.MakeRoundedBorder(search, 1, 1, 1, 0.10, sbg)
             local ph = search:CreateFontString(nil, "OVERLAY"); ph:SetFont(FONT_PATH, 11, "")
-            ph:SetTextColor(0.5, 0.5, 0.5, 0.6); ph:SetPoint("LEFT", search, "LEFT", 6, 0); ph:SetText("Search...")
+            ph:SetTextColor(0.5, 0.5, 0.5, 0.6); ph:SetPoint("LEFT", search, "LEFT", 6, 0); ph:SetText(EllesmereUI.L("Search..."))
             search:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
             -- Scrollable, capped list: a long cross-class spec list scrolls
             -- (mousewheel) inside a fixed max height instead of running off the
@@ -3887,7 +3887,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
         if c then c[key] = v end
         if ns.RefreshImmuneMarks then ns.RefreshImmuneMarks() end
     end
-    local immuneCfg = { type="toggle", text="Show Immune Indicator (global)",
+    local immuneCfg = { cmpShared=true, type="toggle", text="Show Immune Indicator (global)",
           tooltip=EllesmereUI.IS_FOREVER
               and "Marks spells that cannot be cast on your target's creature type, and bleeds, poisons and diseases the type is usually immune to."
               or "Marks spells that cannot be cast on your target's creature type.",

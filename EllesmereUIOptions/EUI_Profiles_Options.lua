@@ -85,13 +85,23 @@ local function ProfileNameTaken(name)
 end
 
 -- The profile assigned to the current spec, which every login and reload loads
--- over the active one; nil when there is none.
-local function CurrentSpecProfile()
+-- over the active one; nil when there is none. taken (a list of spec IDs, or
+-- nil): the specs an import is about to assign to its own profile.
+local function CurrentSpecProfile(taken)
     local si = C_SpecializationInfo.GetSpecialization() or 0
     local sid = si > 0 and C_SpecializationInfo.GetSpecializationInfo(si) or nil
     local assigned = sid and EllesmereUI.GetSpecProfile(sid)
+    if assigned and taken then
+        -- The spec ID the store answers by once those specs are in it, as ImportProfile looks it up.
+        local store = EllesmereUIDB.specProfiles
+        if tContains(taken, EllesmereUI.SpecFor(sid, function(id) return store[id] ~= nil or tContains(taken, id) end)) then return nil end
+    end
     local _, profiles = EllesmereUI.GetProfileList()
     return assigned and profiles[assigned] and assigned or nil
+end
+
+local function SpecProfileNotice(assigned, name)
+    return EllesmereUI.Lf("Your current spec has an assigned profile, so \"%1$s\" will be loaded after the reload. \"%2$s\" will be saved but not loaded. Switch specs or remove the spec assignment to use it.", assigned, name)
 end
 
 -- The name prompt both ways share; onName(name) runs inside the confirm click:
@@ -111,7 +121,7 @@ local function AskProfileName(title, confirmText, onName)
             if not assigned then onName(name); return end
             EllesmereUI:ShowConfirmPopup({
                 title       = title,
-                message     = EllesmereUI.Lf("Your current spec has an assigned profile, so \"%1$s\" will be loaded after the reload. \"%2$s\" will be saved but not loaded. Switch specs or remove the spec assignment to use it.", assigned, name),
+                message     = SpecProfileNotice(assigned, name),
                 confirmText = EllesmereUI.L("Continue"),
                 cancelText  = EllesmereUI.L("Cancel"),
                 onConfirm   = function() onName(name) end,
@@ -1791,11 +1801,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     EllesmereUI._FinishApiImportSession(true)
                     if EllesmereUI._ProfilesResetToMain then pcall(EllesmereUI._ProfilesResetToMain) end
                     EllesmereUI:Hide()
-                elseif ok and status == "spec_locked" then
-                    EllesmereUI:ShowInfoPopup({
-                        title   = EllesmereUI.L("Profile Imported"),
-                        content = EllesmereUI.Lf("\"%1$s\" was saved but cannot be loaded because this spec has an assigned profile. Switch specs or remove the spec assignment to use it.", name),
-                    })
                 elseif not ok then
                     EllesmereUI:ShowInfoPopup({ title = EllesmereUI.L("Import Failed"), content = err or EllesmereUI.L("Unknown error") })
                 end
@@ -1803,7 +1808,18 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
             -- CDM spell layouts (gated above) import as-is, no spec picker: they are per-profile (spellAssignments.profiles[profileName]),
             -- so only the NEW profile's store is populated (others untouched) and any spec not in the string falls back to default bars.
-            commit()
+            -- The reload of this click takes any later message with it, so a spec whose assigned profile loads instead of the new one is
+            -- named first. An interactive-API import does not reload and prints its line above.
+            local assigned = filteredPayload and filteredPayload.type == "full" and not (apiS and apiS.state ~= "done")
+                and CurrentSpecProfile(filteredPayload.data.assignedSpecs)
+            if not assigned then commit(); return end
+            EllesmereUI:ShowConfirmPopup({
+                title       = EllesmereUI.L("Import Profile"),
+                message     = SpecProfileNotice(assigned, name),
+                confirmText = EllesmereUI.L("Continue"),
+                cancelText  = EllesmereUI.L("Cancel"),
+                onConfirm   = commit,
+            })
         end)
         importBtn._flashError = BuildErrorFlash(importBtn, impBrd)
 
@@ -2229,15 +2245,16 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         -- At the pin limit: unpin the oldest pinned backup first, then after().
         -- keep (Back up now): the second button reads Keep Favorites and runs
         -- keep() with the favorites as they are; Escape or a click outside
-        -- does nothing.
-        local function UnpinOldestThen(after, keep)
+        -- does nothing. star (a clicked row, no after): it takes the
+        -- favorite's place, so the count of normal rows stays and none drops.
+        local function UnpinOldestThen(after, keep, star)
             local list = EllesmereUI.ProfileBackup_List()
             local old
             for i = #list, 1, -1 do
                 if list[i].pinned then old = list[i]; break end
             end
             if not old then after(); return end
-            local drop = EllesmereUI.ProfileBackup_UnpinDrops(IndexOf(old))
+            local drop = not star and EllesmereUI.ProfileBackup_UnpinDrops(IndexOf(old))
             EllesmereUI:ShowConfirmPopup({
                 title = EllesmereUI.L("Favorite Backup"),
                 message = EllesmereUI.Lf("You can have up to %1$d favorite backups. Remove the oldest favorite (%2$s, %3$s) from favorites?",
@@ -2247,8 +2264,12 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 cancelText = keep and EllesmereUI.L("Keep Favorites") or EllesmereUI.L("Cancel"),
                 onConfirm = function()
                     local i = IndexOf(old)
-                    if i then EllesmereUI.ProfileBackup_SetPinned(i, false) end
-                    after()
+                    if star then
+                        if i and IndexOf(star) then old.pinned, star.pinned = nil, true end
+                    else
+                        if i then EllesmereUI.ProfileBackup_SetPinned(i, false) end
+                        after()
+                    end
                     Refresh()
                 end,
                 onCancel = keep,
@@ -2281,10 +2302,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 EllesmereUI.ProfileBackup_SetPinned(i, true)
                 Refresh()
             else
-                UnpinOldestThen(function()
-                    local j = IndexOf(entry)
-                    if j then EllesmereUI.ProfileBackup_SetPinned(j, true) end
-                end)
+                UnpinOldestThen(nil, nil, entry)
             end
         end
 
@@ -2513,6 +2531,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 title       = EllesmereUI.L("Rename Backup"),
                 message     = EllesmereUI.L("Enter a name for this backup. Leave it empty for the automatic name."),
                 placeholder = entry.label or ReasonText(entry),
+                allowEmpty  = true,
                 confirmText = EllesmereUI.L("Rename"),
                 cancelText  = EllesmereUI.L("Cancel"),
                 onConfirm   = function(newName)

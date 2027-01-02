@@ -506,7 +506,7 @@ local function Build(v)
     -- only a tooltip one of its slots opened
     panel:SetScript("OnHide", function()
         local owner = GameTooltip:GetOwner()
-        if owner and owner._offlineView == v then GameTooltip:Hide() end
+        if owner and owner._offlineView == v then GameTooltip_Hide() end
     end)
 end
 
@@ -517,12 +517,17 @@ local function SlotOnEnter(self)
     if not self.str then return end
     ns.SetInsetBorderColor(self, 1, 1, 1, 1)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    -- a caged pet has a tooltip of its own, placed where GameTooltip would stand
+    if self.str:find("|Hbattlepet:", 1, true) then
+        BattlePetToolTip_ShowLink(self.str)
+        return
+    end
     GameTooltip:SetHyperlink(self.str)
     GameTooltip:Show()
 end
 local function SlotOnLeave(self)
     if self.str then ns.SetInsetBorderColor(self, self._r, self._g, self._b, 1) end
-    GameTooltip:Hide()
+    GameTooltip_Hide()  -- the pet tooltip with it
 end
 local function SlotOnClick(self)
     local s = self.str

@@ -369,10 +369,11 @@ local function Build()
             y = y + math.ceil(fs:GetStringHeight() or 17) + 8
         end
         y = y + 12
-        primary:ClearAllPoints()
-        gotIt:ClearAllPoints()
-        PP.Point(primary, "TOPRIGHT", popup, "TOP", -8, -y)
-        PP.Point(gotIt, "TOPLEFT", popup, "TOP", 8, -y)
+        local left, right = EllesmereUI.PopupButtonOrder(gotIt, primary)
+        left:ClearAllPoints()
+        right:ClearAllPoints()
+        PP.Point(left, "TOPRIGHT", popup, "TOP", -8, -y)
+        PP.Point(right, "TOPLEFT", popup, "TOP", 8, -y)
         footnote:ClearAllPoints()
         PP.Point(footnote, "TOP", popup, "TOP", 0, -(y + 38 + 14))
         local h = y + 38 + 14 + math.ceil(footnote:GetStringHeight() or 24) + 22

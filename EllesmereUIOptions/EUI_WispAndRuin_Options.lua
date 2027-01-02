@@ -78,7 +78,7 @@ EllesmereUI._deferredInits[#EllesmereUI._deferredInits + 1] = function()
         -- game gives a standalone's Unlock Mode no element.
         local function NoIcon() return not (WR.Get("rested") or WR.Get("flight") or WR.Get("world")) end
         if not EllesmereUI._IS_STANDALONE then
-            EllesmereUI.BuildSectionUnlockJump(hdr, { key = "WispAndRuin", disabled = NoIcon, disabledTooltip = "Pick a place under Show Icon" })
+            EllesmereUI.BuildSectionUnlockJump(hdr, { key = "WispAndRuin", disabled = NoIcon, disabledTooltip = "Pick a place under Show Icon", rawTooltip = true })
         end
         local iconRow
         iconRow, h = W:DualRow(parent, y,
@@ -86,7 +86,7 @@ EllesmereUI._deferredInits[#EllesmereUI._deferredInits + 1] = function()
               tooltip="Where the game's icon shows. Never inside an instance." },
             { type="slider", text="Icon Size", min=100, max=200, step=1,
               tooltip="How large the game's icon is drawn.",
-              disabled=NoIcon, disabledTooltip="Pick a place under Show Icon",
+              disabled=NoIcon, disabledTooltip="Pick a place under Show Icon", rawTooltip=true,
               getValue=function() return Percent(WR.IconScale()) end,
               setValue=function(v) WR.SetIconScale(v / 100) end }
         );  y = y - h

@@ -1505,7 +1505,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
         end
         _, h = W:DualRow(parent, y,
             { type = "toggle", text = "Enable Hyperthermia Helper",
-              tooltip = "Track the live Combustion countdown and Hyperthermia buff for Sunfury Fire Mages. Shares the position, format and colors of the Arcane Soul helper.",
+              tooltip = "Countdown to the Hyperthermia window. Sunfury Fire Mages only.",
               getValue = function() local p = DB(); return p and p.arcaneSoul.fireEnabled end,
               setValue = function(v)
                   local p = DB(); if not p then return end
@@ -1597,9 +1597,7 @@ function ns.ERB_BuildBarDisplayPage(pageName, parent, yOffset)
               setValue = function(v)
                   local p = DB(); if not p then return end
                   p.arcaneSoul.textSize = v; RefreshAS()
-                  if EllesmereUI.NotifyElementResized then
-                      EllesmereUI.NotifyElementResized("EUI_ArcaneSoul")
-                  end
+                  EllesmereUI.NotifyElementResized("EUI_ArcaneSoul")
               end }
         );  y = y - h
 

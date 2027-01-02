@@ -3,6 +3,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 if EllesmereUI.IS_FOREVER ~= true then return end
 local _, ns = ...
 
+local IsSecret = EllesmereUI.IsSecret
 local floor, max = math.floor, math.max
 local MAINHAND, OFFHAND, RANGED = 16, 17, 18
 local SCALE = 1.8618
@@ -26,10 +27,6 @@ local CURVE = {
     [4] = { base = 0.25, step = 1.6275 },
 }
 
-local function Secret(v)
-    return issecretvalue and issecretvalue(v) or false
-end
-
 local function ItemScore(quality, level, equipLoc)
     local boost = 1
     if quality == 5 then quality, boost = 4, LEGENDARY end
@@ -38,16 +35,16 @@ local function ItemScore(quality, level, equipLoc)
     return max(0, floor((level - curve.base) / curve.step * weight * SCALE * boost))
 end
 
--- Nil with nothing equipped, or while any equipped item cannot be read yet.
+-- Nil with nothing equipped; nil and true while an equipped item cannot be read yet.
 function ns.GearScore(unit)
     local _, class = UnitClass(unit)
-    if Secret(class) then return nil end
+    if IsSecret(class) then return nil end
     local scores, locs = {}, {}
     local complete = true
     for slot = 1, RANGED do
         if slot ~= 4 then
             local link, id = GetInventoryItemLink(unit, slot), GetInventoryItemID(unit, slot)
-            if Secret(link) or Secret(id) then return nil end
+            if IsSecret(link) or IsSecret(id) then return nil end
             if link then
                 local _, _, quality, level, _, _, _, _, equipLoc = C_Item.GetItemInfo(link)
                 if quality and level then
@@ -61,7 +58,8 @@ function ns.GearScore(unit)
             end
         end
     end
-    if not complete or not next(scores) then return nil end
+    if not complete then return nil, true end
+    if not next(scores) then return nil end
 
     if scores[MAINHAND] and scores[OFFHAND] then
         for slot = MAINHAND, OFFHAND do
@@ -85,10 +83,13 @@ function ns.CharSheetGearScoreMode()
 end
 
 -- The character sheet's big line and the small one under it; either can be nil.
+-- The score names itself wherever it does not stand in the item level's place.
 function ns.GearScoreSheetTexts(level, score, mode)
     local levelText = level and ("%.2f"):format(level)
     if not (score and mode) then return levelText end
-    if not level or mode == "replace" then return tostring(score) end
-    if mode == "brackets" then return levelText .. " (" .. score .. ")" end
-    return levelText, EllesmereUI.L("Gear Score:") .. " " .. score
+    if mode == "replace" and level then return tostring(score) end
+    if mode == "brackets" and level then return levelText .. " (" .. score .. ")" end
+    local named = EllesmereUI.L("Gear Score:") .. " " .. score
+    if not level then return named end
+    return levelText, named
 end

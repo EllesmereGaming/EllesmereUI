@@ -287,6 +287,21 @@ local function GetHideEnemyNameWhileCasting()
     return defaults.hideEnemyNameWhileCasting
 end
 
+-- One physical pixel in a plate's own units, for offsets written once. A new nameplate
+-- grows in from almost zero scale, so its own scale is left out, as a border's snap host
+-- does (EllesmereUI_PixelPerfect.lua): the offset then fits the plate at rest.
+function ns.NP_PlatePixel(plate)
+    local es = plate:GetEffectiveScale()
+    if issecretvalue(es) or type(es) ~= "number" then return PP.mult or 1 end
+    local par = plate:GetParent()
+    if par and par ~= UIParent then
+        local ps = par:GetScale()
+        if not issecretvalue(ps) and type(ps) == "number" and ps > 0 then es = es / ps end
+    end
+    if es <= 0.1 then es = UIParent:GetEffectiveScale() end
+    return PP.perfect / es
+end
+
 -- Position + size the cast bar within `footprintW` per the icon-in-width setting. A full-size
 -- icon spans the health band too (which the cast bar cannot reserve), so in-width applies only
 -- at normal size. Left icon: shift bar right into the reserved gap; right icon: fix left edge,
@@ -320,8 +335,7 @@ function ns.LayoutCastBar(plate, footprintW, castH)
     -- oscillating +/-1px as the plate slides to fractional screen positions.
     local offsetX = ns.GetCastBarOffsetX()
     if (offsetY ~= 0 or offsetX ~= 0) and PP then
-        local plateES = plate:GetEffectiveScale()
-        local onePx = (plateES and plateES > 0) and (PP.perfect / plateES) or (PP.mult or 1)
+        local onePx = ns.NP_PlatePixel(plate)
         offsetY = math.floor(offsetY / onePx + 0.5) * onePx
         offsetX = math.floor(offsetX / onePx + 0.5) * onePx
     end

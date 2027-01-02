@@ -935,7 +935,7 @@ initFrame:SetScript("OnEvent", function(self)
             end
         end
         local fmt = c.textFormat or "none"
-        local textInstead = thEntry and thEntry.thresholdTextInstead and fmt ~= "none"
+        local textInstead = tsEntry and tsEntry.thresholdTextInstead and fmt ~= "none"
 
         -- Plain texture calls, not the live change-gated helpers: their memo
         -- would outlive a pool reset of this texture.
@@ -1179,7 +1179,7 @@ initFrame:SetScript("OnEvent", function(self)
             SmoothAnimate(pc, "scale", pScale, function() ApplyPipTransform() end)
 
             if isBar then
-                local totalW = p.primary.width or 214
+                local totalW = sp.pipWidth or 214
                 pc:SetSize(totalW, pipH)
 
                 -- Made here, not by the header build: a toggle or a form can turn
@@ -1243,52 +1243,6 @@ initFrame:SetScript("OnEvent", function(self)
                             pc._barBg:SetPoint("BOTTOMRIGHT", pc, "BOTTOMRIGHT", 0, 0)
                         else
                             pc._barBg:SetAllPoints(pc)
-                        end
-                    end
-                end
-
-                -- Tick marks on bar preview
-                if not pc._previewTicks then pc._previewTicks = {} end
-                do
-                    -- Hash lines come from the thresholdSpecs entry; tickValues is the fallback
-                    local _pvTsEntry = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(sp) or nil
-                    local tickStr = (_pvTsEntry and _pvTsEntry.hashValues ~= "") and _pvTsEntry.hashValues or (sp.tickValues or "")
-                    local ticks = pc._previewTicks
-                    for i = 1, #ticks do ticks[i]:Hide() end
-                    local vals = {}
-                    for s in tickStr:gmatch("[^,]+") do
-                        local n = tonumber(s:match("^%s*(.-)%s*$"))
-                        if n and n > 0 then vals[#vals + 1] = n end
-                    end
-                    -- Tick positions use the actual resource max
-                    local gsr = _G._ERB_GetSecondaryResource
-                    local secInfo = gsr and gsr()
-                    local previewMax = (secInfo and secInfo.max) or 100
-                    local _pvHashPct = _pvTsEntry and _pvTsEntry.hashMode == "percent"
-                    local PP = EllesmereUI and EllesmereUI.PP
-                    local onePx = PP and PP.Scale(1) or 1
-                    for i, v in ipairs(vals) do
-                        local _pvFrac, _pvOk
-                        if _pvHashPct then
-                            _pvOk = (v <= 100); _pvFrac = v / 100
-                        else
-                            _pvOk = (v <= previewMax); _pvFrac = v / previewMax
-                        end
-                        if _pvOk then
-                            if not ticks[i] then
-                                local t = pc:CreateTexture(nil, "OVERLAY", nil, 7)
-                                t:SetColorTexture(1, 1, 1, 1)
-                                t:SetSnapToPixelGrid(false)
-                                t:SetTexelSnappingBias(0)
-                                ticks[i] = t
-                            end
-                            local t = ticks[i]
-                            t:ClearAllPoints()
-                            local frac = _pvFrac
-                            local off = PP and PP.Scale(totalW * frac) or (totalW * frac)
-                            t:SetSize(onePx, pipH)
-                            t:SetPoint("TOPLEFT", pc, "TOPLEFT", off, 0)
-                            t:Show()
                         end
                     end
                 end
@@ -1582,11 +1536,48 @@ initFrame:SetScript("OnEvent", function(self)
                         (on and sp.edgeSepV ~= false) and slots or nil, numPips, false, false)
                 end
 
-                -- Hide bar background / fill / ticks left from a bar-type resource
+                -- Hide bar background / fill left from a bar-type resource
                 if pc._barBg then pc._barBg:Hide() end
                 if pc._barFill then pc._barFill:Hide() end
-                if pc._previewTicks then
-                    for i = 1, #pc._previewTicks do pc._previewTicks[i]:Hide() end
+            end
+
+            -- Hash lines, as live: the card's own places, width and color. Pips and runes count in
+            -- stacks; a bar-type may take percents and falls back to tickValues.
+            do
+                if not pc._tickHost then
+                    pc._tickHost = CreateFrame("Frame", nil, pc)
+                    pc._tickHost:SetAllPoints(pc)
+                    pc._ticks = {}
+                end
+                -- Over the fill or the pips, under the borders.
+                pc._tickHost:SetFrameLevel(pc:GetFrameLevel() + (isBar and 1 or 2))
+                local ticks = pc._ticks
+                for i = 1, #ticks do ticks[i]:Hide() end
+                local e = _G._ERB_ResolveThresholdSpecEntry and _G._ERB_ResolveThresholdSpecEntry(sp) or nil
+                local str = (e and e.hashValues ~= "") and e.hashValues or (isBar and sp.tickValues or "")
+                local maxV = PreviewPipCount(sp)
+                if isBar then
+                    local info = _G._ERB_GetSecondaryResource and _G._ERB_GetSecondaryResource()
+                    maxV = e and e.hashMode == "percent" and 100 or info and info.max or 100
+                end
+                local P, w, n = EllesmereUI.PP, pc:GetWidth(), 0
+                local pxW = (e and e.hashWidth or 1) * P.mult  -- physical pixels
+                for s in str:gmatch("[^,]+") do
+                    local v = tonumber(s:match("^%s*(.-)%s*$"))
+                    if v and v > 0 and v <= maxV then
+                        n = n + 1
+                        local t = ticks[n]
+                        if not t then
+                            t = pc._tickHost:CreateTexture(nil, "OVERLAY", nil, 7)
+                            UnsnapTex(t)
+                            ticks[n] = t
+                        end
+                        t:SetColorTexture(e and e.hashColorR or 1, e and e.hashColorG or 1, e and e.hashColorB or 1, e and e.hashColorA or 0.7)
+                        t:ClearAllPoints()
+                        t:SetSize(pxW, pc:GetHeight())
+                        t:SetPoint("TOPLEFT", pc, "TOPLEFT", math.min(P.Scale(w * v / maxV), w - pxW), 0)
+                        t:Show()
+                    end
                 end
             end
 
@@ -1909,7 +1900,7 @@ initFrame:SetScript("OnEvent", function(self)
 
         if isBar then
             -- Bar-type preview (Devourer, Elemental Shaman)
-            local totalW = p.primary.width or 214
+            local totalW = sp.pipWidth or 214
             pipC:SetSize(totalW, pipH)
             pipC:SetPoint("CENTER", container, "CENTER", 0, 0)
         else
@@ -2175,7 +2166,7 @@ initFrame:SetScript("OnEvent", function(self)
             return not (c and c.hashEnabled)
         end
 
-        local DIS_TIP = EllesmereUI.L("Enable hash lines first")
+        local DIS_TIP = "Show Hash Lines"
         local rows = {
             { type = "toggle", label = EllesmereUI.L("Show Hash Lines"),
               get = function() local c = getBarData(); return c and c.hashEnabled or false end,
@@ -4152,6 +4143,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Pip resources place their lines by stack count
                 hashModeRow.disabled = function() return rules.pips end
                 hashModeRow.disabledTooltip = "Bar-type resources only (pips use stack counts)"
+                hashModeRow.rawTooltip = true
             end
             -- Style cog, pinned inside the row's right edge
             local hashCogBtn = EllesmereUI.BuildInlineCog(hashRow, {

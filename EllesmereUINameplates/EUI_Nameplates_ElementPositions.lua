@@ -644,11 +644,29 @@ do
         PlacePoint(frame, point, parent, relative, x, y)
     end
 
+    -- The native pass hangs the cast texts and the icon on the cast bar. Anchored to one of
+    -- them, the bar would close a circle, which the game refuses with an error: it is held at
+    -- its root spot until they stand in their own places, then seated on its anchor.
+    local heldCastPlate
+    local function LiveEntry(plate, kind)
+        if kind == "castBar" and plate == heldCastPlate then return nil end
+        return compiledMap[kind]
+    end
+
+    function A.HoldCastBar(plate)
+        heldCastPlate = plate
+    end
+
+    function A.SeatCastBar(plate)
+        heldCastPlate = nil
+        A.PlaceRegion(plate, plate.cast, "castBar", profile)
+    end
+
     local function EnsureHiddenParent(plate, kind, db, depth)
         if depth > 16 or kind == "healthBar" then return end
         local frame = A.ResolvePlateRegion(plate, kind)
         if frame and (not frame.IsShown or frame:IsShown()) then return end
-        local entry = compiledMap[kind]
+        local entry = LiveEntry(plate, kind)
         if entry then EnsureHiddenParent(plate, entry.parent, db, depth + 1) end
         if not frame then return end
         SyncHiddenParentSize(plate, kind, frame, db, false)
@@ -663,7 +681,7 @@ do
     end
 
     local function LiveTarget(plate, kind, db, relativePoint, skipParent)
-        local entry = compiledMap[kind]
+        local entry = LiveEntry(plate, kind)
         if not entry then return end
         if not skipParent then EnsureHiddenParent(plate, entry.parent, db, 0) end
         local parent, relative, x, y = ResolveAnchorTarget(plate, entry.parent, relativePoint or entry.relPoint, db, compiledMap, false)
@@ -979,9 +997,7 @@ end
 local function CastBarOffsets(plate, db, offsetY, isPreview)
     local offsetX = ns.GetCastBarOffsetX and ns.GetCastBarOffsetX() or Value(db, "castBarOffsetX", 0)
     if not isPreview and (offsetY ~= 0 or offsetX ~= 0) and PP and plate.GetEffectiveScale then
-        local plateES = plate:GetEffectiveScale()
-        local validES = not (issecretvalue and issecretvalue(plateES)) and type(plateES) == "number" and plateES > 0
-        local onePx = validES and (PP.perfect / plateES) or (PP.mult or 1)
+        local onePx = ns.NP_PlatePixel(plate)
         offsetY = math.floor(offsetY / onePx + 0.5) * onePx
         offsetX = math.floor(offsetX / onePx + 0.5) * onePx
     end
@@ -1351,8 +1367,10 @@ function overrides.UpdateFaction(self, ...)
 end
 
 function overrides.ApplyAppearance(self, ...)
+    E.Anchors.HoldCastBar(self)
     originals.ApplyAppearance(self, ...)
     E.PlaceCastText(self, profile)
+    E.Anchors.SeatCastBar(self)
 end
 
 local nsOverrides = {}
@@ -1457,6 +1475,8 @@ local function ApplyAllActivePlates()
     local w = ns.GetHealthBarWidth and ns.GetHealthBarWidth() or (150 + Value(profile, "healthBarWidth", 6))
     for _, plate in pairs(ns.plates) do
         local ch = PlateCastHeight(plate, profile)
+        E.Anchors.HoldCastBar(plate)
+        if ns.LayoutCastBar then ns.LayoutCastBar(plate, w, ch, true) end
         if plate.UpdateNameWidth then plate:UpdateNameWidth() end
         PlaceName(plate)
         if plate.name and ns.ReflowFontString then ns.ReflowFontString(plate.name) end
@@ -1468,9 +1488,9 @@ local function ApplyAllActivePlates()
         PlaceQuestText(plate)
         PlaceFactionIndicator(plate)
         if ns.ApplySlotStrata then ns.ApplySlotStrata(plate) end
-        if ns.LayoutCastBar then ns.LayoutCastBar(plate, w, ch, true) end
         if ns.LayoutCastIcon then ns.LayoutCastIcon(plate, ch, true) end
         E.PlaceCastText(plate, profile)
+        E.Anchors.SeatCastBar(plate)
         if ns.ApplyCastIconBorder then ns.ApplyCastIconBorder(plate) end
         if plate.UpdateBorderWrap and (plate._wrapActive or plate._cbWrapActive
             or (nsOriginals.GetWrapBorderCastbar and nsOriginals.GetWrapBorderCastbar())) then

@@ -253,7 +253,7 @@ local function BuildPopup()
     hdrBg:SetPoint("TOPLEFT", 1, -1); hdrBg:SetPoint("TOPRIGHT", -1, 0); hdrBg:SetHeight(TITLE_H)
 
     local title = MakeLabel(popup, 11, "OUTLINE", 1, 1, 1, 1)
-    title:SetPoint("TOPLEFT", PAD, -8); title:SetText("EllesmereUI Keystones")
+    title:SetPoint("TOPLEFT", PAD, -8); title:SetText(EllesmereUI.L("EllesmereUI Keystones"))
 
     local ICON_SZ = 14
     local ICON_ALPHA = 0.5
@@ -292,9 +292,9 @@ local function BuildPopup()
         refBtn:EnableMouse(false)
         refTex:SetAlpha(0.15)
         RecordOwnKey()
-        if IsInGroup() then QueryPartyKeys() end
+        QueryPartyKeys()
         ShowKeystonePopup()
-        if IsInGroup() then C_Timer.After(1.0, RepaintIfOpen) end
+        C_Timer.After(1.0, RepaintIfOpen)
         C_Timer.After(2, function()
             refLocked = false
             refBtn:EnableMouse(true)
@@ -453,7 +453,7 @@ local function PopulateRow(r, e, ccMap)
             r._tpBtn:Hide()
         end
     else
-        r._dungeonFS:SetText("No keystone"); r._dungeonFS:SetTextColor(0.5, 0.5, 0.5, 0.7)
+        r._dungeonFS:SetText(EllesmereUI.L("No keystone")); r._dungeonFS:SetTextColor(0.5, 0.5, 0.5, 0.7)
         r._levelFS:SetText("")
         if r._tpBtn then r._tpBtn:Hide() end
     end
@@ -530,7 +530,7 @@ ShowKeystonePopup = function()
     -- Party section
     hdrIdx = hdrIdx + 1
     local partyHdr = AcquireSecHeader(hdrIdx)
-    partyHdr._label:SetText("PARTY")
+    partyHdr._label:SetText(EllesmereUI.L("PARTY"))
     partyHdr:ClearAllPoints()
     partyHdr:SetPoint("TOPLEFT", body, "TOPLEFT", 0, curY)
     partyHdr:SetWidth(contentW)
@@ -540,7 +540,7 @@ ShowKeystonePopup = function()
     if #partyEntries == 0 then
         rowIdx = rowIdx + 1
         local r = AcquireRow(rowIdx)
-        r._nameFS:SetText("No keystones found"); r._nameFS:SetWidth(contentW)
+        r._nameFS:SetText(EllesmereUI.L("No keystones found")); r._nameFS:SetWidth(contentW)
         r._nameFS:SetTextColor(0.5, 0.5, 0.5, 0.7)
         r._ratingFS:SetText(""); r._dungeonFS:SetText(""); r._levelFS:SetText("")
         if r._tpBtn then r._tpBtn:Hide() end
@@ -567,7 +567,7 @@ ShowKeystonePopup = function()
     curY = curY - SEC_GAP
     hdrIdx = hdrIdx + 1
     local guildHdr = AcquireSecHeader(hdrIdx)
-    guildHdr._label:SetText("GUILD")
+    guildHdr._label:SetText(EllesmereUI.L("GUILD"))
     guildHdr:ClearAllPoints()
     guildHdr:SetPoint("TOPLEFT", body, "TOPLEFT", 0, curY)
     guildHdr:SetWidth(contentW)
@@ -577,7 +577,7 @@ ShowKeystonePopup = function()
     if #guildEntries == 0 then
         rowIdx = rowIdx + 1
         local r = AcquireRow(rowIdx)
-        r._nameFS:SetText("Waiting for data..."); r._nameFS:SetWidth(contentW)
+        r._nameFS:SetText(EllesmereUI.L("Waiting for data...")); r._nameFS:SetWidth(contentW)
         r._nameFS:SetTextColor(0.5, 0.5, 0.5, 0.5)
         r._ratingFS:SetText(""); r._dungeonFS:SetText(""); r._levelFS:SetText("")
         if r._tpBtn then r._tpBtn:Hide() end

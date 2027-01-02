@@ -1437,7 +1437,7 @@ local function BuildCompactContent()
             elseif IsShiftKeyDown() then
                 secs = CompactPullTime(2)
             else
-                secs = CompactPullTime(3) or CompactPullTime(2) or CompactPullTime(1)
+                secs = CompactPullTime(3)
             end
             if secs then StartPull(secs) end
         end)

@@ -235,11 +235,10 @@ local function RetailCheck(cb)
     fill:SetAllPoints()
     fill:SetColorTexture(0.02, 0.02, 0.02, 1)
     WSkin.AddBorder(box, 0.25, 0.25, 0.25, 1)
-    local T = WSkin.Theme
     local tick = box:CreateTexture(nil, "OVERLAY")
     tick:SetPoint("TOPLEFT", 3, -3)
     tick:SetPoint("BOTTOMRIGHT", -3, 3)
-    tick:SetColorTexture(T.accR, T.accG, T.accB, 1)
+    WSkin.AccentTick(tick)
     local wash = box:CreateTexture(nil, "ARTWORK")
     wash:SetAllPoints()
     wash:SetColorTexture(1, 1, 1, 0.1)
@@ -270,6 +269,12 @@ local function RetailCheck(cb)
         Paint()
     end)
     hooksecurefunc(cb, "SetDisabledCheckedTexture", Clear)
+    -- The row's first setup ran before this: the art it picked stands already
+    -- (GetTexture answers a path or its file id).
+    local ct = cb:GetCheckedTexture()
+    local file = ct and ct:GetTexture()
+    partial = file ~= nil and (file == GetFileIDFromPath("Interface\\Buttons\\UI-MultiCheck-Up")
+        or type(file) == "string" and file:find("MultiCheck", 1, true) ~= nil)
     Paint()
 end
 

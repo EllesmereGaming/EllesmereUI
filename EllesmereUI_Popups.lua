@@ -328,20 +328,32 @@ function EllesmereUI.MakePopupButton(parent, anchorPoint, anchorTo, anchorRef, x
     return btn
 end
 
+-- One order for the two buttons of every popup: Cancel left and confirm right, the
+-- other way round with Confirm Button on Left. Returns left, right; a popup built
+-- once asks at each opening.
+function EllesmereUI.PopupButtonOrder(cancel, confirm)
+    if EllesmereUIDB and EllesmereUIDB.confirmButtonOnLeft then return confirm, cancel end
+    return cancel, confirm
+end
+
+-- The usual pair: side by side around the popup's middle, y above its bottom edge.
+function EllesmereUI.PlacePopupButtons(popup, cancel, confirm, gap, y)
+    local left, right = EllesmereUI.PopupButtonOrder(cancel, confirm)
+    left:ClearAllPoints()
+    right:ClearAllPoints()
+    left:SetPoint("BOTTOMRIGHT", popup, "BOTTOM", -gap / 2, y)
+    right:SetPoint("BOTTOMLEFT", popup, "BOTTOM", gap / 2, y)
+end
+
+-- The confirm and the input popup: the pair, or a single button in the middle.
 local function LayoutPopupButtons(popup, hideCancel, gap, y)
     local cancel, confirm = popup._cancelBtn, popup._confirmBtn
     cancel:SetShown(not hideCancel)
-    cancel:ClearAllPoints()
-    confirm:ClearAllPoints()
     if hideCancel then
+        confirm:ClearAllPoints()
         confirm:SetPoint("BOTTOM", popup, "BOTTOM", 0, y)
     else
-        local left, right = cancel, confirm
-        if EllesmereUIDB and EllesmereUIDB.confirmButtonOnLeft then
-            left, right = confirm, cancel
-        end
-        left:SetPoint("BOTTOMRIGHT", popup, "BOTTOM", -gap / 2, y)
-        right:SetPoint("BOTTOMLEFT", popup, "BOTTOM", gap / 2, y)
+        EllesmereUI.PlacePopupButtons(popup, cancel, confirm, gap, y)
     end
 end
 
@@ -683,7 +695,7 @@ local function CreateConfirmPopup()
     local BTN_GAP = 16
     local BTN_Y = 13
 
-    -- Cancel button (left) -- dim white style
+    -- Cancel button -- dim white style (placed at each opening)
     local EG = ELLESMERE_GREEN
     local cancelBtn = EllesmereUI.MakePopupButton(popup,
         "BOTTOMRIGHT", popup, "BOTTOM", -(BTN_GAP / 2), BTN_Y,
@@ -693,7 +705,7 @@ local function CreateConfirmPopup()
         1, 1, 1, 0.6                                           -- hovered border
     )
 
-    -- Confirm button (right) -- green style
+    -- Confirm button -- green style
     local confirmBtn = EllesmereUI.MakePopupButton(popup,
         "BOTTOMLEFT", popup, "BOTTOM", BTN_GAP / 2, BTN_Y,
         EG.r, EG.g, EG.b, 0.9,        -- default text

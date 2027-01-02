@@ -61,6 +61,7 @@ do
         buffGlow = "Buff Glow", glowWhenVisible = "Glow When Visible", glowColor = "Glow Effect Color",
         buffGlowColor = "Glow Effect Color", frigidGlow = "Frigid Power Glow",
         frigidGlowStyle = { "Frigid Power Glow", "Glow Style" }, frigidSoundKey = "Frigid Power Audio",
+        weakenedSoul = "Weakened Soul Bar", wsBarColor = { "Weakened Soul", "Bar Color" }, wsBar = { "Weakened Soul", "Bar Color" },
         activeSwipeMode = "Active State", activeSwipeClassColor = "CD Swipe Class Colored", activeSwipe = "CD Swipe Color",
         activeBorderEnabled = { "Active State", "Border Color" }, activeBorder = { "Active State", "Border Color" },
         cdStateEffect = "Cooldown State Effect", desatInactive = "Desaturate Inactive", desatNotActive = "Non Active State",

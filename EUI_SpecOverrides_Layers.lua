@@ -1933,11 +1933,15 @@ local function DmSessionEngage(gid)
     local layer = cs and cs.layouts[gid]
     if not layer then return end
     DmSessionHold(true)
-    if DmApplyLayer(layer, true) then   -- flag only on a landed paint
+    -- An error in the repaint comes after the values are swapped: the session counts as
+    -- begun, so its release puts them back and lets the frames go.
+    local ok, landed = pcall(DmApplyLayer, layer, true)
+    if landed then
         EllesmereUI._dmSessionGid = gid
     else
         DmSessionHold(nil)
     end
+    if not ok then error(landed, 0) end
 end
 
 --- Banks the session's live edits into the fork and restores the runtime

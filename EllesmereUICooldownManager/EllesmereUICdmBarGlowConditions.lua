@@ -54,8 +54,9 @@ ns.BarGlowHealthRule = HealthRule
 local function HealthPass(entry)
     local threshold, above = HealthRule(entry)
     if not threshold then return true end
-    -- Not predicted, as the curve path reads it: both answer alike at the crossing.
-    local current, maximum = UnitHealth("player", false), UnitHealthMax("player")
+    -- Predicted, as the curve path reads it (both answer alike at the crossing): the plain
+    -- value trails the health bars, and no event follows.
+    local current, maximum = UnitHealth("player", true), UnitHealthMax("player")
     -- Secret probe first: any other test on a secret value hard-errors.
     if issecretvalue(current) or issecretvalue(maximum) then return true end
     if not current or not maximum or maximum <= 0 then return false end
@@ -102,7 +103,7 @@ function ns.BarGlowHealthNative(entry)
     local threshold, above = HealthRule(entry)
     local curve = threshold and UnitHealthPercent and HealthCurve(threshold, above)
     if not curve then return false end
-    local ok, value = pcall(UnitHealthPercent, "player", false, curve)
+    local ok, value = pcall(UnitHealthPercent, "player", true, curve)
     if not ok then return false end
     return true, value
 end

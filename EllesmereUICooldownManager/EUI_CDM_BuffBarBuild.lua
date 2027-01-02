@@ -14,7 +14,7 @@ I.broken = true
 local pcall = pcall
 
 local TBB_POPULAR_BUFFS, _tbbWake, GroupGrowOf = I.TBB_POPULAR_BUFFS, I._tbbWake, I.GroupGrowOf
-local GroupSpacingOf, ResetReflowStates = I.GroupSpacingOf, I.ResetReflowStates
+local ResetReflowStates = I.ResetReflowStates
 local tbbFrames, ApplyTrackedBuffBarSettings = I.tbbFrames, I.ApplyTrackedBuffBarSettings
 local CreateTrackedBuffBarFrame = I.CreateTrackedBuffBarFrame
 local EffectiveIconSpellID, TBBUsesVisCondition = I.EffectiveIconSpellID, I.TBBUsesVisCondition
@@ -186,8 +186,7 @@ function ns.BuildTrackedBuffBars()
             if prevInGroup then
                 -- Grouped: position relative to the previous member
                 local growDir = (GroupGrowOf(tbb, gid) or "DOWN"):upper()
-                -- Whole pixels, so every bar after the first stays on the grid too.
-                local spacing = EllesmereUI.PP.Snap(GroupSpacingOf(tbb, gid) or 2)
+                local spacing = ns.TBBGroupGap(gid, tbb)
                 bar:ClearAllPoints()
                 if growDir == "UP" then
                     bar:SetPoint("BOTTOM", prevInGroup, "TOP", 0, spacing)
@@ -230,15 +229,8 @@ function ns.BuildTrackedBuffBars()
                         x, y = pos.x or 0, pos.y or 0
                         if pos.scale then pcall(function() bar:SetScale(pos.scale) end) end
                     end
-                    -- An odd pixel size needs a half-pixel center, or its edges
-                    -- fall between pixels and the fill spills past the border.
-                    if point == "CENTER" and relPoint == "CENTER" then
-                        local PP, es = EllesmereUI.PP, bar:GetEffectiveScale()
-                        x = PP.SnapCenterForDim(x, bar:GetWidth(), es)
-                        y = PP.SnapCenterForDim(y, bar:GetHeight(), es)
-                    end
                     bar:ClearAllPoints()
-                    bar:SetPoint(point, UIParent, relPoint, x, y)
+                    bar:SetPoint(point, UIParent, relPoint, ns.TBBSnapPlace(bar, point, relPoint, x, y))
                 end
             end
 

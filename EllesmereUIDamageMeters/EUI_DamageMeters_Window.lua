@@ -981,7 +981,7 @@ local function CreateDMWindow(winIdx)
                 for i = startIdx, #sessions do
                     local s = sessions[i]
                     local segName = s.name
-                    if not segName or (issecretvalue and issecretvalue(segName)) or segName == "" then segName = "Combat" end
+                    if not segName or (issecretvalue and issecretvalue(segName)) or segName == "" then segName = L("Combat") end
                     local segTime = FormatTimer(s.durationSeconds or 0)
                     items[#items + 1] = {
                         text = segName, timerText = segTime, compact = true,
@@ -1525,7 +1525,6 @@ local function CreateDMWindow(winIdx)
     local resizeAnchorLeft, resizeAnchorTop  -- pinned TOPLEFT during resize
     local resizeFrame = CreateFrame("Frame"); resizeFrame:Hide()
     local resizeAxis = nil  -- nil = free, "w" = width only, "h" = height only
-    local resizeShiftWas = false
     resizeFrame:SetScript("OnUpdate", function()
         if not W.resizing then return end
         -- A grip hidden mid-resize gets no OnMouseUp: its release runs from here
@@ -1539,10 +1538,13 @@ local function CreateDMWindow(winIdx)
         local shiftDown = IsShiftKeyDown()
         local newW, newH
         if shiftDown then
-            if not resizeShiftWas then
+            -- The first pull picks the side, not the press itself
+            if not resizeAxis and math.abs(dx) + math.abs(dy) >= 3 then
                 resizeAxis = math.abs(dx) >= math.abs(dy) and "w" or "h"
             end
-            if resizeAxis == "w" then
+            if not resizeAxis then
+                newW, newH = resizeStartW, resizeStartH
+            elseif resizeAxis == "w" then
                 newW = math.max(MIN_W, resizeStartW + dx); newH = math.max(MIN_H, resizeStartH)
             else
                 newW = math.max(MIN_W, resizeStartW); newH = math.max(MIN_H, resizeStartH + dy)
@@ -1566,7 +1568,6 @@ local function CreateDMWindow(winIdx)
         frame:ClearAllPoints()
         frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", resizeAnchorLeft, resizeAnchorTop)
         frame:SetSize(newW, newH)
-        resizeShiftWas = shiftDown
     end)
 
     W.resizeGrip:SetScript("OnMouseDown", function(_, button)
@@ -1592,6 +1593,7 @@ local function CreateDMWindow(winIdx)
         resizeAnchorLeft = left; resizeAnchorTop = top
         local cx, cy = GetCursorPosition(); local es = frame:GetEffectiveScale()
         resizeStartX = cx/es; resizeStartY = cy/es; resizeStartW = frame:GetWidth(); resizeStartH = frame:GetHeight()
+        resizeAxis = nil
         W.resizing = true; resizeFrame:Show()
     end)
     W.resizeGrip:SetScript("OnMouseUp", function(_, button)
@@ -2367,9 +2369,7 @@ local function CreateDMWindow(winIdx)
                     local spellName = ev.spellName
                     local nameSecret = IsSecret(spellName)
                     if not nameSecret and (not spellName or spellName == "") then
-                        if isHeal then spellName = "Heal"
-                        elseif evType == "SWING_DAMAGE" then spellName = "Melee"
-                        else spellName = "Unknown" end
+                        spellName = ns.DMRecapWord(ev, evType, isHeal)
                     end
                     local ts = ev.timestamp
                     local td

@@ -138,9 +138,11 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
               -- Option axes recompile the secure driver through the same chain the
               -- old Visibility Options dropdown used. The gate refresh first: a lane
               -- click can be what just armed (or disarmed) the soft-target machinery,
-              -- and the two calls below must see the current flags, not last click's.
+              -- and the calls below must see the current flags, not last click's. It is
+              -- part of the first call, which also wakes a bar whose stranded override
+              -- state the row just dropped.
               onOptionChanged = function()
-                  EAB:_RefreshSoftTargetGate()
+                  EAB:RefreshRuntimeVisibility()
                   EAB:UpdateHousingVisibility()
                   EAB:ApplyCombatVisibility()
                   EAB._UpdateSpellbookNeverBars()  -- and past a rule just ticked
@@ -643,8 +645,9 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                     local v = (s.buttonWidth and s.buttonWidth > 0) and s.buttonWidth
                         or (btn1 and math.floor((btn1:GetWidth() or 36) + 0.5)) or 36
                     for _, key in ipairs(GROUP_BAR_ORDER) do
-                        EAB.db.profile.bars[key].buttonWidth  = v
-                        EAB.db.profile.bars[key].buttonHeight = v
+                        local b = EAB.db.profile.bars[key]
+                        b.buttonWidth, b.buttonHeight = v, v
+                        b._matchExtraPixels, b._matchExtraPixelsH = nil, nil
                         EAB:ApplyButtonSizeForBar(key)
                     end
                     EllesmereUI:RefreshPage()
@@ -674,8 +677,9 @@ local function BuildBarVisibilityLayout(parent, y, ctx)
                         local v = (s.buttonWidth and s.buttonWidth > 0) and s.buttonWidth
                             or (btn1 and math.floor((btn1:GetWidth() or 36) + 0.5)) or 36
                         for _, key in ipairs(checkedKeys) do
-                            EAB.db.profile.bars[key].buttonWidth  = v
-                            EAB.db.profile.bars[key].buttonHeight = v
+                            local b = EAB.db.profile.bars[key]
+                            b.buttonWidth, b.buttonHeight = v, v
+                            b._matchExtraPixels, b._matchExtraPixelsH = nil, nil
                             EAB:ApplyButtonSizeForBar(key)
                         end
                         EllesmereUI:RefreshPage()

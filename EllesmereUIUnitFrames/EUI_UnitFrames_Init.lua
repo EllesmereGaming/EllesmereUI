@@ -719,6 +719,7 @@ local function InitializeFrames()
                 if offsetY == 0 then
                     local castbarBg = frames.player.Castbar and frames.player.Castbar:GetParent()
                     local castVisible = castbarBg and castbarBg:IsShown() and db.profile.player.showPlayerCastbar
+                        and ns.UF_CastbarBelowFrame("player", frames.player)
                     if castVisible then
                         local ch = castbarBg:GetHeight()
                         -- Secret while the holder rides the Blizzard Style aura block.
@@ -748,6 +749,7 @@ local function InitializeFrames()
                     local cb = playerFrame and playerFrame.Castbar
                     local castbarBg = cb and cb:GetParent()
                     local nowVis = castbarBg and castbarBg:IsShown() and db.profile.player.showPlayerCastbar
+                        and ns.UF_CastbarBelowFrame("player", playerFrame)
                     if nowVis ~= lastCastVis then
                         lastCastVis = nowVis
                         AnchorBottom()
@@ -2179,8 +2181,11 @@ local function InitializeFrames()
                 -- everywhere) and the combat pair, whose legacy alpha-hide left an
                 -- invisible click-absorbing frame out of combat. Visibility is
                 -- unchanged; the driver just hides for real and flips exactly at the combat edge.
+                -- The group choices as well: without a target the frame is not shown, and the
+                -- unit watch would bring it up for the first one taken in a fight.
                 if not drvSet and (vis == "show_dragonriding" or vis == "show_not_dragonriding"
-                    or vis == "in_combat" or vis == "out_of_combat") then
+                    or vis == "in_combat" or vis == "out_of_combat"
+                    or vis == "in_raid" or vis == "in_party" or vis == "solo") then
                     drvSet = { [vis] = true }
                 end
                 -- Tail built once and reused by the mini frame below (both compilers only
@@ -2219,6 +2224,11 @@ local function InitializeFrames()
                     wantDriver = "[@" .. unitKey .. ",noexists] hide; " .. visTail
                 end
                 if frame._euiVisDriver ~= wantDriver and not isLocked then
+                    -- The reload pass hides a frame outside its group by taking its unit:
+                    -- put it back, or the driver would show an empty frame.
+                    if wantDriver ~= "hide" and not frame:GetAttribute("unit") then
+                        frame:SetAttribute("unit", unitKey)
+                    end
                     if wantDriver then
                         UnregisterUnitWatch(frame)
                         RegisterAttributeDriver(frame, "state-visibility", wantDriver)
@@ -2518,14 +2528,25 @@ local function InitializeFrames()
 
     ---------------------------------------------------------------------------
     --  Portrait border color: update when target/focus unit changes
-    --  so "class color" mode reflects the new unit's color.
+    --  so "class color" mode reflects the new unit's color, and when that unit
+    --  turns hostile or is tapped.
     ---------------------------------------------------------------------------
     if not frames._portraitBorderUpdater then
         frames._portraitBorderUpdater = CreateFrame("Frame")
         frames._portraitBorderUpdater:RegisterEvent("PLAYER_TARGET_CHANGED")
         frames._portraitBorderUpdater:RegisterEvent("PLAYER_FOCUS_CHANGED")
+        frames._portraitBorderUpdater:RegisterUnitEvent("UNIT_FACTION", "target", "focus")
     end
-    frames._portraitBorderUpdater:SetScript("OnEvent", function(_, event)
+    frames._portraitBorderUpdater:SetScript("OnEvent", function(_, event, unit)
+        if event == "UNIT_FACTION" then
+            -- The same unit: only a detached portrait's ring takes its new color.
+            local s, portrait = db.profile[unit], frames[unit] and frames[unit].Portrait
+            if portrait and portrait.backdrop and s.detachedPortraitClassColor
+                and ns.UF_EffectivePortraitStyle(s, unit) == "detached" then
+                ApplyDetachedPortraitShape(portrait.backdrop, s, unit)
+            end
+            return
+        end
         local unitKey = (event == "PLAYER_TARGET_CHANGED") and "target" or "focus"
         local frame = frames[unitKey]
         if frame and (unitKey == "target" or unitKey == "focus") then
@@ -2632,17 +2653,7 @@ local function InitializeFrames()
                     f._isTarget = (not issecretvalue(isT) and isT) and true or false
                     ns.ApplyBossBorderState(f)
                 end
-                if s then
-                    if f.LeftText and s.leftTextClassColor ~= nil then
-                        ApplyClassColor(f.LeftText, bUnit, s.leftTextClassColor, s.leftTextColorR, s.leftTextColorG, s.leftTextColorB)
-                    end
-                    if f.RightText and s.rightTextClassColor ~= nil then
-                        ApplyClassColor(f.RightText, bUnit, s.rightTextClassColor, s.rightTextColorR, s.rightTextColorG, s.rightTextColorB)
-                    end
-                    if f.CenterText and s.centerTextClassColor ~= nil then
-                        ApplyClassColor(f.CenterText, bUnit, s.centerTextClassColor, s.centerTextColorR, s.centerTextColorG, s.centerTextColorB)
-                    end
-                end
+                if s then ns.UF_RecolorTexts(f, bUnit, s) end
             end
         end
     end

@@ -215,16 +215,7 @@ end
 -- scale as the base debuff grid. Snapped to whole physical pixels: styles,
 -- flow layouts and row widths all take this one value.
 local function EffectiveIconSizeForClass(rawSize, classToken)
-    local scale
-    if classToken == "party" then
-        scale = ns._partyIndicatorScale or 1
-    else
-        scale = ns._indicatorScale or 1
-        if classToken == "extra" then
-            scale = scale * (ns._xfExtraRatio or 1)
-        end
-    end
-    return ns.RFC_SnapSize((tonumber(rawSize) or 18) * scale)
+    return ns.RFC_SnapSize((tonumber(rawSize) or 18) * ns.RF_DebuffScale(classToken))
 end
 
 local function EffectiveIconSize(d, rawSize)

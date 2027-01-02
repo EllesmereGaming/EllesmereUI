@@ -401,17 +401,40 @@ local function AtSpot(frame, pos)
         and math.abs(x - pos.x) < 0.01 and math.abs(y - pos.y) < 0.01
 end
 
+-- A window's bottom left corner, or nil while it has no rect or a secret one.
+local function Corner(frame)
+    local l, b = frame:GetLeft(), frame:GetBottom()
+    if issecretvalue(l) or issecretvalue(b) then return nil end
+    return l, b
+end
+
+-- The anchors a window stands on, or nil while the game keeps them secret.
+local function ReadAnchors(frame)
+    local list = {}
+    for i = 1, frame:GetNumPoints() do
+        local p, rel, rp, x, y = frame:GetPoint(i)
+        if issecretvalue(x) or issecretvalue(y) then return nil end
+        list[i] = { p, rel, rp, x, y }
+    end
+    return list
+end
+
+-- Puts a window back on anchors read before (never a secured one).
+local function StandOn(frame, anchors)
+    local ffd = GetFFD(frame)
+    ffd._shIgnoreSP = true
+    frame:ClearAllPoints()
+    for _, h in ipairs(anchors) do frame:SetPoint(h[1], h[2], h[3], h[4], h[5]) end
+    ffd._shIgnoreSP = false
+end
+
 -- Called before a temporary move. A gated window needs none: Blizzard places its bags at every opening.
 local function NoteHome(frame, name)
     local ffd = GetFFD(frame)
     if GATES[name] or tempPos[frame] or AtSpot(frame, ffd._shMoved) then return end
     ffd._shHome = nil
-    local home = {}
-    for i = 1, frame:GetNumPoints() do
-        local p, rel, rp, x, y = frame:GetPoint(i)
-        if issecretvalue(x) or issecretvalue(y) then return end
-        home[i] = { p, rel, rp, x, y }
-    end
+    local home = ReadAnchors(frame)
+    if not home then return end
     if Secured(frame) and not (#home == 1 and home[1][2] == UIParent) then return end
     ffd._shHome = home
 end
@@ -426,15 +449,14 @@ local function GoHome(frame, name)
     local home, moved = ffd._shHome, ffd._shMoved
     ffd._shHome, ffd._shMoved = nil, nil
     if not AtSpot(frame, moved) then return end
-    ffd._shIgnoreSP = true
     if Secured(frame) then
         local h = home[1]
+        ffd._shIgnoreSP = true
         SecureSetPoint(frame, h[1], h[3], h[4], h[5])
+        ffd._shIgnoreSP = false
     else
-        frame:ClearAllPoints()
-        for _, h in ipairs(home) do frame:SetPoint(h[1], h[2], h[3], h[4], h[5]) end
+        StandOn(frame, home)
     end
-    ffd._shIgnoreSP = false
 end
 
 -------------------------------------------------------------------------------
@@ -493,11 +515,28 @@ local function ApplyScale(frame, name)
     SetShifterScale(frame, target)
 end
 
+-- The zoom a window's saved spot is in units of: the one it opens at, which
+-- under a temporary zoom is not the one it wears.
+local function RestScale(frame, name)
+    if tempScale[frame] then return GetSavedScale(name) or GetFFD(frame)._shOrigScale end
+    return frame:GetScale()
+end
+
+-- Saves the spot a window was dropped at, measured at the zoom it wears. Under a
+-- temporary zoom the spot as measured holds it until it closes.
+local function SaveDrop(frame, name, p, rp, x, y)
+    local temp = tempScale[frame]
+    local k = temp and temp / RestScale(frame, name) or 1
+    SavePos(name, p, rp, x * k, y * k)
+    tempPos[frame] = temp and { point = p, relPoint = rp, x = x, y = y } or nil
+    GetFFD(frame)._shHome = nil  -- it has a spot of its own now
+end
+
 local function ApplyScaleStep(frame, name, delta, mode)
     if InCombatLockdown() and Secured(frame) then return end
     local ffd = GetFFD(frame)
     if ffd._shOrigScale == nil then ffd._shOrigScale = frame:GetScale() end
-    local oldS = frame:GetScale()
+    local oldS, restS = frame:GetScale(), RestScale(frame, name)
     local cur = tempScale[frame] or GetSavedScale(name) or oldS
     local new = math.floor((cur + SCALE_STEP * delta) * 100 + 0.5) / 100
     if new < SCALE_MIN then new = SCALE_MIN elseif new > SCALE_MAX then new = SCALE_MAX end
@@ -508,7 +547,7 @@ local function ApplyScaleStep(frame, name, delta, mode)
 
     -- Keep the frame visually in place: rescale whichever position table is
     -- (or becomes) active, then re-apply it.
-    local ratio = oldS / new
+    local ratio, savedRatio = oldS / new, restS / new
     -- With NO stored position, Blizzard's panel manager re-seats the scaled window on
     -- its next layout pass (first tab switch) and it visibly jumps. Zooming therefore
     -- claims the seat like dragging does: capture the current visual spot
@@ -526,7 +565,7 @@ local function ApplyScaleStep(frame, name, delta, mode)
         tempScale[frame] = nil
         local saved = GetSavedPos(name)
         if saved then
-            SavePos(name, saved.point, saved.relPoint, saved.x * ratio, saved.y * ratio)
+            SavePos(name, saved.point, saved.relPoint, saved.x * savedRatio, saved.y * savedRatio)
         elseif not tempPos[frame] then
             local cx, cy = CaptureCenter()
             if cx then SavePos(name, "CENTER", "CENTER", cx, cy) end
@@ -545,7 +584,7 @@ local function ApplyScaleStep(frame, name, delta, mode)
             if saved then
                 tempPos[frame] = {
                     point = saved.point, relPoint = saved.relPoint,
-                    x = saved.x * ratio, y = saved.y * ratio,
+                    x = saved.x * savedRatio, y = saved.y * savedRatio,
                 }
             else
                 local cx, cy = CaptureCenter()
@@ -670,7 +709,7 @@ end
 --  each update. Position is stored center-relative to UIParent (scale-clean).
 --  Only one protected frame can be dragged at a time.
 -------------------------------------------------------------------------------
-local secureDrag = {}  -- { frame, name, mode, cursorX, cursorY, startX, startY, curX, curY }
+local secureDrag = {}  -- { frame, name, mode, slack, cursorX, cursorY, startX, startY, curX, curY }
 local secureDragUpdater = CreateFrame("Frame")
 secureDragUpdater:Hide()
 
@@ -680,8 +719,7 @@ local function StopSecureDrag()
     if not frame then return end
     if secureDrag.curX then
         if secureDrag.mode == "save" then
-            SavePos(secureDrag.name, "CENTER", "CENTER", secureDrag.curX, secureDrag.curY)
-            tempPos[frame] = nil
+            SaveDrop(frame, secureDrag.name, "CENTER", "CENTER", secureDrag.curX, secureDrag.curY)
         else
             tempPos[frame] = { point = "CENTER", relPoint = "CENTER", x = secureDrag.curX, y = secureDrag.curY }
         end
@@ -694,6 +732,9 @@ secureDragUpdater:SetScript("OnUpdate", function()
     if not frame then secureDragUpdater:Hide(); return end
     if InCombatLockdown() then StopSecureDrag(); return end
     local cx, cy = GetCursorPosition()
+    -- Until the cursor moves the press is a click: nothing to place or to save.
+    if not secureDrag.curX and math.abs(cx - secureDrag.cursorX) <= secureDrag.slack
+        and math.abs(cy - secureDrag.cursorY) <= secureDrag.slack then return end
     local es = frame:GetEffectiveScale()
     local ues = UIParent:GetEffectiveScale()
     local ucx, ucy = UIParent:GetCenter()
@@ -712,13 +753,14 @@ secureDragUpdater:SetScript("OnUpdate", function()
     ffd._shIgnoreSP = false
 end)
 
-local function StartSecureDrag(frame, name, mode)
+local function StartSecureDrag(frame, name, mode, slack)
     local fcx, fcy = frame:GetCenter()
     if not fcx then return end
     local es = frame:GetEffectiveScale()
     secureDrag.frame = frame
     secureDrag.name = name
     secureDrag.mode = mode
+    secureDrag.slack = slack
     secureDrag.cursorX, secureDrag.cursorY = GetCursorPosition()
     secureDrag.startX, secureDrag.startY = fcx * es, fcy * es
     secureDrag.curX, secureDrag.curY = nil, nil
@@ -835,6 +877,7 @@ local function HookFrame(frame, name)
     end
 
     local dragging  -- non-protected only: "save" | "temp" | nil
+    local downL, downB, downAnchors, downSlack  -- where it stood at the press; the move that counts
 
     local function AttachDrag(dragTarget)
         if not dragTarget or not dragTarget.HookScript then return end
@@ -845,18 +888,23 @@ local function HookFrame(frame, name)
             if InCombatLockdown() and Secured(frame) then return end
             local noShift = EllesmereUIDB and EllesmereUIDB.shifterNoShift
             local mode
-            if IsShiftKeyDown() or noShift then
+            if IsShiftKeyDown() or (noShift and not IsControlKeyDown()) then
                 mode = "save"
             elseif IsControlKeyDown() then
                 mode = "temp"
             else
                 return
             end
+            -- A press that moves nothing is a click. With a modifier every move
+            -- counts; without one a hand that shakes a little still clicks.
+            local slack = (IsShiftKeyDown() or IsControlKeyDown()) and 0.5 or 3
             if mode == "temp" then NoteHome(frame, name) end
             if Secured(frame) then
-                StartSecureDrag(frame, name, mode)
+                StartSecureDrag(frame, name, mode, slack)
             else
                 dragging = mode
+                downL, downB = Corner(frame)
+                downAnchors, downSlack = ReadAnchors(frame), slack
                 frame:StartMoving()
             end
         end)
@@ -871,10 +919,14 @@ local function HookFrame(frame, name)
             frame:StopMovingOrSizing()
             frame:SetUserPlaced(false)
             local p, _, rp, x, y = frame:GetPoint(1)
-            if p then
+            local l, b = Corner(frame)
+            if p and l and downL and math.abs(l - downL) <= downSlack
+                and math.abs(b - downB) <= downSlack then
+                -- A click: back on its own anchors, which StartMoving replaced.
+                if downAnchors then StandOn(frame, downAnchors) end
+            elseif p then
                 if dragging == "save" then
-                    SavePos(name, p, rp, x, y)
-                    tempPos[frame] = nil
+                    SaveDrop(frame, name, p, rp, x, y)
                 else
                     tempPos[frame] = {
                         point = p, relPoint = rp, x = x, y = y,

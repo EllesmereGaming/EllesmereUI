@@ -3384,6 +3384,7 @@ local function CreateMover(barKey)
         mover._syncCogSize = nil
         if not cogMenu then
             cogMenu = CreateFrame("Frame", nil, UM.unlockFrame)
+            cogMenu._close = CloseCogMenu
             cogMenu:SetFrameStrata("FULLSCREEN_DIALOG")
             UM.SetMoverOverlayLevel(cogMenu)
             -- Built once: background, border and the arrow-key hint at the top.
@@ -3798,7 +3799,7 @@ local function CreateMover(barKey)
                     return rowFrame, lbl, box
                 end
                 do
-                    local _, lbl = MakeAnchorRow(EllesmereUI.Lf("Anchored to: %1$s", tgtName))
+                    local _, lbl = MakeAnchorRow(EllesmereUI.Lf("Anchored to: %1$s", EllesmereUI.L(tgtName)))
                     lbl:SetTextColor(0.55, 0.55, 0.55, 0.9)
                 end
                 if aiM.mode == "POINT" then
@@ -3877,7 +3878,7 @@ local function CreateMover(barKey)
         local hasTarget = curTgt and curTgt ~= "_disable_" and curTgt ~= "_select_"
         if hasTarget then
             local tgtName = UM.GetBarLabel(curTgt) or curTgt
-            selElemLbl:SetText(EllesmereUI.Lf("Snap Target: %1$s", "|cFF0CD29D" .. tgtName .. "|r"))
+            selElemLbl:SetText(EllesmereUI.Lf("Snap Target: %1$s", "|cFF0CD29D" .. EllesmereUI.L(tgtName) .. "|r"))
             selElemLbl:SetTextColor(0.75, 0.75, 0.75, 0.9)
         else
             selElemLbl:SetText(EllesmereUI.L("Select Snap Target"))
@@ -4559,6 +4560,7 @@ local function CreateMover(barKey)
             end)
         end
         cogClickCatcher:Show()
+        UM.cogMenu = cogMenu
     end
 
     cogBtn:SetScript("OnClick", function()

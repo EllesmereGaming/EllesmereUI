@@ -215,11 +215,15 @@ function Looks.ValueKey(ctl, v)
     return m
 end
 
--- A custom color as its hex code, drawn in that color.
+-- A custom color as its hex code, drawn in that color; one too dark to read on
+-- the tooltip's background keeps the text's own color.
 local function Hex(r, g, b)
     local function C(x) return math.max(0, math.min(1, tonumber(x) or 0)) end
-    local code = EllesmereUI.HexColor(C(r), C(g), C(b))
-    return code .. "#" .. code:sub(5):upper() .. "|r"
+    r, g, b = C(r), C(g), C(b)
+    local code = EllesmereUI.HexColor(r, g, b)
+    local hex = "#" .. code:sub(5):upper()
+    if 0.299 * r + 0.587 * g + 0.114 * b < 0.28 then return hex end
+    return code .. hex .. "|r"
 end
 
 -- The border style list (EllesmereUI_PixelPerfect.lua): its names, read once

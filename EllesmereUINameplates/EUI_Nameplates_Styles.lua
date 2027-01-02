@@ -1059,6 +1059,7 @@ function ns.NP_ApplyRounding(plate, part, cornersOnly)
             CAST_OPTS.corners = lower
         end
         CAST_TEX[1], CAST_TEX[2], CAST_TEX[3] = cast:GetStatusBarTexture(), plate.castBG, plate.castBarOverlay
+        CAST_TEX[4] = plate.kickReadyFill
         EllesmereUI.RoundCorners(cast, radius, CAST_OPTS)
     end
 end

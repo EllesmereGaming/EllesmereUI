@@ -87,7 +87,13 @@ local function SetupBlizzardMovableFrame(barKey)
             end
             return false
         end
-        if not TryCapturePosition(nil) then
+        -- A hidden container in its default Edit Mode place stands nowhere yet: Blizzard
+        -- parks it in the top left corner and seats it in the bottom column as it shows.
+        -- The fallback spot then stays unsaved, for a login that finds it on screen.
+        if not src:IsShown() and not (src.systemInfo and not src:IsInDefaultPosition()) then
+            holder:ClearAllPoints()
+            holder:SetPoint("CENTER", UIParent, "CENTER", 0, -200)
+        elseif not TryCapturePosition(nil) then
             holder:ClearAllPoints()
             holder:SetPoint("CENTER", UIParent, "CENTER", 0, -200)
             local attempts = 0

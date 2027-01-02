@@ -291,6 +291,7 @@ initFrame:SetScript("OnEvent", function(self)
                 rows = {
                     { type = "toggle", label = "Unsafe Refresh Rate",
                       tooltip = "Allows Refresh Rate below 0.5s, which can cost you frames.",
+                      undoDeep = DB,   -- off also lifts a faster Refresh Rate
                       get = function() return Cfg("unsafeRefreshRate") == true end,
                       set = function(v)
                           Set("unsafeRefreshRate", v)
@@ -1919,7 +1920,7 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
         end
 
-        -- Row 3: Icon Size (+ icon zoom cog) | Max Icons
+        -- Row 3: Icon Size (+ icon zoom cog) | Max Icons (+ center row cog)
         local shSizeRow
         shSizeRow, h = W:DualRow(parent, y,
             { type = "slider", text = "Icon Size",
@@ -1948,6 +1949,17 @@ initFrame:SetScript("OnEvent", function(self)
                 disabled = shZoomOff, disabledTooltip = "Icon History or Bar History",
             })
         end
+        -- Inline cog on Max Icons: Center Row.
+        EllesmereUI.BuildInlineCog(shSizeRow._rightRegion, {
+            title = "Max Icons",
+            rows = {
+                { type = "toggle", label = "Center Row",
+                  tooltip = "Centers a row that holds fewer than Max Icons. Off keeps the newest icon on its saved spot.",
+                  get = function() return SHDB().iconCenterRow or false end,
+                  set = function(v) SHDB().iconCenterRow = v; RefreshSH() end },
+            },
+            disabled = iconOff, disabledTooltip = "Icon History",
+        })
 
         -- Row 4: Icon Spacing | Opacity
         _, h = W:DualRow(parent, y,
@@ -1984,16 +1996,6 @@ initFrame:SetScript("OnEvent", function(self)
               disabled = iconOff, disabledTooltip = "Icon History",
               getValue = function() return SHDB().iconFadeTime or 0 end,
               setValue = function(v) SHDB().iconFadeTime = v; RefreshSH() end }
-        );  y = y - h
-
-        -- Row 6: Center Row
-        _, h = W:DualRow(parent, y,
-            { type = "toggle", text = "Center Row",
-              tooltip = "Centers a row that holds fewer than Max Icons. Off keeps the newest icon on its saved spot.",
-              disabled = iconOff, disabledTooltip = "Icon History",
-              getValue = function() return SHDB().iconCenterRow end,
-              setValue = function(v) SHDB().iconCenterRow = v; RefreshSH() end },
-            EllesmereUI.BlankRowCfg()
         );  y = y - h
 
         -- =====================================================================

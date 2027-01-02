@@ -164,6 +164,7 @@ RegisterCDMUnlockElements = function()
                     bd2._matchExtraPixelsH = nil
                     bd2._matchStrideH = nil
                     LayoutCDMBar(key)
+                    ns.CDM_QueueImmuneMarks()
                 end,
                 setHeight = function(_, newH)
                     -- See setWidth -- live-derive in LayoutCDMBar.
@@ -177,6 +178,7 @@ RegisterCDMUnlockElements = function()
                     bd2._matchExtraPixelsH = nil
                     bd2._matchStrideH = nil
                     LayoutCDMBar(key)
+                    ns.CDM_QueueImmuneMarks()
                 end,
                 savePos = function(_, point, relPoint, x, y)
                     local p = ECME.db.profile

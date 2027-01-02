@@ -1911,7 +1911,7 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="toggle", text="Timestamp All Messages",
                   tooltip="Also stamps system, loot, achievement and addon lines.",
                   disabled=function() return (Cfg("timestampFormat") or "%I:%M ") == "none" end,
-                  disabledTooltip="Set a Timestamps format first",
+                  disabledTooltip="Set a Timestamps format first", rawTooltip=true,
                   getValue=function() return Cfg("timestampAll") == true end,
                   setValue=function(v)
                       Set("timestampAll", v)

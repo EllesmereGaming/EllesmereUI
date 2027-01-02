@@ -439,7 +439,7 @@ local TOGGLE_SNIPPET = [[
 -- the clicks through to the game's button, which opens its own window.
 local microLayer
 -- Our other panels that open the spellbook (the Data Bars micro menu block,
--- Quickdraw) click EUI_SpellbookRoute: a secure click that goes to the book's
+-- the minimap's micro menu, Quickdraw) click EUI_SpellbookRoute: a secure click that goes to the book's
 -- toggle while the feature is on and to the game's Spellbook micro button
 -- otherwise, so it works in combat either way. Made at load, out of combat.
 local route

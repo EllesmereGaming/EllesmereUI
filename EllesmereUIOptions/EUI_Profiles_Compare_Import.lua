@@ -763,6 +763,9 @@ do
                 for _, f in ipairs(afters) do pcall(f) end
                 if hold then hold(false, true) end
                 if stores and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
+                -- The profile's only override is back: the shared view, which ended
+                -- as the store went empty, is on again and closing has it to leave.
+                if stores and EllesmereUI.SpecOverrides_ResumeDefaultView then pcall(EllesmereUI.SpecOverrides_ResumeDefaultView) end
             end
             -- an item's guard (a CDM bar's): false takes the step out of undo
             local function Root()
@@ -2340,6 +2343,7 @@ do
             1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
         cancel._lbl:SetText(EllesmereUI.L("Cancel"))
         cancel:SetScript("OnClick", function() Close() end)
+        f._cancel = cancel
         EllesmereUI:RegisterOnHide(function() Close() end)
         return f
     end
@@ -2579,6 +2583,11 @@ do
         end
         Take.DlgLayout(y)
         UpdateCount()
+        local left, right = EllesmereUI.PopupButtonOrder(dlg._cancel, dlg._import)
+        left:ClearAllPoints()
+        right:ClearAllPoints()
+        right:SetPoint("BOTTOMRIGHT", dlg, "BOTTOMRIGHT", -PAD, 13)
+        left:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", -10, 0)
         dlg._dimmer:Show()
     end
 

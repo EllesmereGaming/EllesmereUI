@@ -369,6 +369,12 @@ do
     local cogAccs = setmetatable({}, { __mode = "k" })    -- opts -> accessors
     local regionCfg = setmetatable({}, { __mode = "k" })  -- rgn -> { cog, n, cfg }
 
+    -- Emptied as a comparison ends: a value can name its own key, and a weak
+    -- table never frees such an entry.
+    function EllesmereUI.CompareForgetCogs()
+        wipe(cogAccs); wipe(regionCfg)
+    end
+
     local function Fn(f) return type(f) == "function" and f or nil end
 
     local function Build(opts)
@@ -1661,7 +1667,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                             hdrHasVisible = true
                         end
                     else
-                        if t == "" or strfind(strlower(r.label), t, 1, true) then
+                        -- (a class-colored name without its color codes)
+                        if t == "" or strfind(strlower((r.label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))), t, 1, true) then
                             -- Show header if this is the first visible child
                             if lastHdr and not hdrHasVisible then
                                 lastHdr:Show()

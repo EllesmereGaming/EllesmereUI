@@ -24,6 +24,7 @@ local size, dim, corner = 0.45, 0.20, "TOPRIGHT"
 local listener
 local shown = {}
 local pass = 0
+local style = 0 -- bumped by every settings read
 
 function ns.ImmuneMasks(spellID)
     local allowed = ns.IMMUNE_TARGET_ONLY[spellID]
@@ -137,6 +138,13 @@ local function PaintSecret(m, blocked, probable, typeID, w, h, mask)
         ruler:EnableMouse(false)
         m.ruler, m.cells = ruler, {}
     end
+    -- Same rules, size, mask, level and settings: only the type can differ.
+    if m.style == style and m.blocked == blocked and m.probable == probable
+       and m.w == w and m.h == h and m.mask == mask and m.cellLevel == m.level then
+        m.ruler:SetValue(typeID)
+        return
+    end
+    m.style, m.blocked, m.probable, m.w, m.h, m.mask, m.cellLevel = style, blocked, probable, w, h, mask, m.level
     local step = w + CELL_GAP
     m.ruler:SetSize((MAX_TYPE + 1) * step, h)
     m.ruler:SetPoint("TOPRIGHT", m.clip, "TOPRIGHT", CELL_GAP, 0)
@@ -160,7 +168,8 @@ local function PaintSecret(m, blocked, probable, typeID, w, h, mask)
 end
 
 local function PaintPlain(m, kind, w, h, mask)
-    if m.ruler then
+    if m.ruler and m.style then
+        m.style = nil
         m.ruler:Hide()
         for _, cell in pairs(m.cells) do cell:Hide() end
     end
@@ -204,6 +213,12 @@ local function Repaint()
     local typeID
     if on then typeID = TargetType() end
     local secret = IsSecret(typeID)
+    -- 12.2 UNTAGGED [UnitCreatureType]: its ID carries no Scalar, so a bar refuses a
+    -- hidden one: no marks there. Once a build grants it, delete this branch.
+    if EllesmereUI.IS_122 == true and secret
+       and not EllesmereUI.SecretTakes("UnitCreatureType", "Scalar", typeID) then
+        typeID, secret = nil, false
+    end
     if secret or typeID then
         local boss = TargetIsRaidBoss()
         for barKey, icons in pairs(ns.cdmBarIcons) do
@@ -220,8 +235,22 @@ local function Repaint()
     end
 end
 
+-- After a placement pass: at once, which settles a repaint still queued.
+local queued = false
 function ns.CDM_ImmuneMarksPlaced()
+    queued = false
     if on then Repaint() end
+end
+
+-- After a relayout outside that pass, and for spell overrides, which come in
+-- bursts: one repaint on the next frame.
+local function Flush()
+    if queued then ns.CDM_ImmuneMarksPlaced() end
+end
+function ns.CDM_QueueImmuneMarks()
+    if queued or not on then return end
+    queued = true
+    C_Timer.After(0, Flush)
 end
 
 function ns.RefreshImmuneMarks()
@@ -229,6 +258,7 @@ function ns.RefreshImmuneMarks()
     local c = p and p.cdmBars
     local was = on
     on = (c and c.immuneMarks) == true
+    style = style + 1
     if on then
         -- Retail has only the first case, so its options do not offer the pair.
         showBlocked = not EllesmereUI.IS_FOREVER or c.immuneMarkBlocked ~= false

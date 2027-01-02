@@ -1579,7 +1579,8 @@ end
 -- A health bar background (a solid color texture): from its color to the
 -- unit's background Gradient color while bgGradientEnabled is on (bgGradientDir
 -- / bgGradientColor, off by default), else its color flat. Opacity stays the
--- texture's own (Background opacity, SetAlpha). Every writer of the
+-- texture's own (Background opacity, SetAlpha), but a Gradient's ends replace
+-- that alpha, so they carry it (bgTex._euiBgA, ns.UF_AlphaHealthBg). Every writer of the
 -- background's color goes through here or EllesmereUI.Gradient.Solid. unit /
 -- unitKey: the unit the frame shows, read only while bgGradientEndMode is set
 -- (the end color follows that unit's class: ns.UF_GradientEndRGB).
@@ -1594,12 +1595,14 @@ local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
         local er, eg, eb = gc and gc.r or 0.20, gc and gc.g or 0.20, gc and gc.b or 0.80
         local endMode = s.bgGradientEndMode
         if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, unit, unitKey, er, eg, eb) end
-        EllesmereUI.Gradient.Solid(bgTex, dir, r, g, b, 1, er, eg, eb, 1)
+        local a = bgTex._euiBgA or 1
+        EllesmereUI.Gradient.Solid(bgTex, dir, r, g, b, a, er, eg, eb, a)
+        bgTex._euiBgGrad = true
         -- Textured Background: the swapped paint (PaintHealth) tints the texture
         -- layer over the background, and Solid's white left it white: the layer
         -- takes the Gradient too.
         local layer = rawget(bgTex, "SetColorTexture") and bgTex._euiBgTex
-        if layer then EllesmereUI.Gradient.Repaint(layer, dir, r, g, b, 1, er, eg, eb, 1) end
+        if layer then EllesmereUI.Gradient.Repaint(layer, dir, r, g, b, a, er, eg, eb, a) end
         if health then
             if not issecretvalue(r) then
                 health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, 1
@@ -1611,6 +1614,11 @@ local function PaintHealthBg(bgTex, s, r, g, b, unit, unitKey)
         end
     else
         EllesmereUI.Gradient.Solid(bgTex, nil, r, g, b, 1)
+        -- The first flat paint after a Gradient: its alpha went with the ends.
+        if bgTex._euiBgGrad then
+            bgTex._euiBgGrad = nil
+            bgTex:SetAlpha(bgTex._euiBgA or 1)
+        end
         if health then
             if not issecretvalue(r) then
                 health._bgR, health._bgG, health._bgB, health._bgTexA = r, g, b, 1
@@ -1831,13 +1839,19 @@ do
     end
 
     local function PaintTinted(self, r, g, b, a) self:SetVertexColor(r, g, b, a) end
+    -- A texture has one alpha, so the layer's is the color's (Dark Mode's background
+    -- opacity) times the Background opacity, written by both. Below 1 the layer alone
+    -- shows the background, the flat color under it clear; a solid one keeps that color
+    -- behind it, as some bar textures are partly see-through.
     local function PaintHealth(self, r, g, b, a)
-        TexM.SetColorTexture(self, r, g, b, a)
-        self._euiBgTex:SetVertexColor(r, g, b, a)
+        self._euiBgCA = a or 1
+        local layerA = self._euiBgCA * (self._euiBgA or 1)
+        TexM.SetColorTexture(self, r, g, b, layerA >= 1 and 1 or 0)
+        self._euiBgTex:SetVertexColor(r, g, b, layerA)
     end
     local function AlphaHealth(self, a)
         TexM.SetAlpha(self, a)
-        self._euiBgTex:SetAlpha(a)
+        self._euiBgTex:SetAlpha(a * (self._euiBgCA or 1))
     end
 
     -- Swap a background to the texture at path, tinted by its paints; nil puts the
@@ -2248,7 +2262,7 @@ do
             else
                 EllesmereUI.Gradient.Flat(tl, r, g, b, ta)
             end
-            tl:SetAlpha(regA)
+            tl:SetAlpha(ta * regA)
             cover._texFrame:Show()
         else
             if cover._texFrame then cover._texFrame:Hide() end
@@ -2277,6 +2291,7 @@ do
 
     function ns.UF_AlphaHealthBg(health, a)
         if not health or not health.bg then return end
+        health.bg._euiBgA = a
         health.bg:SetAlpha(a)
         if not issecretvalue(a) then
             health._bgRegA = a
@@ -2812,10 +2827,11 @@ local function ApplyDarkTheme(health, unit)
         if health.bg then
             AnchorHealthBg(health)
             -- Background opacity rides the texture alpha; region alpha stays 1 so
-            -- the two never multiply into a double-darkened background.
+            -- the two never multiply into a double-darkened background. Set before
+            -- the paint, which reads it under Textured Background (PaintHealth).
+            ns.UF_AlphaHealthBg(health, 1)
             EllesmereUI.Gradient.Solid(health.bg, nil, dbr, dbg, dbb, dba)
             ns.UF_TrackHealthBg(health, dbr, dbg, dbb, dba)
-            ns.UF_AlphaHealthBg(health, 1)
         end
         -- Re-apply dark color after oUF's class-color attempt and re-anchor bg to the
         -- fill edge. Alpha is NOT re-applied: SetStatusBarColor(r,g,b) with 3 args

@@ -609,6 +609,8 @@ local function OnEvent(self, event, arg1, ...)
         -- The name arriving is also when the class becomes known (Blizzard's
         -- own comment on this edge): drop the cached class token first.
         if btn then GetFFD(btn)._clsTok = nil; UpdateButton(btn) end
+        -- Healer Mana: a row made before the name came in reads "Unknown".
+        if ns._hmUnitRows and ns._hmUnitRows[arg1] then ns.HM_Rebuild() end
         -- NAMELIST-driven headers (party Prioritize Class, raid Show Self
         -- First) are built from member names. A member whose name populated
         -- late, or changed since the build, sits under the trailing

@@ -56,6 +56,11 @@ do
     -- dropdown): the slot's other settings (inline swatches, added
     -- accessors) join it, only the placeholder is left out.
     local held = setmetatable({}, { __mode = "k" })
+    -- Emptied as a comparison ends (as EllesmereUI.CompareForgetCogs).
+    function EllesmereUI.CompareForgetCfgs()
+        wipe(joined); wipe(withItems); wipe(gated); wipe(held)
+        if EllesmereUI.CompareForgetCogs then EllesmereUI.CompareForgetCogs() end
+    end
     local function OverPlaceholder(cfg, cap)
         local accs = type(cap) == "table" and cap.accessors
         local base = accs and accs[1]

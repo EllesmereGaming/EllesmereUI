@@ -645,22 +645,40 @@ local function UpdateNameColor(button, bnetInfo, wowInfo)
     local nameText = button.name or button.Name
     if not nameText then return end
 
-    if not cfg.classColorNames then return end
+    local ffd = GetFFD(button)
+    if not cfg.classColorNames then
+        -- Switched off with the list open: the name as Blizzard wrote it. A row
+        -- Blizzard has set up again since holds another text and is left alone.
+        if ffd.nameTinted and wowInfo then
+            local c = wowInfo.connected and FRIENDS_WOW_NAME_COLOR or FRIENDS_GRAY_COLOR
+            nameText:SetTextColor(c.r, c.g, c.b)
+        elseif ffd.nameColored and nameText:GetText() == ffd.nameColored then
+            nameText:SetText(ffd.nameRaw)
+        end
+        ffd.nameTinted, ffd.nameColored, ffd.nameRaw = nil, nil, nil
+        return
+    end
 
     local classFile = GetFriendClassFile(bnetInfo, wowInfo)
     if not classFile then return end
 
     if wowInfo then
         local cc = RAID_CLASS_COLORS[classFile]
-        if cc then nameText:SetTextColor(cc.r, cc.g, cc.b) end
+        if cc then
+            nameText:SetTextColor(cc.r, cc.g, cc.b)
+            ffd.nameTinted = true
+        end
     elseif bnetInfo then
         local text = nameText:GetText()
         if not text then return end
+        -- Colored by an earlier pass: start from the plain name again.
+        if text == ffd.nameColored then text = ffd.nameRaw end
         local colorCode = _getClassColorCode(classFile)
         if not colorCode then return end
         local colored = text:gsub("%((.-)%)", "(" .. colorCode .. "%1|r)")
         if colored ~= text then
             nameText:SetText(colored)
+            ffd.nameRaw, ffd.nameColored = text, colored
         end
     end
 end
@@ -823,6 +841,7 @@ local function PostUpdateFriendButton(button)
             origInfo = infoText:GetText() or ""
             -- Button recycling can leave our own suffix behind; strip it.
             origInfo = origInfo:match("^(.-)  |cff888888|") or origInfo
+            if origInfo == GetFFD(button)._noteLine then origInfo = "" end
             GetFFD(button)._origInfo = origInfo
         end
         local userNote
@@ -837,7 +856,9 @@ local function PostUpdateFriendButton(button)
             if origInfo ~= "" then
                 infoText:SetText(origInfo .. "  |cff888888|  " .. userNote .. "|r")
             else
-                infoText:SetText(EllesmereUI.COLOR_CODES.DIM .. userNote .. "|r")
+                local noteLine = EllesmereUI.COLOR_CODES.DIM .. userNote .. "|r"
+                GetFFD(button)._noteLine = noteLine
+                infoText:SetText(noteLine)
             end
         end
     end
@@ -2667,8 +2688,13 @@ local function SkinFriendsFrame()
                     local btn = _G[name]
                     if btn then
                         SkinBottomButton(btn)
-                        hooksecurefunc(btn, "Disable", function(self) self:SetAlpha(0.4) end)
-                        hooksecurefunc(btn, "Enable", function(self) self:SetAlpha(1) end)
+                        -- The scripts, not the methods: picking a player calls
+                        -- SetEnabled, which also puts Blizzard's label color back.
+                        btn:HookScript("OnDisable", function(self) self:SetAlpha(0.4) end)
+                        btn:HookScript("OnEnable", function(self)
+                            self:SetAlpha(1)
+                            UpdateBottomButtonAccent()
+                        end)
                         if not btn:IsEnabled() then btn:SetAlpha(0.4) end
                     end
                 end

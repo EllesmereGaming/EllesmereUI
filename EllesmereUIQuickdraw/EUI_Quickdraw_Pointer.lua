@@ -12,7 +12,7 @@ local I = ns._qdInternals
 if not I or I.broken then return end
 I.broken = true
 
-local floor, max, abs = math.floor, math.max, math.abs
+local floor, max, min, abs = math.floor, math.max, math.min, math.abs
 local sin, cos, atan2, sqrt, pi = math.sin, math.cos, math.atan2, math.sqrt, math.pi
 local GetCursorPosition = GetCursorPosition
 local GetTime = GetTime
@@ -334,11 +334,15 @@ function PaletteView:HitTest(theta, dist)
     local rel = theta - arcStart
     if full then return (floor(rel / step + 0.5) % shown) + 1 end
 
-    -- Resolved into [0, TWO_PI) from the arc's start, NOT into (-pi, pi]: an arc
-    -- may span up to a full turn, so an offset of more than half a turn is a
-    -- legitimate position near its end rather than a negative one near its
-    -- start. Folding it would silently amputate everything past 180 degrees.
-    rel = rel % TWO_PI
+    -- Resolved into one turn from just before the arc's start, NOT into
+    -- (-pi, pi]: an arc may span up to a full turn, so an offset of more than
+    -- half a turn is a legitimate position near its end rather than a negative
+    -- one near its start. Folding it would silently amputate everything past
+    -- 180 degrees. The lead is the half step the first entry owns before it, or
+    -- half the gap between the arc's ends where that is narrower. The release
+    -- snippet (EUI_Quickdraw_Secure.lua) resolves it the same way.
+    local lead = min(step, TWO_PI - (shown - 1) * step) * 0.5
+    rel = (rel + lead) % TWO_PI - lead
 
     -- The arc owns half a step past its last entry, the same width every
     -- interior entry gets. Beyond that is a miss, not a clamp: outside the arc

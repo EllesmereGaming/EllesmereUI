@@ -1082,14 +1082,13 @@ local function TileBlizzardSkin(parent, y, W, tile)
         return NoteRow(parent, y, EllesmereUI.Lf("Enable %1$s to edit its text settings.", EllesmereUI.L(tile.display)))
     end
     _, h = W:DualRow(parent, y, ModuleOutlineCfg(tile.folder, tile.display),
-        { type = "slider", text = "Tooltip Font Size Scale", min = 0.7, max = 1.5, step = 0.05,
-          format = "%.0f%%", displayMul = 100,
+        { type = "slider", text = "Tooltip Font Size Scale", min = 70, max = 150, step = 5,
           getValue = function()
-              return (EllesmereUIDB and EllesmereUIDB.tooltipFontScale) or 1.0
+              return math.floor((EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1) * 100 + 0.5)
           end,
           setValue = function(v)
               if not EllesmereUIDB then EllesmereUIDB = {} end
-              EllesmereUIDB.tooltipFontScale = v
+              EllesmereUIDB.tooltipFontScale = v / 100
           end });  y = y - h
     local enchSizeCfg = { type = "slider", text = "Enchant Text Size", min = 6, max = 20, step = 1,
           getValue = function()

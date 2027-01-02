@@ -1288,15 +1288,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- (EllesmereUI.TooltipFontScale), both read only under the reskin. Mirrored
         -- on the Fonts page as Tooltip Font Size Scale. The section's last slot.
         local ttTextScaleCfg = { type="slider", text="Text Size Scale",
-            min=0.7, max=1.5, step=0.05, format="%.0f%%",
-            displayMul=100,
+            min=70, max=150, step=5,
             disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
             getValue=function()
-                return EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1.0
+                return math.floor((EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1) * 100 + 0.5)
             end,
             setValue=function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.tooltipFontScale = v
+                EllesmereUIDB.tooltipFontScale = v / 100
                 TooltipPreviewRepaint()
             end }
 
@@ -2094,6 +2093,12 @@ initFrame:SetScript("OnEvent", function(self)
                 db[posKey] = "iconbottom"
             end
         end
+        -- Undo of that click puts the item level back as well.
+        local function StatsUndo(statsKey, posKey, refresh)
+            return EllesmereUI._KeyUndoRecord(function()
+                return EllesmereUI.KeySnapshot(EllesmereUIDB, EllesmereUI[refresh], statsKey, posKey)
+            end)
+        end
 
         if not EllesmereUI.IS_FOREVER then
             -- Mythic+ Rating | Item Details: a checkbox dropdown, a view over
@@ -2209,6 +2214,7 @@ initFrame:SetScript("OnEvent", function(self)
                       -- The Show Item Level dropdown beside it shows the move
                       EllesmereUI:RefreshPage()
                   end });  y = y - h
+            statsRow._rightRegion._undoRecord = StatsUndo("charSheetShowItemStats", "charSheetItemLevelPos", "_refreshUpgradeTrackVisibility")
             AttachDisabledOverlay(statsRow)
         end
 
@@ -2729,13 +2735,15 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         end
         if EllesmereUI.IS_FOREVER then
-            _, h = W:DualRow(parent, y,
+            local statsRow
+            statsRow, h = W:DualRow(parent, y,
                 ItemLevelDropdown("inspectShowItemLevel", "inspectItemLevelPos", "_refreshInspectSlotLabels",
                     inspectOff, "Inspect Sheet"),
                 InspectLabelToggle("Show Item Stats", nil,
                     "inspectShowItemStats", "_refreshInspectSlotLabels", true,
                     function() LevelIntoIcon("inspectShowItemLevel", "inspectItemLevelPos") end)
             );  y = y - h
+            statsRow._rightRegion._undoRecord = StatsUndo("inspectShowItemStats", "inspectItemLevelPos", "_refreshInspectSlotLabels")
             -- The inspected player's average item level (retail always shows it).
             _, h = W:DualRow(parent, y,
                 InspectLabelToggle("Show Average Item Level", nil,
@@ -3384,14 +3392,13 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type="slider", text="Toast Scale",
-              min=0.5, max=1.5, step=0.05, format="%.0f%%",
-              displayMul=100,
+              min=50, max=150, step=5,
               getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.lootToastScale or 1.0
+                  return math.floor((EllesmereUIDB and EllesmereUIDB.lootToastScale or 1) * 100 + 0.5)
               end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.lootToastScale = v
+                  EllesmereUIDB.lootToastScale = v / 100
                   if EllesmereUI._LootToast_Refresh then EllesmereUI._LootToast_Refresh() end
               end },
             { type="label", text="" }
@@ -3413,15 +3420,15 @@ initFrame:SetScript("OnEvent", function(self)
             local W = EllesmereUI.Widgets
             local _, h = W:DualRow(parent, y,
                 { type="slider", text="Gossip & Quest Text Size",
-                  min=0.8, max=1.5, step=0.05, format="%.0f%%", displayMul=100,
+                  min=80, max=150, step=5,
                   disabled=function() return EllesmereUI.GetBlizzWindowStyle(winKey) == "off" end,
                   disabledTooltip=cardTitle,
                   getValue=function()
-                      return EllesmereUIDB and EllesmereUIDB.gossipQuestTextScale or 1
+                      return math.floor((EllesmereUIDB and EllesmereUIDB.gossipQuestTextScale or 1) * 100 + 0.5)
                   end,
                   setValue=function(v)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
-                      EllesmereUIDB.gossipQuestTextScale = v ~= 1 and v or nil
+                      EllesmereUIDB.gossipQuestTextScale = v ~= 100 and v / 100 or nil
                       if EllesmereUI._DialogText_Refresh then EllesmereUI._DialogText_Refresh() end
                       -- the other card's slider, when both are open
                       EllesmereUI:RefreshPage()
@@ -4242,13 +4249,15 @@ initFrame:SetScript("OnEvent", function(self)
     }
 
     -- WoW Forever drops the cards for windows it does not skin or has no use
-    -- for: the Delve Tier Picker and Housing Dashboard never load on that
-    -- client, and the Great Vault has no content there. Retail drops the Bag
-    -- Bar card (a Forever-only skin). Saved enable keys stay untouched.
+    -- for: the Delve Tier Picker, Housing Dashboard, Adventure Guide and
+    -- professions book never load on that client, and the Great Vault has no
+    -- content there. Retail drops the Bag Bar card (a Forever-only skin).
+    -- Saved enable keys stay untouched.
     if EllesmereUI.IS_FOREVER then
         local foreverDropped = {
             greatvault = true,
             delvepicker = true, housing = true,
+            adventureguide = true, professionsbook = true,
         }
         -- The Keyring skin applies only while EllesmereUI Bags keeps Blizzard's
         -- other bag frames parked, so without that module there is no card.
@@ -4865,7 +4874,7 @@ initFrame:SetScript("OnEvent", function(self)
             local name = info.name
             items[#items + 1] = { type = "toggle", text = name, undoReload = true,
                 disabled = MasterOff,
-                disabledTooltip = "Enable Skin Third-Party Addons",
+                disabledTooltip = "Enable Skin Third-Party Addons", rawTooltip = true,
                 getValue = function()
                     local t = EllesmereUIDB and EllesmereUIDB.thirdPartySkinAddons
                     return not (t and t[name] == false)

@@ -396,7 +396,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
                   p.secondary.buffStacksBar = v; RebuildClass()
                   EllesmereUI:RefreshPage(EllesmereUI.ForeverDruidLacksCat())
               end },
-            { type = "input", text = "Buff Spell ID", inputWidth = 64,
+            { type = "input", text = "Buff Spell ID", inputWidth = 64, undoReload = true,
               tooltip = "The buff's spell ID. Unknown IDs are ignored.",
               disabled = bsOff,
               disabledTooltip = bsTip,

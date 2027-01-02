@@ -1703,7 +1703,9 @@ local function BuildSidebar()
         -- Arrow state: dimmed when nothing is below. Runs before the no-scroll return.
         do
             local cur = tonumber(addonScrollFrame:GetVerticalScroll()) or 0
-            local atBottom = (maxScroll <= 0.5) or (cur >= maxScroll - 0.5)
+            -- The wheel and the arrow rest on the last whole pixel, a little short of the range
+            local scale = addonScrollFrame:GetEffectiveScale()
+            local atBottom = (maxScroll <= 0.5) or (cur >= math.floor(maxScroll * scale) / scale - 0.5)
             arrowBtn._atBottom = atBottom
             if atBottom then
                 arrowBtn:SetAlpha(arrowBtn._aDisabled)
@@ -3570,7 +3572,7 @@ local function BuildFooter(rightW, rightX)
 
                 local hint = MakeFont(linkPopup, 11, nil, TEXT_SECTION.r, TEXT_SECTION.g, TEXT_SECTION.b, TEXT_SECTION.a)
                 hint:SetPoint("TOP", linkPopup, "TOP", 0, -10)
-                hint:SetText("Press Ctrl+C to copy, then Escape to close")
+                hint:SetText(EllesmereUI.L("Press Ctrl+C to copy, then Escape to close"))
 
                 local eb = CreateFrame("EditBox", nil, linkPopup)
                 eb:SetSize(340, 26)
@@ -5500,6 +5502,11 @@ local function PagePassBody(cacheKey, pageName, config, refresh)
     if config.getHeaderBuilder then
         local okH, hb = xpcall(config.getHeaderBuilder, EUI_NS.ReportError, pageName)
         if okH then headerBuilder = hb else ok = false end
+    end
+    -- The suite's pages draw their header in buildPage; a plugin's is drawn here,
+    -- unless its buildPage did
+    if ok and headerBuilder and config._plugin and not contentHeaderFrame:IsShown() then
+        EllesmereUI:SetContentHeader(headerBuilder)
     end
     local searchSensitive = EllesmereUI._passReadSearchFlag or nil
     EllesmereUI._passReadSearchFlag = nil

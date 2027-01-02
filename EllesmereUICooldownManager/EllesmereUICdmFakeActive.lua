@@ -113,7 +113,7 @@ local _cdStateRules = {}                                -- subset: a cd-state hi
 -- the edges (widget push = cooldown started, OnCooldownDone = cooldown ended),
 -- so there is NO poll ticker: evaluation runs only when an edge fires.
 local _cdEvalQueued = false
-local _hasUserRules = false                             -- any profile (user) rule armed
+local _hasUserRules = false                             -- any profile (user) rule armed, or a slot with settings
 -- Any cd-state rule on Hidden Until Usable: its proc edges change only
 -- usability, so SPELL_UPDATE_USABLE joins the edges while one exists. Any on
 -- Hidden Outside Form/Stance: UPDATE_SHAPESHIFT_FORM, likewise, and the
@@ -166,6 +166,8 @@ local PresetOnCD, ApplyCdState, RestoreAllCdState, EvalCdStateNow, QueueCdStateE
 -- rather than at arm time. Kept as a table so the hot loops below cost a
 -- lookup rather than an API call per frame per rule.
 local _slotItemKey = {}
+-- Equipment slots whose worn item had settings of its own at the last re-arm.
+local _slotOwnEntry = {}
 
 -- EVERY equipment slot, not just the trinkets. ns.SlotIDFromKey accepts any
 -- key in ns.INV_SLOT_NAMES (18 slots), ResolveCustomActiveKey resolves any of
@@ -1043,12 +1045,16 @@ OnEvent = function(self, event, unit, updateInfo, spellID)
         -- Gear changed: one re-evaluation so a swapped-in mid-cooldown item
         -- paints its cd-state (trinket slots re-arm below, which also evals).
         QueueCdStateEval()
-        -- Re-arm stays TRINKET-ONLY on purpose. A trinket swap re-points a slot's
-        -- settings to a different item, so the slot must pick up the newly-equipped
-        -- trinket's rule (or none). Re-arming on every gear change would tear down and
-        -- rebuild the whole rule set mid-gearing for no benefit -- the refreshed map
-        -- above already keeps matching correct for the other slots.
-        if unit == 13 or unit == 14 then
+        -- The item taken off leaves no ready edge behind for the one put on.
+        _cdrArmedByKey[-unit] = nil
+        -- Re-arm only for the trinkets and where an item with settings of its own
+        -- comes or goes, on purpose: such a swap re-points the slot's settings, so the
+        -- slot must pick up the newly-equipped item's rule (or none). Any other gear
+        -- change would tear down and rebuild the whole rule set (and every running
+        -- Active State, in a fight too: weapons) for no benefit -- the slot's own rule
+        -- reads whatever is worn, through the map refreshed above.
+        if unit == 13 or unit == 14 or _slotOwnEntry[unit]
+           or ns.GetCustomActiveState(_slotItemKey[-unit]) then
             ns.FakeActive_Rearm()
         end
     elseif event == "UPDATE_BONUS_ACTIONBAR" or event == "UPDATE_STEALTH" then
@@ -1114,7 +1120,7 @@ UpdateListeners = function()
             _events:UnregisterEvent("RUNE_POWER_UPDATE")
             if _power.frame then _power.frame:Hide() end
         end
-        -- Trinket swaps only matter when the player actually uses custom states.
+        -- Gear swaps only matter when the player actually uses custom states.
         if _hasUserRules then _events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         else _events:UnregisterEvent("PLAYER_EQUIPMENT_CHANGED") end
     elseif _events then
@@ -1259,6 +1265,8 @@ PresetAltItemIDs = function(itemID)
     return _presetAltMap[itemID]
 end
 
+local _gcdOnly = {}        -- [key] = true while only its global cooldown was seen running
+local _evalAtDone = false  -- a pass asked for by a widget's OnCooldownDone alone
 -- Unified "is this preset on a real (non-GCD) cooldown right now?" read.
 -- Trinkets/items read the ITEM cooldown (its on-use spell can have a shorter
 -- cooldown that would fire the ready edge early). Bail on nil / Secret Values.
@@ -1274,6 +1282,10 @@ PresetOnCD = function(key)
         end
         local ci = C_Spell and C_Spell.GetSpellCooldown
             and (C_Spell.GetSpellCooldown(effKey) or C_Spell.GetSpellCooldown(key))
+        -- As a global cooldown runs out it reads as a real one for a moment: a pass only
+        -- the widget's end asked for goes by what was last seen running.
+        if _evalAtDone and _gcdOnly[key] then return false end
+        _gcdOnly[key] = (ci and ci.isActive and ci.isOnGCD) and true or nil
         return (ci and ci.isActive and not ci.isOnGCD) or false
     end
 
@@ -1476,12 +1488,20 @@ end
 
 -- Same-frame coalesced evaluation: every engine edge funnels here. Zero cost
 -- while no cd-state rules exist.
-QueueCdStateEval = function()
-    if _cdEvalQueued or #_cdStateRules == 0 then return end
+-- atDone: a widget's cooldown ran out. Any other edge in the same frame makes it a
+-- normal pass.
+local _queuedAtDone = false
+QueueCdStateEval = function(atDone)
+    if #_cdStateRules == 0 then return end
+    if atDone ~= true then _queuedAtDone = false end
+    if _cdEvalQueued then return end
     _cdEvalQueued = true
+    _queuedAtDone = atDone == true
     C_Timer.After(0, function()
         _cdEvalQueued = false
+        _evalAtDone = _queuedAtDone
         EvalCdStateNow()
+        _evalAtDone = false
     end)
 end
 -- The CD-state glow kick in EUI_CDM_HookTrinkets.lua (ns.CdGlowKick) relights an owed preset
@@ -1498,10 +1518,10 @@ ns.FakeActive_QueueCdStateEval = QueueCdStateEval
 
 -- Install the engine-edge hooks on a rule-matched preset frame, once per frame
 -- object (pool reuse keeps hooks valid: handlers resolve the frame's CURRENT
--- spell at fire time). The widget carries ONLY real cooldowns -- the drain
--- pushes with ignoreGCD -- so OnCooldownDone is the true ready edge with no
--- GCD confusion, and it fires under combat secrecy (the engine animates
--- durations Lua cannot read) and at alpha 0 (cd-state hides never Hide()).
+-- spell at fire time). OnCooldownDone fires under combat secrecy (the engine
+-- animates durations Lua cannot read) and at alpha 0 (cd-state hides never
+-- Hide()). The widget carries global cooldowns too, so its end is no ready edge
+-- by itself (QueueCdStateEval's atDone, _gcdOnly).
 local function WireCdStateFrame(f)
     -- The wired mark lives in the frame's decoration data, never on the frame:
     -- a natively tracked racial's icon is Blizzard's own pooled viewer frame.
@@ -1511,7 +1531,7 @@ local function WireCdStateFrame(f)
     if not cd then return end
     wfd._cdsWired = true
     cd:HookScript("OnCooldownDone", function()
-        QueueCdStateEval()
+        QueueCdStateEval(true)
     end)
     if cd.SetCooldownFromDurationObject then
         hooksecurefunc(cd, "SetCooldownFromDurationObject", function()
@@ -1856,6 +1876,7 @@ function ns.FakeActive_Rearm()
     RefreshSlotItemKeys()
     _needAura, _needCast, _armed, _hasUserRules, _needUsable, _needForms, _needFormAuras = false, false, false, false, false, false, false
     _needStance = false
+    wipe(_slotOwnEntry)
     wipe(_power.rules)
     if FA121 then FA121.BeginSweep() end
 
@@ -1886,18 +1907,18 @@ function ns.FakeActive_Rearm()
     local store = ns.GetCustomActiveStates and ns.GetCustomActiveStates()
     if store then
         -- Shared rule constructor. matchKey is the icon-identity key live frames
-        -- carry (fc.spellID): positive spell id, -itemID item preset, or a trinket
-        -- slot (-13/-14). srcKey keys the persistent CD-ready-sound armed state.
-        -- cas is the styling entry the rule reads -- for trinket slots a chained
+        -- carry (fc.spellID): positive spell id, -itemID item preset, or an equipment
+        -- slot (-13). srcKey keys the persistent CD-ready-sound armed state.
+        -- cas is the styling entry the rule reads -- for equipment slots a chained
         -- item-over-slot view (see below).
         local function AddUserRule(matchKey, srcKey, cas)
             local hasDur = (cas.duration or 0) > 0
-            -- Explicit false = a per-trinket "None" blocking the slot's bar-apply
+            -- Explicit false = a per-item "None" blocking the slot's bar-apply
             -- value from showing through; ns.CdStateOf reads it as none.
             local hide, glow = ns.CdStateOf(cas)
             local stance = ns.CdmStanceBarOf(cas)
             local hasCd = hide ~= nil or glow ~= nil or stance ~= nil
-            local hasSound = cas.cdReadySoundKey ~= nil and cas.cdReadySoundKey ~= "none"
+            local hasSound = cas.cdReadySoundKey and cas.cdReadySoundKey ~= "none"
             -- Keep Colored (On CD) and Ignore Resource Cost need no rule of their
             -- own -- preset frames read them directly (PresetKeepsColor,
             -- PresetIgnoresResourceTint). Gates flipped BEFORE the early return:
@@ -1926,34 +1947,37 @@ function ns.FakeActive_Rearm()
                 if stance then _needStance = true end
             end
         end
-        local eq13 = GetInventoryItemID and GetInventoryItemID("player", 13) or nil
-        local eq14 = GetInventoryItemID and GetInventoryItemID("player", 14) or nil
+        local worn = {}   -- item key -> true (the slot map was read above)
+        for _, itemKey in pairs(_slotItemKey) do worn[itemKey] = true end
         for key, cas in pairs(store) do
-            -- Skip trinket-SLOT keys (dedicated pass below) and the EQUIPPED
-            -- trinkets' item keys (they ride their slot's rule as the own-value
-            -- layer -- a second rule here would fight it on the same frame). An
-            -- UNEQUIPPED trinket's item entry still becomes a rule; its key
-            -- matches no frame, which is correct (dormant until equipped).
-            if type(cas) == "table" and key ~= -13 and key ~= -14
-               and not (eq13 and key == -eq13) and not (eq14 and key == -eq14) then
+            -- Skip SLOT keys (dedicated pass below) and the EQUIPPED items' keys
+            -- (they ride their slot's rule as the own-value layer -- a second rule
+            -- here would fight it on the same frame). An UNEQUIPPED item's entry
+            -- still becomes a rule; its key matches no slot frame, which is
+            -- correct (dormant until equipped).
+            if type(cas) == "table" and not ns.SlotIDFromKey(key) and not worn[key] then
                 AddUserRule(key, key, cas)
             end
         end
-        -- Trinket slots: ONE rule per slot. The slot entry (-13/-14) is the
+        -- Equipment slots: ONE rule per slot. The slot entry (-13) is the
         -- "Apply to Bar" stamp -- slot-keyed so a bar application covers
-        -- whatever trinket is equipped, before and after swaps. The equipped
+        -- whatever item is equipped, before and after swaps. The equipped
         -- item's own entry (per-spell menu settings) chains over it per key,
-        -- so per-trinket choices win. Cast + cooldown already resolve the
+        -- so per-item choices win. Cast + cooldown already resolve the
         -- slot's CURRENT item via ResolveCastSpells / PresetOnCD.
-        for slot = 13, 14 do
+        for slot in pairs(ns.INV_SLOT_NAMES) do
             local slotE = store[-slot]
             if type(slotE) ~= "table" then slotE = nil end
-            local itemID = (slot == 13) and eq13 or eq14
-            local itemE = itemID and store[-itemID] or nil
+            local itemKey = _slotItemKey[-slot]
+            local itemE = itemKey and store[itemKey] or nil
             if type(itemE) ~= "table" then itemE = nil end
             local eff = itemE or slotE
             if eff then
                 if itemE and ns.ChainSettings then ns.ChainSettings(itemE, slotE) end
+                -- Also where eff makes no rule (the worn item's None): the next item
+                -- can have another answer, so the swap has to be heard.
+                _slotOwnEntry[slot] = itemE ~= nil
+                _hasUserRules = true
                 AddUserRule(-slot, -slot, eff)
             end
         end

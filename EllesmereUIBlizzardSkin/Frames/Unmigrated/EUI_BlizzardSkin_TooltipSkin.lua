@@ -419,6 +419,16 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         if e and (GetTime() - e.time) < _ilvlCacheTTL then return e end
     end
 
+    -- The player's own score, read once a second at most: a shown tooltip refreshes several times a second.
+    _insp.OwnScore = function()
+        if not _insp.GearScoreOn() then return nil end
+        local now = GetTime()
+        if not _insp.ownAt or now - _insp.ownAt >= 1 then
+            _insp.ownAt, _insp.own = now, (ns.GearScore("player"))
+        end
+        return _insp.own
+    end
+
     -- gs: nil = not read yet, false = could not be read (no new request until the entry expires).
     _insp.Complete = function(guid)
         local e = _insp.Cached(guid)
@@ -444,8 +454,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     _insp.ReadGearScore = function(guid, try)
         local entry = _ilvlCache[guid]
         if not (entry and _insp.GearScoreOn() and _G.UnitTokenFromGUID) then return end
-        -- One inspect fires 10+ events: no second scan right after a score or while a retry is due.
-        if try == 0 and (entry.gsTry or (entry.gsAt and GetTime() - entry.gsAt < 1)) then return end
+        -- One inspect fires 10+ events: no second scan once it gave a score, or while a retry is due.
+        if try == 0 and (entry.gsTry or (entry.gsAt and entry.gsAt >= _insp.lastAny)) then return end
         local u = _G.UnitTokenFromGUID(guid)
         if not u or (_isSecret and _isSecret(u)) or not UnitExists(u) then return end
         local gs = ns.GearScore(u)
@@ -1181,7 +1191,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             if unit and guid == UnitGUID("player") then
                 local _, equipped = GetAverageItemLevel()
                 if equipped and equipped > 0 then ilvl = math.floor(equipped) end
-                if _insp.GearScoreOn() then gs = ns.GearScore("player") end
+                gs = _insp.OwnScore()
             else
                 local cached = _insp.Cached(guid)
                 if cached then
@@ -1894,8 +1904,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             local _, equipped = GetAverageItemLevel()
             local ttd = GetFFD(tt)
             ttd.ilvlShown, ttd.gsShown = false, false
-            _insp.AddLines(tt, equipped and equipped > 0 and math.floor(equipped) or nil,
-                _insp.GearScoreOn() and ns.GearScore("player"))
+            _insp.AddLines(tt, equipped and equipped > 0 and math.floor(equipped) or nil, _insp.OwnScore())
         end
 
         -- The look: the live skin and fonts, or Blizzard's own frame and fonts
@@ -2143,6 +2152,27 @@ local FFD, GetFFD = I.FFD, I.GetFFD
             return not EllesmereUIDB or EllesmereUIDB.reskinQueuePopup ~= false
         end
 
+        -- Blizzard's red hide button as a flat glyph (the popup's and the ready list's).
+        local function SkinHideButton(btn)
+            if not btn then return end
+            for i = 1, _select("#", btn:GetRegions()) do
+                local r = _select(i, btn:GetRegions())
+                if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
+                    r:SetAlpha(0)
+                end
+            end
+            if not GetFFD(btn).icon then
+                local icoW, icoH = btn:GetSize()
+                local ico = btn:CreateTexture(nil, "OVERLAY", nil, 7)
+                ico:SetSize((icoW or 16) - 2, (icoH or 16) - 2)
+                ico:SetPoint("CENTER", btn, "CENTER", -4, 4)
+                ico:SetAtlas("UI-QuestTrackerButton-Secondary-Collapse-Pressed")
+                GetFFD(ico).owned = true
+                GetFFD(btn).icon = ico
+            end
+            GetFFD(btn).icon:Show()
+        end
+
         -- popup/dialog/closeBtn default to the LFG dungeon trio, the only caller.
         -- The PvP queue popup has a pass of its own under the same toggle
         -- (EUI_BlizzardSkin_Dialogs.lua) and shares SkinPopupButton and StyleTimer.
@@ -2175,25 +2205,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
 
-            closeBtn = closeBtn or _G.LFGDungeonReadyDialogCloseButton
-            if closeBtn then
-                for i = 1, _select("#", closeBtn:GetRegions()) do
-                    local r = _select(i, closeBtn:GetRegions())
-                    if r and r:GetObjectType() == "Texture" and not GetFFD(r).owned then
-                        r:SetAlpha(0)
-                    end
-                end
-                if not GetFFD(closeBtn).icon then
-                    local icoW, icoH = closeBtn:GetSize()
-                    local ico = closeBtn:CreateTexture(nil, "OVERLAY", nil, 7)
-                    ico:SetSize((icoW or 16) - 2, (icoH or 16) - 2)
-                    ico:SetPoint("CENTER", closeBtn, "CENTER", -4, 4)
-                    ico:SetAtlas("UI-QuestTrackerButton-Secondary-Collapse-Pressed")
-                    GetFFD(ico).owned = true
-                    GetFFD(closeBtn).icon = ico
-                end
-                GetFFD(closeBtn).icon:Show()
-            end
+            SkinHideButton(closeBtn or _G.LFGDungeonReadyDialogCloseButton)
 
             -- Our dark background + border (create once), anchored to the dialog (not the popup wrapper) so the skin follows if a mover addon drags LFGDungeonReadyDialog independently.
             if not GetFFD(popup).bg then
@@ -2445,6 +2457,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
             EllesmereUI._paintPopupMenuBackground(GetFFD(status).bg)
+            SkinHideButton(_G.LFGDungeonReadyStatusCloseButton)
         end
 
         -- Hook OnShow so the skin applies the moment the acceptance panel appears, before any specific event fires.

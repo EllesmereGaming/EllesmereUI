@@ -450,7 +450,7 @@ local function GetOrCreateBagSlot(idx)
         local bagIdx = self:GetID()
         local bName
         if bagIdx == 0 then
-            bName = "Backpack"
+            bName = EllesmereUI.L("Backpack")
         else
             local bLink = GetInventoryItemLink("player", C_Container.ContainerIDToInventoryID(bagIdx))
             bName = bLink and GetItemInfo(bLink) or EllesmereUI.Lf("Bag %1$d", bagIdx)

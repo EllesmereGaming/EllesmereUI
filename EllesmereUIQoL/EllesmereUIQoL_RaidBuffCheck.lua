@@ -84,6 +84,7 @@ end
 SetColumns(true, false)
 local providers = {}        -- [classToken] = true for connected members
 local dirty, flushPending, rosterDirty = {}, false, false
+local Schedule  -- forward: the window's OnShow
 local runeReadable, vantusReadable  -- every ID of the list is non-secret on this client; set on first open
 
 local function CDB()
@@ -399,6 +400,14 @@ local function Build()
     frame:SetScript("OnHide", function()
         Listen(false)
         StopWake()
+    end)
+    -- Also runs as a hidden interface comes back: everything is read anew, and a fight
+    -- that began meanwhile closes the window.
+    frame:SetScript("OnShow", function(self)
+        if InCombatLockdown() then self:Hide(); return end
+        Listen(true)
+        rosterDirty = true
+        Schedule()
     end)
     RT.AddFontOwner(frame)
     RT.SkinPanelBg(frame)
@@ -835,7 +844,7 @@ local function Flush()
     Render()
 end
 
-local function Schedule()
+function Schedule()
     if not flushPending then
         flushPending = true
         C_Timer.After(0.2, Flush)
@@ -856,7 +865,6 @@ local function Open()
     end
     Build()
     frame:Show()
-    Listen(true)
     Rebuild()
 end
 

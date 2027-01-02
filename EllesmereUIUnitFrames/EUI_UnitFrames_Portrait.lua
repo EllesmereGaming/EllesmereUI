@@ -1705,9 +1705,10 @@ local function CreatePortrait(frame, side, frameHeight, unit)
         -- fill; re-apply those instead of resetting to default.
         local uKey2 = UnitToSettingsKey(frame._euiBaseUnit or u)
         local uS2 = uKey2 and db.profile[uKey2]
+        -- Shape None has no mask to fill: the art keeps to the box there.
         local isDetNow = ((uS2 and uS2.portraitStyle) or db.profile.portraitStyle or "attached") == "detached"
-        if isDetNow and backdrop then
-            local shape2 = (uS2 and uS2.detachedPortraitShape) or "portrait"
+        local shape2 = (uS2 and uS2.detachedPortraitShape) or "portrait"
+        if isDetNow and shape2 ~= "none" and backdrop then
             local insetPx2 = MASK_INSETS[shape2] or 17
             local bw2 = backdrop:GetWidth()
             local bh3 = backdrop:GetHeight()

@@ -234,9 +234,9 @@ local function FTTOpenWhisper(charName, bnetName)
     -- reports true in dev mode; the separate branch exists only for the clearer message.
     local blocked
     if EllesmereUI.IsDevModeActive() then
-        blocked = "This action is protected while dev mode (/euidev) is on."
+        blocked = EllesmereUI.L("This action is protected while dev mode (/euidev) is on.")
     elseif FTTInProtectedContent() then
-        blocked = "This action is protected in Mythic+ and raid combat."
+        blocked = EllesmereUI.L("This action is protected in Mythic+ and raid combat.")
     end
     if blocked then
         if UIErrorsFrame then UIErrorsFrame:AddMessage(blocked, 1.0, 0.3, 0.3, 1.0) end

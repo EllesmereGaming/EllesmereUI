@@ -1322,10 +1322,11 @@ local function MergeRest(snap, rest, listed)
     local v, u, x = out.v or {}, out.u or {}, out.x or {}
     local rv, ru = type(rest.v) == "table" and rest.v or {}, type(rest.u) == "table" and rest.u or {}
     local rh = type(rest.h) == "table" and rest.h or {}
+    local back = snap == nil   -- a value of the player's came over
     for k in pairs(rh) do
         if x[k] then
             x[k] = nil
-            if rv[k] ~= nil then v[k] = DeepCopy(rv[k]) else u[k] = true end
+            if rv[k] ~= nil then v[k] = DeepCopy(rv[k]); back = true else u[k] = true end
         end
     end
     -- Dark Mode (the leftover's one id): the entries the snapshot did not
@@ -1338,7 +1339,7 @@ local function MergeRest(snap, rest, listed)
         if add ~= "" then
             out.ids[id] = have .. add
             for k, val in pairs(rv) do
-                if not rh[k] and not listed[k] and Belongs(k, id) then v[k] = DeepCopy(val) end
+                if not rh[k] and not listed[k] and Belongs(k, id) then v[k] = DeepCopy(val); back = true end
             end
             for k in pairs(ru) do
                 if not rh[k] and not listed[k] and Belongs(k, id) then u[k] = true end
@@ -1351,7 +1352,8 @@ local function MergeRest(snap, rest, listed)
     out.v = next(v) and v or nil
     out.u = next(u) and u or nil
     out.x = next(x) and x or nil
-    if snap == nil and rest.own then out.own = true end
+    -- The setup that looked its own keeps its mark with that value (and its card).
+    if back and rest.own then out.own = true end
     if next(out.ids) == nil and not out.v and not out.u then return nil end
     return out
 end

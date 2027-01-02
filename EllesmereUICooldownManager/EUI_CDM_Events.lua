@@ -58,6 +58,8 @@ eventFrame:RegisterEvent("COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED")
 eventFrame:RegisterEvent("SPELL_RANGE_CHECK_UPDATE")
 eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+-- Dying in a boss fight that goes on may bring no PLAYER_REGEN_ENABLED.
+eventFrame:RegisterEvent("PLAYER_DEAD")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
 eventFrame:RegisterEvent("PLAYER_LOGOUT")
@@ -235,7 +237,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         -- is armed on the base id and never re-polls for the override.
         -- Payload here is (baseSpellID, overrideSpellID).
         ns.ResyncCdmRange(unit, updateInfo)
-        ns.CDM_ImmuneMarksPlaced()
+        ns.CDM_QueueImmuneMarks()
         return
     end
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then
@@ -366,6 +368,15 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         if not anyMountedOpt then return end
         -- Defer one frame: the Travel Form aura is applied slightly after UPDATE_SHAPESHIFT_FORM fires, so IsPlayerMountedLike's aura check would miss it on the immediate pass.
         C_Timer.After(0, _CDMApplyVisibility)
+        return
+    end
+    if event == "PLAYER_DEAD" then
+        -- At once and without the lockdown test below: the lockdown can outlast the death.
+        SetInCombat(false)
+        _CDMApplyVisibility()
+        ns.RefreshItemCountOOCBars()
+        ns.CDMGlowCombatSync()
+        if ns.BarGlowCombatEdge then ns.BarGlowCombatEdge(false) end
         return
     end
     if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" or event == "ZONE_CHANGED_NEW_AREA" then

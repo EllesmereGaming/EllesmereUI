@@ -1944,7 +1944,7 @@ do
     local BAG_BUTTONS = { [0] = "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
         "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot" }
     local BAGS_COMBINED, BAGS_SEPARATE = { 5, 0 }, { 1, 2, 3, 4, 5, 0 }
-    -- Those buttons ignore a modified click, except the backpack's "open all bags" one (Shift by default).
+    -- Those buttons ignore a modified click, except the "open all bags" one (Shift by default).
     local BAG_MACRO_HEAD = "/click [mod] MainMenuBarBackpackButton\n/stopmacro [mod]"
 
     -- Not IsBagOpen: called first after a layout change, it builds Blizzard's bag list tainted.

@@ -121,7 +121,9 @@ local INTERNAL_KEYS = {
     ["EllesmereUIBags"]            = { bankHideEmptyWhenNested = true, bankSubGroupBy = true },
     ["EllesmereUIDataBars"]        = { nextBarId = true, selectedBarId = true },
     ["EllesmereUICooldownManager"] = { activeSpecKey = true, spec = true },
-    ["EllesmereUIMythicTimer"]     = { titleAlign = true, timerAlign = true, deathAlign = true, objectiveAlign = true },
+    ["EllesmereUINameplates"]     = { friendlyNPCStyle = true },
+    ["EllesmereUIMythicTimer"]     = { titleAlign = true, timerAlign = true, deathAlign = true, objectiveAlign = true,
+        bestObjectiveSplits = true, fastestRunSplits = true, _activeRunSplits = true },
 }
 
 -- Position subtrees: no row shows them, so the sidebar tooltip counts the

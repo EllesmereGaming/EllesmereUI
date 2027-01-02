@@ -375,7 +375,7 @@ do
                     ghosts[childKey] = g
                 end
                 -- Written on every refresh: a kept ghost's element may have a new name.
-                g._lblFS:SetText(EllesmereUI.L("Fallback") .. ": " .. (UM.GetBarLabel(childKey) or childKey))
+                g._lblFS:SetText(EllesmereUI.L("Fallback") .. ": " .. EllesmereUI.L(UM.GetBarLabel(childKey) or childKey))
                 set.Sync(g)
             end
         end
@@ -763,14 +763,14 @@ do
         label = function(g, fs)
             g._lblFS = fs
             g._lblName = GroupName(g._gid) or ""
-            fs:SetText((UM.GetBarLabel(g._childKey) or g._childKey) .. ": " .. g._lblName)
+            fs:SetText(EllesmereUI.L(UM.GetBarLabel(g._childKey) or g._childKey) .. ": " .. g._lblName)
         end,
         -- Group renames refresh lazily here (throttled by the caller).
         onSync = function(g)
             local gname = GroupName(g._gid)
             if gname and gname ~= g._lblName and g._lblFS then
                 g._lblName = gname
-                g._lblFS:SetText((UM.GetBarLabel(g._childKey) or g._childKey) .. ": " .. gname)
+                g._lblFS:SetText(EllesmereUI.L(UM.GetBarLabel(g._childKey) or g._childKey) .. ": " .. gname)
             end
         end,
         deselectOther = "_DeselectFallbackGhosts",

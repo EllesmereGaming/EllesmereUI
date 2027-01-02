@@ -836,15 +836,17 @@ local function PaintIconDividerGradient(tex, cfg, r, g, b)
 end
 
 -- Anchor to the icon's inner edge so the divider stays put as the fill drains.
+-- _twinBar: the bar of a twin's divider (EllesmereUICdmTbbDecimals.lua). The twin takes its
+-- bar's scale only after its first paint, and its border draws no Gradient.
 local function LayoutIconDivider(tex)
-    local cfg, icon = tex._cfg, tex._icon
+    local cfg, icon, twinBar = tex._cfg, tex._icon, tex._twinBar
     local vertical, right = cfg.verticalOrientation, cfg.iconDisplay == "right"
     local key, step = cfg.borderTexture or "solid", cfg.borderSize or 0
     local px = EllesmereUI.BorderPx(cfg.borderSizePx, step, key)
-    local pp, es = EllesmereUI.PP, icon:GetEffectiveScale()
+    local pp, es = EllesmereUI.PP, (twinBar or icon):GetEffectiveScale()
     local companion = EllesmereUI.GetBorderCompanion(key, vertical and "sepH" or "sepV")
     local bR, bG, bB = ns.TBBBorderRGB(cfg)
-    if TBBBorderGradient(cfg, key, step) then
+    if not twinBar and TBBBorderGradient(cfg, key, step) then
         PaintIconDividerGradient(tex, cfg, bR, bG, bB)
     else
         tex:SetVertexColor(bR, bG, bB, 1)
@@ -890,6 +892,7 @@ local function LayoutIconDivider(tex)
     end
     tex:Show()
 end
+ns.LayoutTBBIconDivider = LayoutIconDivider
 
 -- Textured Background (textureBg, off by default) draws only over a fully
 -- opaque fill: true while the Fill Color, or its Gradient on the EUI look, is

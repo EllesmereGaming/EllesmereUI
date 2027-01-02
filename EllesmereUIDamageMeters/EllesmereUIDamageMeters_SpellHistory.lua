@@ -20,10 +20,12 @@ local BAR_POOL_SIZE     = 40
 -- Interrupted/failed bar color (hardcoded)
 local CLR_STOPPED       = { 0.859, 0.255, 0.255 }  -- #DB4141
 
-local OUTCOME_TEXT = {
-    failed      = "|cffdb4141Failed|r",
-    interrupted = "|cffdb4141Interrupted|r",
-}
+-- Translated as a row is painted: the language files load after this one.
+local function OutcomeText(status)
+    local word = status == "failed" and EllesmereUI.L("Failed")
+        or status == "interrupted" and EllesmereUI.L("Interrupted")
+    return word and "|cffdb4141" .. word .. "|r" or nil
+end
 
 -------------------------------------------------------------------------------
 --  DB defaults
@@ -168,7 +170,7 @@ end
 -- Build right-side text without allocating a temp table each time
 local function BuildRightText(entry)
     local castStr = FormatCastTime(entry)
-    local outcomeStr = OUTCOME_TEXT[entry.status]
+    local outcomeStr = OutcomeText(entry.status)
     -- Outcome (Interrupted/Failed) replaces target; otherwise show target.
     -- Enemy names in M+ are secret values but FontStrings can display them.
     local target = entry.target
@@ -343,6 +345,7 @@ local function OnSpellEvent(_, event, unit, ...)
             endTime      = (endMS or 0) / 1000,
             castDuration = ((endMS or 0) - (startMS or 0)) / 1000,
             status       = "casting",
+            castGUID     = castGUID,
             isInstant    = false,
             isChannel    = false,
             consumable   = _consumableSpells[spellID] and true or nil,
@@ -428,7 +431,10 @@ local function OnSpellEvent(_, event, unit, ...)
             if not dominated then
                 for hi = 1, min(#_history, 5) do
                     local he = _history[hi]
-                    if he.spellID == spellID and (he.status == "interrupted" or he.status == "failed") then
+                    -- A hard cast is told by its castGUID: an instant of the same
+                    -- spell right after one broken off is a cast of its own.
+                    if he.spellID == spellID and (he.isChannel or he.castGUID == castGUID)
+                       and (he.status == "interrupted" or he.status == "failed") then
                         he.status = "success"
                         he.fillProgress = nil
                         dominated = true
@@ -486,6 +492,7 @@ local function OnSpellEvent(_, event, unit, ...)
                 entry.endTime = GetTime()
                 if entry.startTime then entry.castDuration = entry.endTime - entry.startTime end
                 _pendingCasts[castGUID] = nil
+                RefreshViews()
             end
         end
     end
@@ -547,8 +554,9 @@ local ANIM_DUR = 0.5
 local ANIM_SLIDE_PX = 6
 
 -- The saved iconPos is the TOPLEFT of the newest icon in a full row, matching
--- every existing profile.  The container always spans the full row; a shorter
--- row keeps the newest icon on that spot, or is centered with Center Row on.
+-- every existing profile.  The container spans the full row (the live row while
+-- linked to another element); a shorter row keeps the newest icon on that spot,
+-- or is centered with Center Row on.
 local function IconStripGeometry(count)
     local sh = DB()
     local iconSz = SnapSize(sh.iconSize or 24)
@@ -750,6 +758,25 @@ local function HideIcon(ic)
     ic.frame:Hide()
 end
 
+-- One handler for every icon: the tween's values sit on the icon, so a cast that
+-- moves the whole row makes no functions.
+local function AnimStep(self, dt)
+    local ic = self.ic
+    ic.t = ic.t + dt
+    local t = min(ic.t / ANIM_DUR, 1)
+    local inv = 1 - t
+    local ease = 1 - inv * inv * inv
+    if ic.scaleFrom then self:SetScale(ic.scaleFrom + (ic.scaleTo - ic.scaleFrom) * ease) end
+    if ic.alphaTo then self:SetAlpha(ic.alphaFrom + (ic.alphaTo - ic.alphaFrom) * ease) end
+    MoveIcon(ic, ic.sx + (ic.tx - ic.sx) * ease, ic.sy + (ic.ty - ic.sy) * ease)
+    if t >= 1 then
+        self:SetScript("OnUpdate", nil)
+        ic.anim = nil
+        ic.alphaTo = nil
+        if ic.onDone then ic.onDone(ic) end
+    end
+end
+
 -- Alpha and scale tween only when a start value is given, so the fade clock
 -- keeps owning alpha otherwise.
 local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, toScale, onDone)
@@ -758,34 +785,21 @@ local function AnimateIcon(ic, sx, sy, tx, ty, fromAlpha, toAlpha, fromScale, to
     -- they are instead of freezing them half-done.
     if not fromAlpha and ic.alphaTo then fromAlpha, toAlpha = f:GetAlpha(), ic.alphaTo end
     if not fromScale and f:GetScale() ~= 1 then fromScale = f:GetScale() end
-    toScale = toScale or 1
-    ic.alphaTo = fromAlpha and toAlpha or nil
-    ic.tx, ic.ty = tx, ty
+    ic.alphaFrom, ic.alphaTo = fromAlpha, fromAlpha and toAlpha or nil
+    ic.scaleFrom, ic.scaleTo = fromScale, toScale or 1
+    ic.sx, ic.sy, ic.tx, ic.ty = sx, sy, tx, ty
+    ic.t, ic.onDone = 0, onDone
     f:SetScale(fromScale or 1)
     if fromAlpha then f:SetAlpha(fromAlpha) end
     MoveIcon(ic, sx, sy)
     ic.anim = true
-    local elapsed = 0
-    f:SetScript("OnUpdate", function(self, dt)
-        elapsed = elapsed + dt
-        local t = min(elapsed / ANIM_DUR, 1)
-        local inv = 1 - t
-        local ease = 1 - inv * inv * inv
-        if fromScale then self:SetScale(fromScale + (toScale - fromScale) * ease) end
-        if fromAlpha then self:SetAlpha(fromAlpha + (toAlpha - fromAlpha) * ease) end
-        MoveIcon(ic, sx + (tx - sx) * ease, sy + (ty - sy) * ease)
-        if t >= 1 then
-            self:SetScript("OnUpdate", nil)
-            ic.anim = nil
-            ic.alphaTo = nil
-            if onDone then onDone(ic) end
-        end
-    end)
+    f:SetScript("OnUpdate", AnimStep)
 end
 
 local function MakeIcon(parent)
     local ic = {}
     ic.frame = CreateFrame("Frame", nil, parent)
+    ic.frame.ic = ic
     ic.frame:EnableMouse(false)
     -- Shift+drag on any icon moves the entire strip
     ic.frame:SetScript("OnMouseDown", function(_, btn)
@@ -902,7 +916,7 @@ BuildIconStrip = function()
     if fadeTime > 0 then
         EnsureFadeEvents()
         -- In combat the clock is frozen at combat start instead of skipped:
-        -- skipping it brought every already-faded icon back on the first cast.
+        -- skipping it would bring every faded icon back on the first cast.
         local inCombat = InCombatLockdown()
         fadeNow = inCombat and _combatStart or GetTime()
         if histCount > 0 then
@@ -938,12 +952,15 @@ BuildIconStrip = function()
 
     local iconAlpha = sh.iconOpacity or 1
     local centerRow = sh.iconCenterRow and true or false
-    local layoutKey = iconSz .. "|" .. gap .. "|" .. dir .. "|" .. maxIcons .. "|" .. iconAlpha .. "|" .. tostring(centerRow)
+    -- The box spans the full row. Linked to another element it holds the live
+    -- row, so the linked side stays on that element while the row fills.
+    local boxCount = not centerRow and EUI.UnlockAnchorPlaces("EDM_IconHistory", _iconContainer) and count or maxIcons
+    local layoutKey = iconSz .. "|" .. gap .. "|" .. dir .. "|" .. boxCount .. "|" .. iconAlpha .. "|" .. tostring(centerRow)
     local layoutChanged = layoutKey ~= _iconLayoutKey
     if layoutChanged then
         _iconLayoutKey = layoutKey
-        _iconContainer._layoutCount = maxIcons
-        PositionIconContainer(maxIcons)
+        _iconContainer._layoutCount = boxCount
+        PositionIconContainer(boxCount)
     end
 
     while #_iconPool < ICON_POOL_SIZE do
@@ -962,7 +979,7 @@ BuildIconStrip = function()
     local step = iconSz + gap
     -- Slots laid out: the full row keeps the newest icon on the saved spot,
     -- the live count centers the row.
-    local slots = centerRow and count or maxIcons
+    local slots = centerRow and count or boxCount
     local animType = sh.iconAnimation or "slide"
     local animate = animType ~= "none" and not layoutChanged and not showPreview
     -- Slide In / Fly In animate only the newest icon; Shift Row moves the
@@ -975,7 +992,7 @@ BuildIconStrip = function()
     if newCast then _lastAnimTimestamp = _history[1].timestamp end
     local shifted = animate and newCast and rowAnim
     -- Slide In / Fly In play on every new cast, preview and layout changes
-    -- included, as they always have.
+    -- included.
     local intro = newCast and animType ~= "none" and not rowAnim
 
     -- The entry that was last in the row has nowhere to go: a ghost copy of it
@@ -1279,7 +1296,7 @@ local function BuildBarWindow()
         local title = hdr:CreateFontString(nil, "OVERLAY")
         title:SetPoint("LEFT", hdr, "LEFT", 6, ns.DMHdrLift(22))
         SetFont(title, 11)
-        title:SetText("Spell History")
+        title:SetText(EllesmereUI.L("Spell History"))
         frame._title = title
 
         -- Header icons (right-aligned, matching DM window style)

@@ -166,7 +166,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
             { type = "toggle", label = "Show When Health Missing",
               tooltip = "Shows the frame below full health. A hidden frame stays clickable.",
               disabled = function() return InCombatLockdown() end,
-              disabledTooltip = "Change health visibility out of combat",
+              disabledTooltip = "Change health visibility out of combat", rawTooltip = true,
               get = function() return SVal("showWhenHealthMissing", false) == true end,
               set = function(v)
                   SSet("showWhenHealthMissing", v)
@@ -214,7 +214,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
                 disTex:SetAllPoints()
                 disTex:SetColorTexture(0.077, 0.068, 0.058, 0.7)
                 dis:SetScript("OnEnter", function(self)
-                    EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.DisabledTooltip("the Frame Source to be EllesmereUI"))
+                    EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("This option requires the Frame Source to be EllesmereUI"))
                 end)
                 dis:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             end
@@ -974,7 +974,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         end
         EllesmereUI.BuildInlineSwatches(rgn, swatches, {
             disabled = function() return EllesmereUI.BlizzStyle.Get("unitframes") end,
-            disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end,
+            disabledTooltip = function() return EllesmereUI.BlizzStyle.Label("unitframes") end, requireState = "disabled",
         })
     end
 
@@ -1831,6 +1831,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
                   return "Inside positions require Detached mode"
               end
           end,
+          itemRawTooltip=true,
           getValue=function() return SVal("portraitSide", "left") end,
           setValue=function(v) SSet("portraitSide", v); UpdatePreview() end });  y = y - h
     -- Sync icons: Portrait Size (left) and Portrait Side (right)
@@ -2067,6 +2068,7 @@ function ns.UFO_BuildPortraitSection(parent, y, ctx)
         { type="dropdown", text="Shape", values=detPortraitShapeValues, order=detPortraitShapeOrder,
           itemDisabled=function(v) return v == "none" and SVal("portraitMode", "2d") ~= "3d" end,
           itemDisabledTooltip=function(v) if v == "none" then return "None shape requires 3D Art Style" end end,
+          itemRawTooltip=true,
           getValue=function() return SVal("detachedPortraitShape", "portrait") end,
           setValue=function(v)
               SSet("detachedPortraitShape", v); UpdatePreview()
@@ -2738,7 +2740,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                   set=function(v) SSet("btbLeftWidthPct", v); UpdatePreview() end },
                 { type="multiswatch", label="Indicator Color",
                   disabled=function() return SVal("btbLeftContent","none") ~= "nametotarget" end,
-                  disabledTooltip="Only applies when Name > Target is selected.",
+                  disabledTooltip="Only applies when Name > Target is selected.", rawTooltip=true,
                   swatches = {
                     { tooltip = "Custom Colored", hasAlpha = false,
                       getValue = function() local c = SVal("btbLeftTargetSepColor", nil) if type(c) == "table" then return c.r or 1, c.g or 1, c.b or 1 end return 1, 1, 1 end,
@@ -2770,7 +2772,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                       SSet("btbLeftTargetSep", v); UpdatePreview()
                   end,
                   disabled=function() return SVal("btbLeftContent","none") ~= "nametotarget" end,
-                  disabledTooltip="Only applies when Name > Target is selected." },
+                  disabledTooltip="Only applies when Name > Target is selected.", rawTooltip=true },
                                 }),
         })
     end
@@ -2853,7 +2855,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                   set=function(v) SSet("btbRightWidthPct", v); UpdatePreview() end },
                 { type="multiswatch", label="Indicator Color",
                   disabled=function() return SVal("btbRightContent","none") ~= "nametotarget" end,
-                  disabledTooltip="Only applies when Name > Target is selected.",
+                  disabledTooltip="Only applies when Name > Target is selected.", rawTooltip=true,
                   swatches = {
                     { tooltip = "Custom Colored", hasAlpha = false,
                       getValue = function() local c = SVal("btbRightTargetSepColor", nil) if type(c) == "table" then return c.r or 1, c.g or 1, c.b or 1 end return 1, 1, 1 end,
@@ -2885,7 +2887,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                       SSet("btbRightTargetSep", v); UpdatePreview()
                   end,
                   disabled=function() return SVal("btbRightContent","none") ~= "nametotarget" end,
-                  disabledTooltip="Only applies when Name > Target is selected." },
+                  disabledTooltip="Only applies when Name > Target is selected.", rawTooltip=true },
                                 }),
         })
     end
@@ -3014,7 +3016,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                   set=function(v) SSet("btbCenterWidthPct", v); UpdatePreview() end },
                 { type="multiswatch", label="Indicator Color",
                   disabled=function() return SVal("btbCenterContent","none") ~= "nametotarget" end,
-                  disabledTooltip="Only applies when Name > Target is selected.",
+                  disabledTooltip="Only applies when Name > Target is selected.", rawTooltip=true,
                   swatches = {
                     { tooltip = "Custom Colored", hasAlpha = false,
                       getValue = function() local c = SVal("btbCenterTargetSepColor", nil) if type(c) == "table" then return c.r or 1, c.g or 1, c.b or 1 end return 1, 1, 1 end,
@@ -3046,7 +3048,7 @@ function ns.UFO_BuildTextBarSection(parent, y, ctx)
                       SSet("btbCenterTargetSep", v); UpdatePreview()
                   end,
                   disabled=function() return SVal("btbCenterContent","none") ~= "nametotarget" end,
-                  disabledTooltip="Only applies when Name > Target is selected." },
+                  disabledTooltip="Only applies when Name > Target is selected.", rawTooltip=true },
                                 }),
         })
     end

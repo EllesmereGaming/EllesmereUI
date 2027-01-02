@@ -641,6 +641,10 @@ local function Build(SP, K)
     box:SetPoint("TOPLEFT", well, "TOPLEFT", 6, -5)
     box:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", -6, 5)
     box:SetFontObject("ChatFontNormal")
+    -- Blizzard asks this before a click elsewhere takes the keyboard from a box: a
+    -- click on a word must find the cursor where the player left it (one on the
+    -- panel's bare ground still ends the typing)
+    box.HasStickyFocus = function() return panel:IsMouseOver() and not panel:IsMouseMotionFocus() end
     K.Font(box, 10)
     box:SetTextColor(1, 1, 1, 0)
     -- colored copy on a layer above, so the selection sits under it

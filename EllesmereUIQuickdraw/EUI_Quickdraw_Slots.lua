@@ -312,8 +312,10 @@ end
 --  "/click <button>", the click Blizzard's own menu makes: the macro runs
 --  untainted from the secure button, where an addon opening the frame from its
 --  own Lua taints what it draws (see MM_MICRO_BUTTON_NAMES in
---  EllesmereUIDataBars/Blocks/MicroMenu.lua). The five
---  with no button to click fire from FireInsecure, out of combat only.
+--  EllesmereUIDataBars/Blocks/MicroMenu.lua). Bags
+--  clicks Blizzard's bag buttons (`macro`). The ones with no button to click
+--  fire from FireInsecure, out of combat only, and so does Bags when its macro
+--  is nil (other bags are in use) or opened and closed nothing.
 -------------------------------------------------------------------------------
 do
     -- Scoped, with the accessors on ns: written when the module was one file
@@ -442,6 +444,8 @@ do
     if EllesmereUI.IS_FOREVER then
         for _, def in ipairs(PANELS) do
             if def.key == "greatvault" then def.fire = nil end
+            -- Their micro buttons are built there, but the windows never load.
+            if def.key == "adventure" or def.key == "housing" then def.button = nil end
         end
         for i, def in ipairs(PANELS) do
             if def.key == "spellbook" then

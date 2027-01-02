@@ -3763,7 +3763,7 @@ end
 
 local function UpdateAverage()
     local a = avg
-    local level, score
+    local level, score, loading
     local mode = ns.CharSheetGearScoreMode()
     if ns.CharSheetShowAvgIlvl() then
         local _, equipped = _G.GetAverageItemLevel()
@@ -3771,10 +3771,10 @@ local function UpdateAverage()
             level = equipped
         end
     end
-    if mode then score = ns.GearScore("player") end
+    if mode then score, loading = ns.GearScore("player") end
     if a.watching then
         -- Item data still loading: read the score again as it arrives.
-        if mode and not score then
+        if loading then
             a.events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
         else
             a.events:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -3782,6 +3782,16 @@ local function UpdateAverage()
     end
     local main, second = ns.GearScoreSheetTexts(level, score, mode)
     local height = main and (a.room + (second and SCORE_H or 0)) or 0
+    -- Written before the room is made, which waits for combat to end; only a new
+    -- second line waits with it.
+    a.text:SetText(main or "")
+    if not second then a.second:SetText("") end
+    a.tip = "Equipped Item Level"
+    if score and (not level or mode == "replace") then
+        a.tip = "Gear Score"
+    elseif score and mode == "brackets" then
+        a.tip = "Equipped Item Level (Gear Score)"
+    end
     if a.height ~= height then
         if InCombatLockdown() then
             ns.CombatQueue.Defer("ForeverSheetAverage", UpdateAverage)
@@ -3794,14 +3804,18 @@ local function UpdateAverage()
         local box = a.host:GetParent()
         box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", a.inset, a.top - height)
     end
-    a.text:SetText(main or "")
-    a.second:SetText(second or "")
-    a.tip = "Equipped Item Level"
-    if score and (not level or mode == "replace") then
-        a.tip = "Gear Score"
-    elseif score and mode == "brackets" then
-        a.tip = "Equipped Item Level (Gear Score)"
-    end
+    if second then a.second:SetText(second) end
+end
+
+-- A set swap fires once per slot: one pass for all of a frame's events.
+local function FlushAverage()
+    avg.queued = false
+    if avg.watching then UpdateAverage() end
+end
+local function QueueAverage()
+    if avg.queued then return end
+    avg.queued = true
+    C_Timer.After(0, FlushAverage)
 end
 
 local function WatchAverage()
@@ -3852,7 +3866,7 @@ local function BuildAverage()
         host:HookScript("OnLeave", hover)
     end
     local events = CreateFrame("Frame")
-    events:SetScript("OnEvent", UpdateAverage)
+    events:SetScript("OnEvent", QueueAverage)
     avg = { host = host, text = text, second = second, events = events, height = 0, inset = inset, top = top, room = room }
     frame:HookScript("OnShow", WatchAverage)
     frame:HookScript("OnHide", WatchAverage)

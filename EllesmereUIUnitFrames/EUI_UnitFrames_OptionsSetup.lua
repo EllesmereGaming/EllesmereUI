@@ -580,6 +580,7 @@ local function SetupOptionsPanel()
                 castbar.castTintLayer:SetAlpha(0)
                 castbar._castTintOn = nil
             end
+            castbar.holdTime = 0
             castbar:Hide()
         end
         if castbarBg then castbarBg:Hide() end
@@ -601,6 +602,8 @@ local function SetupOptionsPanel()
         -- Frozen mid-cast fill (respects the configured reverse-fill direction).
         castbar:SetMinMaxValues(0, 1)
         castbar:SetValue(0.65)
+        -- No cast runs on it: an endless hold keeps the bar's own update from hiding it.
+        castbar.holdTime = math.huge
         if castbar.Text then castbar.Text:SetText(FAKE_CAST_SPELL_NAME) end
         if castbar.Time then
             if settings.showCastDuration == false then

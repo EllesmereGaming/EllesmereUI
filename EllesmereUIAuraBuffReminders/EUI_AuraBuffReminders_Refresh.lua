@@ -16,6 +16,7 @@ I.broken = true
 local floor = math.floor
 
 local CacheInstanceInfo, EABR, GetPlayerClass = I.CacheInstanceInfo, I.EABR, I.GetPlayerClass
+local GetStanceState = I.GetStanceState
 local GetSpecID, InCombat, InMythicPlusKey = I.GetSpecID, I.InCombat, I.InMythicPlusKey
 local InPvPInstance, InRealInstancedContent = I.InPvPInstance, I.InRealInstancedContent
 local isSecret, Known, ShortLabel, SpellName = I.isSecret, I.Known, I.ShortLabel, I.SpellName
@@ -434,18 +435,8 @@ local TREE_STANCES = { 2457, 2458, 71 }
 function EABR.CollectStance(missing)
     local id = TREE_STANCES[EABR.FvLeadTree()]
     if not id then return end
-    local n = GetNumShapeshiftForms()
-    if isSecret(n) then return end
-    local learned = false
-    for i = 1, n do
-        local _, isActive, _, spellID = GetShapeshiftFormInfo(i)
-        if isSecret(isActive) or isSecret(spellID) then return end
-        if spellID == id then
-            if isActive then return end
-            learned = true
-        end
-    end
-    if learned then EABR.FvSpellEntry(missing, id, "forever:stance") end
+    local learned, active = GetStanceState(id)
+    if learned and not active then EABR.FvSpellEntry(missing, id, "forever:stance") end
 end
 
 -- Hunter's Mark, before combat (its caller runs it out of combat only): a
@@ -2512,7 +2503,7 @@ function EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
 end
 
 -- WoW Forever: what a pass that shows nothing stands down (the Raid Buffs group
--- watch and the minimap, target, weapon, pet and bag events); the next pass that can show
+-- watch and the minimap, target, stance, weapon, pet and bag events); the next pass that can show
 -- re-arms them.
 function EABR.FvStandDown(keepSleepProgress)
     EABR.SyncForeverFoodWatch(false)
@@ -2733,7 +2724,7 @@ local function Refresh()
         if showMissing or showPassive or showWrong then
             local suppress = false
             local petIcon = 132161
-            local petLabel = "Pet"
+            local petLabel = EllesmereUI.L("Pet")
             local warlockEnforcedPets
             if playerClass == "HUNTER" then
                 local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
@@ -2755,11 +2746,11 @@ local function Refresh()
                 end
             elseif playerClass == "DEATHKNIGHT" then
                 petIcon = 1100170
-                petLabel = "Ghoul"
+                petLabel = EllesmereUI.L("Ghoul")
                 if specID ~= 252 then suppress = true end
             elseif playerClass == "MAGE" then
                 petIcon = 135862
-                petLabel = "Water Elemental"
+                petLabel = EllesmereUI.L("Water Elemental")
                 if specID ~= 64 or not Known(31687) then suppress = true end
             end
             -- Skipped while mounted, and for a beat after dismounting: mounting auto-dismisses the pet and the server resummons it on dismount a moment after the mount display drops, so the reminder is never actionable there (summoning would dismount you anyway). IsMounted()/GetTime() are combat-safe.

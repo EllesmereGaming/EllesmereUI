@@ -127,7 +127,11 @@ local LOOKALIKES = { 1329555, 1221421, 1231091, 15571 }
 local MAX = 20 -- the same for both groups, else more debuffs than that could leave a wrong button on the icon
 AK.styles["cdm:weakenedsoul"] = { noRegions = true, width = 1, height = 1 }
 
-local states = setmetatable({}, { __mode = "k" }) -- [icon] = { sig, mine, any }
+-- [icon] = { sig, want, set, sets = { [sig] = { mine, any } } }: one pair of containers per look
+-- (size, color, mask), kept, so a look that comes back (a Width Match bar losing and gaining an
+-- icon in combat) builds nothing.
+local states = setmetatable({}, { __mode = "k" })
+local REST = 0.3 -- a new look is built once it rests this long (a slider drag); the last one stays up
 local active, seen = {}, {}
 local listening, absorbOn, watching, wantWatch = false, false, false, false
 local closeTimer, closeAt
@@ -217,14 +221,9 @@ local function InitButton(button, icon, ss)
     })
 end
 
-local function Release(st)
+local function HideSet(set)
     for _, kind in ipairs(KINDS) do
-        local e = st[kind]
-        if e then
-            e.proxy:Hide()
-            AK.ReleaseContainer(e.container)
-            st[kind] = nil
-        end
+        if set and set[kind] then set[kind].proxy:Hide() end
     end
 end
 
@@ -251,14 +250,14 @@ local function AddGroup(container, kind, key, maxDuration, spacing, init)
     })
 end
 
-local function Build(icon, st, ss, kind)
+local function Build(icon, set, ss, kind)
     local proxy = CreateFrame("Frame", nil, icon)
     proxy:SetAllPoints(icon)
     proxy:Hide()
     local container = AK.CreateContainerShell(proxy, { point = { "TOPLEFT" } })
     AddGroup(container, kind, "shorter", SHORTER, -FAR, NoMouse)
     AddGroup(container, kind, "ws", DURATION, FAR, function(button) InitButton(button, icon, ss) end)
-    st[kind] = { proxy = proxy, container = container }
+    set[kind] = { proxy = proxy, container = container }
 end
 
 local Update
@@ -291,7 +290,7 @@ function Update(reparse)
     for icon in pairs(active) do
         local st = states[icon]
         for _, kind in ipairs(KINDS) do
-            local e = st[kind]
+            local e = st.set and st.set[kind]
             if e then
                 if (kind == "mine") == mine then
                     local rebound = e.unit ~= unit
@@ -371,32 +370,54 @@ ef:SetScript("OnEvent", function(_, event, unit)
     end
 end)
 
+local function Use(icon, st, ss, sig)
+    HideSet(st.set)
+    local set = st.sets[sig]
+    if not set then
+        set = {}
+        st.sets[sig] = set
+    end
+    st.sig, st.want, st.set = sig, nil, set
+    for _, kind in ipairs(KINDS) do
+        if not set[kind] then
+            worker:Queue(function()
+                if set[kind] then return end
+                if not active[icon] or st.set ~= set then
+                    -- Built when this look is asked for again.
+                    if st.set == set then st.sig = nil end
+                    return
+                end
+                Build(icon, set, ss, kind)
+                ns.CDM_WeakenedSoulSync()
+            end, "cdm:weakenedsoul")
+        end
+    end
+end
+
 local function Track(icon, ss)
     seen[icon] = true
     active[icon] = true
     local st = states[icon]
     if not st then
-        st = {}
+        st = { sets = {} }
         states[icon] = st
     end
     local sig = Signature(icon, ss)
-    if st.sig ~= sig then
-        Release(st)
-        st.sig = sig
-        for _, kind in ipairs(KINDS) do
-            worker:Queue(function()
-                if st.sig ~= sig or st[kind] then return end
-                if not active[icon] then
-                    st.sig = nil
-                    return
-                end
-                Build(icon, st, ss, kind)
-                ns.CDM_WeakenedSoulSync()
-            end, "cdm:weakenedsoul")
-        end
+    if st.sig == sig then
+        st.want = nil
+    elseif not st.sig or st.sets[sig] then
+        Use(icon, st, ss, sig)
+    elseif st.want ~= sig then
+        st.want = sig
+        C_Timer.NewTimer(REST, function()
+            if st.want ~= sig or not active[icon] then return end
+            Use(icon, st, ss, sig)
+            ns.CDM_WeakenedSoulSync()
+        end)
     end
     for _, kind in ipairs(KINDS) do
-        if st[kind] then st[kind].container:SetFrameLevel(icon:GetFrameLevel() + LEVEL) end
+        local e = st.set and st.set[kind]
+        if e then e.container:SetFrameLevel(icon:GetFrameLevel() + LEVEL) end
     end
 end
 
@@ -413,8 +434,8 @@ function ns.CDM_WeakenedSoulSync()
                 local sid = fc and fc.spellID
                 if sid and (PWS[sid] or PWS[fc.baseSpellID]) and not fc.isHostedBuff
                    and not ns.CdmIsInjectedFrame(icon) then
-                    local ss = ns.ResolveSpellSettings(icon, sid, false, barKey)
-                    if ss and ss.wsBar then Track(icon, ss) end
+                    local ss = ns.ResolveSpellSettings(icon, sid, false, ns.CdmSettingsBar(icon, barKey))
+                    if ss and ss.weakenedSoul then Track(icon, ss) end
                 end
             end
         end
@@ -422,10 +443,8 @@ function ns.CDM_WeakenedSoulSync()
     for icon in pairs(active) do
         if not seen[icon] then
             active[icon] = nil
-            local st = states[icon]
-            for _, kind in ipairs(KINDS) do
-                if st[kind] then st[kind].proxy:Hide() end
-            end
+            states[icon].want = nil
+            HideSet(states[icon].set)
         end
     end
     Listen(next(active) ~= nil)
@@ -436,7 +455,7 @@ function ns.RescanWeakenedSoulFlag()
     if ns._cdmAnyWeakenedSoul or ns._weakenedSoulFlagScanned or not EllesmereUIDB then return end
     ns._weakenedSoulFlagScanned = true
     ns.ForEachSavedSettingsBlock(function(ss)
-        if rawget(ss, "wsBar") then
+        if rawget(ss, "weakenedSoul") then
             ns._cdmAnyWeakenedSoul = true
             -- Login runs this before a reload in combat locks the driver again; the icons come later.
             wantWatch = true

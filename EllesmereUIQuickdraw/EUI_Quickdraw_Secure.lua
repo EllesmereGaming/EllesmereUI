@@ -917,7 +917,13 @@ local SNIPPET_PRE = [==[
                             if self:GetAttribute("eqdFull") then
                                 idx = (floor(rel / step + 0.5) % n) + 1
                             else
-                                rel = rel % 360
+                                -- One turn from half a step before the first
+                                -- entry, or from the middle of the gap where that
+                                -- is narrower, as HitTest resolves it.
+                                local lead = 360 - (n - 1) * step
+                                if lead > step then lead = step end
+                                lead = lead * 0.5
+                                rel = (rel + lead) % 360 - lead
                                 if rel <= (n - 1) * step + step * 0.5 then
                                     idx = floor(rel / step + 0.5) + 1
                                     -- Exactly on the arc's outer boundary rounds up
