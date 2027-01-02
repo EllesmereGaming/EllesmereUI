@@ -2556,7 +2556,7 @@ do
     -- Tooltips, Menus & Popups tab
     add({
         "customTooltips", "tooltipFontScale", "tooltipPlayerTitles",
-        "tooltipItemLevel", "tooltipItemLevelItems", "tooltipMythicScore", "tooltipShowMount",
+        "tooltipItemLevel", "tooltipGearScore", "tooltipItemLevelItems", "tooltipMythicScore", "tooltipShowMount",
         "tooltipShowGuildRank", "tooltipShowTarget", "tooltipShowMode",
         "tooltipShowModifier", "tooltipGrowthDirection",
         "tooltipLevelColor", "tooltipClassLineColor", "tooltipFactionColor",
@@ -2662,7 +2662,7 @@ do
         "flyoutItemStatsTertiary", "charSheetItemStatsTertiary", "charSheetSocketPanelStats",
         "showCharSheetDurability", "charSheetDurabilityLocation",
         "charSheetDurabilityShowLabel", "charSheetItemLevelPos", "charSheetShowItemStats",
-        "charSheetShowAvgIlvl",
+        "charSheetShowAvgIlvl", "charSheetGearScore",
         "showSecondaryRaw", "showSecondaryBoth",
         "showTertiaryRaw", "showTertiaryBoth", "showAdjustedStats",
         "showManaStat", "highlightSecondaryItems", "highlightTertiaryItems",
