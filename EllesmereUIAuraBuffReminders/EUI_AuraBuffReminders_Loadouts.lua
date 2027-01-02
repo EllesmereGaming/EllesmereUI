@@ -1082,7 +1082,8 @@ local function ListedZone(kind, instanceID)
 end
 
 -- Talent Reminders still tell Mythic apart from the other raid difficulties,
--- by their own list. forReminders asks for their name.
+-- by their own list, and know a delve by its difficulty alone. forReminders
+-- asks for their name.
 local function ActivityFor(ctx, forReminders)
     if not ctx.inInstance then return "world" end
     local diff, kind = ctx.difficultyID, ctx.instanceType
@@ -1093,7 +1094,7 @@ local function ActivityFor(ctx, forReminders)
         return nil
     end
     if diff and TIMEWALKING_DIFFICULTIES[diff] then return "tw" end
-    if Rules.IsDelve(kind, diff and DELVE_DIFFICULTIES[diff], ctx.delve) then return "delve" end
+    if Rules.IsDelve(kind, diff and DELVE_DIFFICULTIES[diff], not forReminders and ctx.delve) then return "delve" end
     if kind == "party" then
         if diff and MPLUS_DIFFICULTIES[diff] and ctx.instanceID then return "d:" .. ctx.instanceID end
         return nil

@@ -419,8 +419,6 @@ local function ActivityKeys()
 end
 
 local function True() return true end
--- All start folded, and the open ones keep for the session.
-local openSections = {}
 
 -------------------------------------------------------------------------------
 --  The Activities checklist, shared by the Loadout Manager's add row and the
@@ -464,9 +462,9 @@ local function BuildActivityChecklist(parent, w, level, spec)
         if not g then spec.set(key, on) return end
         for _, k in ipairs(Unlocked(g)) do spec.set(k, on) end
     end
-    local function Item(key, label, tooltip)
+    local function Item(key, label)
         return {
-            key = key, label = label, tooltip = tooltip or ACTIVITY_TIPS[key],
+            key = key, label = label, tooltip = ACTIVITY_TIPS[key],
             dimFn = spec.dim and function() return spec.dim(key) end,
             dimTooltip = spec.dimTooltip and function() return spec.dimTooltip(key) end,
             lockedFn = spec.locked and function() return Locked(key) end,
@@ -485,8 +483,8 @@ local function BuildActivityChecklist(parent, w, level, spec)
         end
         -- A group: its header, its "All" entry, then its places.
         local function Group(g, header, tooltip)
-            items[#items + 1] = { isHeader = true, label = header, tooltip = tooltip, collapsible = true }
-            items[#items + 1] = { key = g.all, label = g.allLabel, excludeFromSummaryFn = True, keepVisible = true,
+            items[#items + 1] = { isHeader = true, label = header, tooltip = tooltip }
+            items[#items + 1] = { key = g.all, label = g.allLabel, excludeFromSummaryFn = True,
                 lockedFn = function()
                     local keys = Unlocked(g)
                     if #keys == 0 then return true end
@@ -522,7 +520,7 @@ local function BuildActivityChecklist(parent, w, level, spec)
     return EllesmereUI.BuildVisOptsCBDropdown(parent, w, level, Items, Get, Set, nil,
         spec.maxVisible or 14, false, false, nil,
         { emptyLabel = spec.emptyLabel or "Select Activities", noAllLabel = true, dimLocked = true,
-          summaryFn = Summary, openSections = openSections,
+          summaryFn = Summary,
           undo = spec.undo ~= false and "list",
           undoDeep = spec.undoDeep, undoAfter = spec.undoAfter })
 end
