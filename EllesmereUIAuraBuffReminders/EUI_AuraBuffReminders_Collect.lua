@@ -227,6 +227,7 @@ local function ShowIcon(iconIdx, m)
     ApplyGlow(btn, p, sz)
     EABR.ApplyEatingVisual(btn, m)
     EABR.ApplyIconExpiry(btn, m)
+    EABR.ApplyResourceTint(btn, m)
     EABR.ApplyIconQuality(btn, (not m.isEating) and m.qualityAtlas or nil)
     if m.groupTotal then
         EABR.ApplyIconGroupCoverage(btn, m.groupHave, m.groupTotal)
