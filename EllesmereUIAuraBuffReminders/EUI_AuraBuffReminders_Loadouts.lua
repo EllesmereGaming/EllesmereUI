@@ -1496,18 +1496,6 @@ function Switch.GearMoving() return requests.gear ~= nil and requests.gear.verif
 function Switch.LoadFailed(request, loadout)
     request.inFlight = nil
     Switch.UndoSelect(request)
-    -- Items can still be settling right after the gear swap reports its end.
-    -- The game then refuses without a reason and sends no event once it would
-    -- accept, so this one retry has to go by time.
-    if not request.loadError and not request.settleRetried then
-        request.settleRetried = true
-        request.tries = request.tries - 1
-        DeferRequest(request, "refused without a reason, items may be settling", false, "gear", true)
-        C_Timer.After(1, function()
-            if requests.talent == request and request.waitReason == "gear" then ScheduleRequest(request) end
-        end)
-        return
-    end
     request.reportGiveUp = true
     local message = EllesmereUI.Lf("Could not load talent loadout %s.", Bad(loadout.name))
     if request.loadError then message = message .. " (" .. request.loadError .. ")" end
