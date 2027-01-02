@@ -48,10 +48,9 @@ local GENERAL_DEFAULTS = {
     specSwap = true,     -- re-run swaps when your specialization changes inside an instance
     specWarning = true,  -- the DON'T MOVE panel while a talent loadout loads
     askBeforeSwap = false, -- a Yes / No prompt before every automatic swap (the Auto-Swap dropdown)
-    -- These only act while `enabled` is on, so they can default on.
-    gearFollowsTalents = true, -- equips a talent loadout's gear set once it becomes active (retail)
-    runesFollowTalents = true, -- puts its saved Omnium Folio runes back too (retail)
-    saveButton = true, -- the talent screen's Save / Update Loadout button (retail)
+    gearFollowsTalents = false, -- equips a talent loadout's gear set once it becomes active (retail)
+    runesFollowTalents = false, -- puts its saved Omnium Folio runes back too (retail)
+    saveButton = false, -- the talent screen's Save / Update Loadout button (retail)
 }
 
 -- The Auto-Swap dropdown is a view over three of them: { gearEnabled,
