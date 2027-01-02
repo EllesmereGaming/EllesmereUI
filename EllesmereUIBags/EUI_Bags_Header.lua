@@ -701,7 +701,7 @@ local function CreateHeader()
 
             if #items == 0 then return false end
 
-            EUI_CategoryManager:ClassifyAll(items, true)
+            EUI_CategoryManager:ClassifyAll(items)
             local cats = EUI_CategoryManager:GetCategories()
             local sectionOrder = {}
             local ord = 0
@@ -880,22 +880,12 @@ local function CreateHeader()
         -- WoW Forever: the fifth slot's bag family, read once for the run (nil on
         -- retail; ns.FifthSlotFamily is its one reader).
         local fifthFamily = ns.FifthSlotFamily()
-        -- catView: the run comes from All Items or a category view, whose routing
-        -- leaves an item the player assigned to a category where it is (owner
-        -- 2026-12-05); OneBag moves it as before. The category manager, whose
-        -- GetAssignment answers this character's filings (Keep Gear per
-        -- Character included), or nil.
-        local function Assigned(catView)
-            return catView and EUI_CategoryManager or nil
-        end
-
         -- Moves crafting reagents from the main bags into the reagent bag's
         -- free slots, as Blizzard's sort does. Special bags are left alone.
         -- refused: itemIDs the reagent bag turned away this run, skipped from then on.
         -- reagent: itemID -> isCraftingReagent, read once per run (uncached data reads
         -- nil and is asked again on the next pass).
-        -- assigned: Assigned(catView); an item it names stays put.
-        local function RouteReagentsOnce(refused, reagent, assigned)
+        local function RouteReagentsOnce(refused, reagent)
             if InCombatLockdown() then return false end
             local free = {}
             for slot = 1, C_Container.GetContainerNumSlots(5) do
@@ -913,7 +903,7 @@ local function CreateHeader()
                         local info = C_Container.GetContainerItemInfo(bag, slot)
                         local id = info and info.itemID
                         local isReagent
-                        if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id))
+                        if id and not info.isLocked and not refused[id]
                            and not (held and held[bag * 1000 + slot]) then
                             isReagent = reagent[id]
                             if isReagent == nil then
@@ -942,14 +932,14 @@ local function CreateHeader()
             return moved
         end
 
-        local function RouteReagents(onDone, catView)
+        local function RouteReagents(onDone)
             -- WoW Forever: the fifth slot also takes profession bags, which
             -- report a family and refuse most reagents, so such a bag is
             -- skipped; a reagent bag reports none.
             local family = fifthFamily
-            local refused, reagent, assigned = {}, {}, Assigned(catView)
+            local refused, reagent = {}, {}
             if C_Container.GetContainerNumSlots(5) == 0 or (family and family ~= 0)
-               or not RouteReagentsOnce(refused, reagent, assigned) then
+               or not RouteReagentsOnce(refused, reagent) then
                 onDone()
                 return
             end
@@ -959,7 +949,7 @@ local function CreateHeader()
             routeFrame._runToken = runToken
             local function NextPass()
                 passes = passes + 1
-                if passes <= 3 and RouteReagentsOnce(refused, reagent, assigned) then
+                if passes <= 3 and RouteReagentsOnce(refused, reagent) then
                     WaitSettled(routeFrame, runToken, 0, 5, NextPass)
                 else
                     routeFrame:SetScript("OnEvent", nil)
@@ -973,13 +963,13 @@ local function CreateHeader()
         -- items of their family from bags 0-4, as Blizzard's sort does; a bag
         -- nothing went into is packed (to the back under Sort to Bottom). Each
         -- bag's family is ns.SpecialBags()'s value, the fifth's fifthFamily.
-        -- packFifth: a OneBag run sorts bag 5 afterwards, so it is not packed then.
+        -- packFifth: pack bag 5 too, for a run that sorts no bag afterwards.
         -- inbound: target key -> source key of this routing's moves. A pass can
         -- start before the last one's answers are in (WaitSettled's timer), and
         -- an empty slot a move is still filling must count as taken: the sort
         -- passes never tidy a special bag, so a second item sent there would
         -- leave a gap.
-        local function RouteSpecialOnce(special, refused, family, assigned, packFifth, inbound)
+        local function RouteSpecialOnce(special, refused, family, packFifth, inbound)
             if InCombatLockdown() then return false end
             -- An empty slot is still being filled while its move's source is locked.
             local function Taken(key)
@@ -1012,7 +1002,7 @@ local function CreateHeader()
                             if nextFree > #free then break end
                             local info = C_Container.GetContainerItemInfo(bag, slot)
                             local id = info and info.itemID
-                            if id and not info.isLocked and not refused[id] and not (assigned and assigned:GetAssignment(id))
+                            if id and not info.isLocked and not refused[id]
                                and not (held and held[bag * 1000 + slot]) then
                                 local f = family[id]
                                 if f == nil then
@@ -1073,14 +1063,12 @@ local function CreateHeader()
             return moved
         end
 
-        local function RouteSpecial(onDone, catView)
+        local function RouteSpecial(onDone, packFifth)
             local special = ns.SpecialBags() or {}
             local fifth = fifthFamily
-            local refused, family, assigned, inbound = {}, {}, Assigned(catView), {}
-            -- A category view's run sorts no bag afterwards: bag 5 is packed then.
-            local packFifth = catView and true or false
+            local refused, family, inbound = {}, {}, {}
             if (not next(special) and not (fifth and fifth ~= 0))
-               or not RouteSpecialOnce(special, refused, family, assigned, packFifth, inbound) then
+               or not RouteSpecialOnce(special, refused, family, packFifth, inbound) then
                 onDone()
                 return
             end
@@ -1091,7 +1079,7 @@ local function CreateHeader()
             local function NextPass()
                 passes = passes + 1
                 local sp = ns.SpecialBags() or {}
-                if passes <= 3 and RouteSpecialOnce(sp, refused, family, assigned, packFifth, inbound) then
+                if passes <= 3 and RouteSpecialOnce(sp, refused, family, packFifth, inbound) then
                     WaitSettled(routeFrame, runToken, 0, 5, NextPass)
                 else
                     routeFrame:SetScript("OnEvent", nil)
@@ -1125,11 +1113,10 @@ local function CreateHeader()
         end)
         sortCombatStop:RegisterEvent("PLAYER_REGEN_DISABLED")
         sortCombatStop:RegisterEvent("CVAR_UPDATE")
-        -- mergeOnly: special and reagent bags still fill (an item assigned to a
-        -- category stays put); the display sort saves its order and FinishSort
-        -- refreshes the bags.
+        -- mergeOnly: special and reagent bags still fill; the display sort saves
+        -- its order and FinishSort refreshes the bags.
         local afterMerge = mergeOnly and function()
-            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end, true) end, true)
+            RouteSpecial(function() RouteReagents(function() DoVisualSort(true); FinishSort() end) end, true)
         end or RunSort
         -- Lock Item Positions: locked gear that a gear swap left in another
         -- slot is sent back to its own first (that slot is in held), and the

@@ -309,7 +309,7 @@ _dragUpdateFrame:SetScript("OnUpdate", function()
             _dragDropMode = nil; _dragDropTarget = nil
             return
         end
-        -- Can't group with or from a noGroup category (e.g. Reagent Bag)
+        -- Can't group with or from a noGroup category (e.g. the Keyring)
         if mode == "group" and cats[target] and cats[target].noGroup then mode = "below" end
         if mode == "group" and cats[_dragFromCatIdx] and cats[_dragFromCatIdx].noGroup then mode = "above" end
 
@@ -1297,9 +1297,8 @@ end
 
 -- The icons of the items a category holds now, each once, added to lead
 -- (seen: the icons it holds already). Pinned Items and Recent Items hold the
--- pinned and the recent items, the Reagent Bag the reagent bag's (bag 5), the
--- Item Set Gear anchor its set children's items too; the bags' last refresh
--- says where every other item is filed.
+-- pinned and the recent items, the Item Set Gear anchor its set children's
+-- items too; the bags' last refresh says where every other item is filed.
 local function AddItemIcons(lead, seen, idx, cat)
     local pinned = cat.isPinned and PinnedItems()
     local recent = cat.isRecent and EUI_Bags._recentItems
@@ -1315,10 +1314,6 @@ local function AddItemIcons(lead, seen, idx, cat)
                     held = pinned and IsItemPinned(pinned, C_Container.GetContainerItemLink(bag, slot), info.itemID)
                 elseif cat.isRecent then
                     held = recent and EUI_Bags.IsRecentEntry({ bag = bag, slot = slot, info = info })
-                elseif cat.isReagentBag then
-                    -- the bag's own items, also while Categorize Reagent Bag Items
-                    -- files them under their item categories
-                    held = bag == 5
                 else
                     local ci = _slotCategories[bag * 1000 + slot]
                     held = ci == idx or (withSets and ci and cats[ci] and cats[ci].isEquipSet)
@@ -1818,10 +1813,8 @@ local function AddCategoryEntries(rootDescription, catIdx, isGroupHeader, isGrou
                 end
             end
 
-            -- Equip-set children fold into their anchor in All Items. With
-            -- categorized reagents, the bag's items use their item sections.
-            if not cat.noMove and not cat.isEquipSet
-                and not (cat.isReagentBag and BP().bagCategorizeReagents == true) then
+            -- Equip-set children fold into their anchor in All Items.
+            if not cat.noMove and not cat.isEquipSet then
                 local catKey = cat._defaultName
                 local hidden = BP().bagHiddenInAllItems
                 local catHidden = hidden and hidden[catKey]
@@ -2339,11 +2332,10 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
     -- shows no row, and a group whose members are all off no header
     local dc = BP().bagDisabledCategories
     local renderedGroups = {}
-    -- the bags' own containers' categories (the Reagent Bag, a special bag, the
-    -- keyring) hold nothing of another window's
+    -- the keyring's category holds nothing of another window's
     local ownBags = win == EUI_Bags
     for ci, cat in ipairs(cats) do
-        if not ownBags and (cat.isReagentBag or cat.isSpecialBag or cat.isKeyring) then
+        if not ownBags and cat.isKeyring then
             -- no row
         elseif cat.groupName then
             if not renderedGroups[cat.groupName] and not EUI_CategoryManager:IsCategoryOff(cat, dc) then

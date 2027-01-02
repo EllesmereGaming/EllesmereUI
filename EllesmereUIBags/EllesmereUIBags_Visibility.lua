@@ -508,12 +508,6 @@ local function LockReason(c)
     if c.isCatchAll then
         return EllesmereUI.L("Holds every item no other category takes, so it always stays on.")
     end
-    if c.isReagentBag then
-        return EllesmereUI.L("Shows what's in your reagent bag. Turning it off would hide those items, so it always stays on.")
-    end
-    if c.isSpecialBag then
-        return EllesmereUI.L("Shows what's in this bag. Turning it off would hide those items, so it always stays on.")
-    end
     return EllesmereUI.L("This category always stays on.")
 end
 
@@ -1613,21 +1607,6 @@ local function AddSetGearOptions(root)
         function(v) p.bankSetSectionsSeparate = v end)
 end
 
--- the reagent bag's switches (its items' icon is a look: the options page's EXTRAS)
-local function AddReagentOptions(root)
-    local p = BP()
-    if not EllesmereUI.IS_FOREVER then
-        Switch(root, EllesmereUI.L("Separate Reagent Slots"),
-            function() return p.bagSeparateReagentSlots == true end,
-            function(v) p.bagSeparateReagentSlots = v end,
-            EllesmereUI.L("Shows the reagent bag's slots in their own section."))
-    end
-    Switch(root, EllesmereUI.L("Categorize Reagent Bag Items"),
-        function() return p.bagCategorizeReagents == true end,
-        function(v) p.bagCategorizeReagents = v end,
-        EllesmereUI.L("Files reagent bag items under their normal categories."))
-end
-
 local function AddRecentOptions(root)
     local p = BP()
     Switch(root, EllesmereUI.L("Show in OneBag/MultiBag"),
@@ -1876,7 +1855,6 @@ local function FillMenu(root, row)
                 if c.isPinned then AddPinnedOptions(view) end
                 if c.isRecent then AddRecentOptions(view) end
                 if c.isSetGear and not c.isEquipSet then AddSetGearOptions(view) end
-                if c.isReagentBag then AddReagentOptions(view) end
                 -- pinned and recent items never nest
                 if not (c.isPinned or c.isRecent) then
                     AddGroupByOptions(view, key, c.groupName, c)
@@ -2598,6 +2576,10 @@ function ns.PanelRowMenu(root, key)
             Switch(root, EllesmereUI.L("Separate 5th Bag Slot Counter"), function() return p.bagSeparateFifthSlot == true end,
                 function(v) p.bagSeparateFifthSlot = v and true or false end,
                 EllesmereUI.L("Counts the fifth bag apart from your other bags."))
+        else
+            Switch(root, EllesmereUI.L("Separate Reagent Slots"), function() return p.bagSeparateReagentSlots == true end,
+                function(v) p.bagSeparateReagentSlots = v and true or false end,
+                EllesmereUI.L("Counts the reagent bag's slots on a line of their own."))
         end
     end
 end

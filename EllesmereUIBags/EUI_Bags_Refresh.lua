@@ -866,8 +866,8 @@ local function RefreshWindow(win)
     -- the window's own selection: its view (0 All Items, -1 one block, -2 one
     -- section per container, more for its own) or a category, and a group
     local selectedCategoryIndex, selectedGroupName = win.GetSelection()
-    -- the bags' own extras: the Pinned Items, Recent Items and Reagent Bag
-    -- shortcuts, the select modes, new-item glows and the offline views
+    -- the bags' own extras: the Pinned Items and Recent Items shortcuts,
+    -- the select modes, new-item glows and the offline views
     local isBags = win == EUI_Bags
     local warbandShown = isBags and C_Bank and ns.WarbandShown()
 
@@ -1041,24 +1041,20 @@ local function RefreshWindow(win)
     local categoryCounts, totalCount = EUI_CategoryManager:ClassifyAll(tempItems)
 
     -- 2a. Snapshot slot->category mapping for partial refresh (the bags')
-    local categorizeReagents = isBags and BP().bagCategorizeReagents == true
-    local reagentCount = 0
     if isBags then wipe(_slotCategories) end
     for _, data in ipairs(tempItems) do
         if isBags and data.categoryIndex and data.bag and data.slot then
             _slotCategories[data.bag * 1000 + data.slot] = data.categoryIndex
-            if categorizeReagents and data.bag == 5 then reagentCount = reagentCount + 1 end
         end
     end
 
-    -- 2b. Count the Pinned Items, Recent Items and Reagent Bag shortcuts
-    local recentCatIdx, pinnedCatIdx, reagentCatIdx
+    -- 2b. Count the Pinned Items and Recent Items shortcuts
+    local recentCatIdx, pinnedCatIdx
     do
         local cats = EUI_CategoryManager:GetCategories()
         for i, cat in ipairs(cats) do
             if cat.isRecent then recentCatIdx = i end
             if cat.isPinned then pinnedCatIdx = i end
-            if categorizeReagents and cat.isReagentBag then reagentCatIdx = i end
         end
     end
     local showPinned = isBags and BP().bagShowPinnedItems ~= false
@@ -1079,10 +1075,7 @@ local function RefreshWindow(win)
                     -- Keep the category for sorting and gear/stack handling.
                     data._pinnedOnly = true
                     local ci = data.categoryIndex
-                    if ci then
-                        categoryCounts[ci] = categoryCounts[ci] - 1
-                        if reagentCatIdx and data.bag == 5 then reagentCount = reagentCount - 1 end
-                    end
+                    if ci then categoryCounts[ci] = categoryCounts[ci] - 1 end
                 end
             end
         end
@@ -1098,8 +1091,6 @@ local function RefreshWindow(win)
         end
         categoryCounts[recentCatIdx] = recentCount
     end
-    -- The Reagent Bag shortcut counts physical slots alongside their item categories.
-    if reagentCatIdx then categoryCounts[reagentCatIdx] = reagentCount end
 
     -- 2c. viewing an alt: the sidebar counts their bags instead
     local altView = isBags and ns.OfflineAlt and ns.OfflineAlt()
@@ -1113,7 +1104,6 @@ local function RefreshWindow(win)
     -- 4. Filter items by selected category/group + search
     local isRecentView = recentCatIdx and selectedCategoryIndex == recentCatIdx
     local isPinnedView = pinnedCatIdx and selectedCategoryIndex == pinnedCatIdx
-    local reagentView = not selectedGroupName and selectedCategoryIndex == reagentCatIdx and reagentCatIdx or nil
     local filterSet = nil  -- nil = show all
     do
         local cats = EUI_CategoryManager:GetCategories()
@@ -1134,7 +1124,7 @@ local function RefreshWindow(win)
                 filterSet[mi] = true
                 AddSetChildren(mi, true)
             end
-        elseif selectedCategoryIndex > 0 and not isRecentView and not isPinnedView and not reagentView then
+        elseif selectedCategoryIndex > 0 and not isRecentView and not isPinnedView then
             filterSet = { [selectedCategoryIndex] = true }
             AddSetChildren(selectedCategoryIndex)
         end
@@ -1149,12 +1139,10 @@ local function RefreshWindow(win)
             show = win._recentItems and win.IsRecentEntry(data)
         elseif isPinnedView then
             show = data.info and data.info.itemID and pinnedSet and IsItemPinned(pinnedSet, data.itemLink, data.info.itemID)
-        elseif reagentView then
-            show = data.bag == 5 and data.categoryIndex
         elseif filterSet then
             show = data.categoryIndex and filterSet[data.categoryIndex]
         end
-        if data._pinnedOnly and (isRecentView or reagentView or filterSet) then show = false end
+        if data._pinnedOnly and (isRecentView or filterSet) then show = false end
         if show and data.info and data.info.isFiltered then show = false end
         if show then displayItems[#displayItems + 1] = data end
     end
@@ -1271,7 +1259,7 @@ local function RefreshWindow(win)
                 local sizeCats = EUI_CategoryManager:FoldSetChildren(not isBags) and EUI_CategoryManager:GetCategories() or nil
                 local hasSetChild = false
                 for i, c in pairs(categoryCounts) do
-                    if i ~= reagentCatIdx and c and c > 0 then
+                    if c and c > 0 then
                         if sizeCats and sizeCats[i] and sizeCats[i].isEquipSet then hasSetChild = true
                         else S = S + 1 end
                     end
@@ -1391,7 +1379,6 @@ local function RefreshWindow(win)
                 and win._recentItems or nil,
             -- The Recent Items tab: its items in one newest-first section
             recentOnly = isRecentView or nil,
-            reagentView = reagentView,
             -- Empty rows in the bags alone, and only when nothing is search-filtered out
             emptySlots = isBags and (#displayItems == #liveItems) and liveEmpty or nil,
             -- Same rule as the grid's Pinned Items section
