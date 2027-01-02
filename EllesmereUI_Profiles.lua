@@ -2643,6 +2643,7 @@ do
         "reskinDelves", "reskinSocialUI",
         "reskinQueueStatus", "reskinDelvePicker", "reskinPlayerChoice",
         "reskinTrade", "reskinFlagCarriers", "reskinPVPScoreboard", "reskinItemText", "reskinFlightMap",
+        "reskinDeathRecap",
         -- The per-look window slots ride with the enables they describe.
         "windowSkinStyleSlots",
         "blizzWindowSkinStyles", "blizzWindowModernDefault", "blizzWindowBackground",

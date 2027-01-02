@@ -47,6 +47,7 @@ local WINDOW_ENABLE_KEYS = {
     loothistory     = "reskinLootHistory",
     groupinvite     = "reskinGroupInvite",
     readycheck      = "reskinReadyCheck",
+    deathrecap      = "reskinDeathRecap",
     micromenu       = "reskinMicroMenu",
     housing         = "reskinHousing",
     professions     = "reskinProfessions",
@@ -86,13 +87,13 @@ if EllesmereUI.IS_FOREVER then
     WINDOW_ENABLE_KEYS.shardtransfer = "reskinShardTransfer"
 end
 
--- Windows whose skin starts at Blizz Default (owner 2026-10-29: the Flag
--- Carriers). Their enable key reads on only when true, where every other
+-- Windows whose skin starts at Blizz Default.
+-- Their enable key reads on only when true, where every other
 -- window's reads on until it is false, so a fresh install, a module reset, an
 -- import from a build before the card and the first visit of every look all
 -- leave them off; their card writes true or false. Enable keys are read and
 -- written through EnabledValue / OnValue, never `~= false` / `= nil` directly.
-local STOCK_WINDOWS = { flagcarrier = true }
+local STOCK_WINDOWS = { flagcarrier = true, deathrecap = true }
 local function EnabledValue(winKey, v)
     if STOCK_WINDOWS[winKey] then return v == true end
     return v ~= false
@@ -558,7 +559,7 @@ end
 -- sheet on their EllesmereUI skin. off: every card at Blizz Default, as a stock
 -- look's first visit leaves it: a style card on its Blizz Default style, its
 -- own On/Off untouched. A window
--- that starts at Blizz Default (STOCK_WINDOWS: Flag Carriers) is left as it is
+-- that starts at Blizz Default (STOCK_WINDOWS) is left as it is
 -- by on and set to Blizz Default by off. A key is written only when its
 -- window's on/off changes, and only the enable keys and the style cards'
 -- styles are written, so the pick belongs to the look in use and banks into
