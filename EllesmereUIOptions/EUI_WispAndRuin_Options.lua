@@ -217,6 +217,7 @@ EllesmereUI._deferredInits[#EllesmereUI._deferredInits + 1] = function()
     end
 
     EllesmereUI:RegisterModule(KEY, {
+        accountWide = true,   -- Compare Profiles has nothing to compare here
         title       = "Wisp & Ruin",
         description = "A small action game, played anywhere out of combat.",
         pages       = { PAGE },

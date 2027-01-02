@@ -108,7 +108,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
               c.orientation = v; Refresh()
           end }
     );  y = y - h
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(healthEnableRow._leftRegion, cfg, RebuildHealth)
     end
 
@@ -307,19 +307,22 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                 end)
             end
         end
+        local swatchColorGet = function()
+            local c = cfg(); local col = c and c[k.color]
+            if col then return col.r or k.r, col.g or k.g, col.b or k.b, 1 end
+            return k.r, k.g, k.b, 1
+        end
+        local swatchColorSet = function(r, g, b)
+            local c = cfg(); if not c then return end
+            EllesmereUI._PickerKeys(c, nil, k.color)
+            c[k.color] = { r = r, g = g, b = b }; RefreshHealth()
+        end
+        EllesmereUI.PrebuildSwatchCapture(rgn, swatchColorGet, swatchColorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, absorbRow:GetFrameLevel() + 3,
-                function()
-                    local c = cfg(); local col = c and c[k.color]
-                    if col then return col.r or k.r, col.g or k.g, col.b or k.b, 1 end
-                    return k.r, k.g, k.b, 1
-                end,
-                function(r, g, b)
-                    local c = cfg(); if not c then return end
-                    EllesmereUI._PickerKeys(c, nil, k.color)
-                    c[k.color] = { r = r, g = g, b = b }; RefreshHealth()
-                end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                swatchColorGet,
+                swatchColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
             swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
             rgn._lastInline = swatch
             EllesmereUI.RegisterWidgetRefresh(function() updateSwatch() end)
@@ -927,7 +930,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
                   end },
             },
         })
-        if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshHealth) end
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshHealth) end
     end
 
     -- Row 5: Text Size | Threshold & Hash Lines
@@ -946,6 +949,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     -- Threshold & Hash Lines editor: edits the health bar config (multi-spec, with the spec dropdown).
 
     local healthSettingsBtn
+    ns.ERB_ThresholdCompare(healthColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     healthSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = healthColorRow._rightRegion,
@@ -974,7 +978,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
     if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(healthColorRow._rightRegion,
-            "Thresholds have their own per-spec system and can't be edited while editing a spec group")
+            EllesmereUI.IS_FOREVER and "Thresholds have their own per-class system and can't be edited while editing a class group" or "Thresholds have their own per-spec system and can't be edited while editing a spec group")
     end
     end   -- close Health Bar hidden-while-disabled gate
 

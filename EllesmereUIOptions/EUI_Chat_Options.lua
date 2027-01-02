@@ -659,19 +659,22 @@ initFrame:SetScript("OnEvent", function(self)
               setValue=function() end,
               disabled=function() return Cfg("idleFadeEnabled") == false end,
               disabledTooltip="Enable Idle Fade" });  y = y - h
+        local wakeItems = {}
+        for _, g in ipairs(ECHAT.IDLE_WAKE_GROUPS or {}) do
+            wakeItems[#wakeItems + 1] = { key = g.key, label = g.label }
+        end
+        local function WakeOn(key)
+            local t = Cfg("idleFadeWake")
+            return t and t[key] == true or false
+        end
+        -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+        EllesmereUI.CompareCheckItems(wakeRow._rightRegion, "Also Wake On", wakeItems, WakeOn)
         if not EllesmereUI._prebuilding then
             local rgn = wakeRow._rightRegion
             if rgn._control then rgn._control:Hide() end
-            local wakeItems = {}
-            for _, g in ipairs(ECHAT.IDLE_WAKE_GROUPS or {}) do
-                wakeItems[#wakeItems + 1] = { key = g.key, label = g.label }
-            end
             local wakeDD, wakeRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, wakeItems,
-                function(key)
-                    local t = Cfg("idleFadeWake")
-                    return t and t[key] == true or false
-                end,
+                WakeOn,
                 function(key, v)
                     local t = Cfg("idleFadeWake")
                     if not t then t = {}; Set("idleFadeWake", t) end
@@ -851,6 +854,10 @@ initFrame:SetScript("OnEvent", function(self)
               values={ __placeholder = "..." }, order={ "__placeholder" },
               getValue=function() return "__placeholder" end,
               setValue=function() end })
+        -- Compare Profiles reads the boxes, frameless pass included.
+        local function IconOn(k) return Cfg(k) ~= false end
+        EllesmereUI.CompareCheckItems(iconOptionsRow._rightRegion, "Sidebar Icons", sidebarIconItems, IconOn,
+            function() return ECHAT.ResolveSidebarIconOrder and ECHAT.ResolveSidebarIconOrder() or {} end)
         if not EllesmereUI._prebuilding then
             local rightRgn = iconOptionsRow._rightRegion
             if rightRgn._control then rightRgn._control:Hide() end
@@ -861,7 +868,7 @@ initFrame:SetScript("OnEvent", function(self)
             local cbDD, cbDDRefresh = EllesmereUI.BuildReorderCBDropdown(
                 rightRgn, 210, rightRgn:GetFrameLevel() + 2,
                 sidebarIconItems,
-                function(k) return Cfg(k) ~= false end,
+                IconOn,
                 function(k, v)
                     if v and ECHAT.SidebarIconExists and not ECHAT.SidebarIconExists(k) then
                         pendingIconReload = true
@@ -1452,10 +1459,8 @@ initFrame:SetScript("OnEvent", function(self)
                       Set("tabBackgroundTexture", v)
                       if ECHAT.ApplyTabAppearance then ECHAT.ApplyTabAppearance() end
                   end })
-            if not EllesmereUI._prebuilding then
             EllesmereUI.BuildInlineSwatches(
                 underlineRow._leftRegion, UnderlineSwatches())
-            end
             y = y - h
 
             -- (No tab idle-fade section: the per-tab fade layer was removed
@@ -1623,24 +1628,28 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUI:RefreshPage()
                   end },
                 { type="label", text="" })
+            local tabBorderColorActiveGet = function()
+                local c = Cfg("tabBorderColorActive") or { r=1, g=1, b=1 }
+                return c.r, c.g, c.b, c.a == nil and 0.18 or c.a
+            end
+            local tabBorderColorActiveSet = function(r, g, b, a)
+                Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
+                if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
+            end
+            EllesmereUI.PrebuildSwatchCapture(activeBorderRow._leftRegion, tabBorderColorActiveGet, tabBorderColorActiveSet, true, "Active Border Color")
             if not EllesmereUI._prebuilding then
                 local rgn = activeBorderRow._leftRegion
                 local swatch, refreshSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, activeBorderRow:GetFrameLevel() + 3,
-                    function()
-                        local c = Cfg("tabBorderColorActive") or { r=1, g=1, b=1 }
-                        return c.r, c.g, c.b, c.a == nil and 0.18 or c.a
-                    end,
-                    function(r, g, b, a)
-                        Set("tabBorderColorActive", { r=r, g=g, b=b, a=a })
-                        if ECHAT.ApplyTabBorders then ECHAT.ApplyTabBorders() end
-                    end,
+                    tabBorderColorActiveGet,
+                    tabBorderColorActiveSet,
                     true, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = swatch
                 swatch:SetScript("OnEnter", function()
                     EllesmereUI.ShowWidgetTooltip(swatch, "Active Border Color")
                 end)
+                EllesmereUI.NameCaptureAccessor(rgn, tabBorderColorActiveGet, "Active Border Color")
                 swatch:SetScript("OnLeave", EllesmereUI.HideWidgetTooltip)
                 local function RefreshActiveSwatch()
                     refreshSwatch()
@@ -1965,20 +1974,22 @@ initFrame:SetScript("OnEvent", function(self)
                 },
             })
         end
+        local ccnItems = {
+            { key = "classColorChatter", label = "Name of Chatter" },
+            { key = "classColorNames", label = "Names in Messages",
+              tooltip = "Class colors names inside Say, Yell, Party and Raid text." },
+        }
+        local function CcnOn(key)
+            if key == "classColorChatter" then return Cfg(key) ~= false end
+            return Cfg(key) == true
+        end
+        EllesmereUI.CompareCheckItems(abbrevRow._rightRegion, "Class Colored Names", ccnItems, CcnOn)
         if not EllesmereUI._prebuilding then
             local rgn = abbrevRow._rightRegion
             if rgn._control then rgn._control:Hide() end
-            local ccnItems = {
-                { key = "classColorChatter", label = "Name of Chatter" },
-                { key = "classColorNames", label = "Names in Messages",
-                  tooltip = "Class colors names inside Say, Yell, Party and Raid text." },
-            }
             local ccnDD, ccnRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2, ccnItems,
-                function(key)
-                    if key == "classColorChatter" then return Cfg(key) ~= false end
-                    return Cfg(key) == true
-                end,
+                CcnOn,
                 function(key, v)
                     Set(key, v and true or false)
                     if key == "classColorChatter" then

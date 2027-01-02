@@ -322,9 +322,7 @@ local function EnsureAccentDivider(header)
     end
     local tex = _headerDividers[header]
     if not tex then
-        -- Under our own tracker Blizzard's tracker is alpha 0: the kept
-        -- modules' dividers draw on a frame of ours (EQT.dividerHost).
-        tex = (EQT.dividerHost or otf):CreateTexture(nil, "OVERLAY")
+        tex = otf:CreateTexture(nil, "OVERLAY")
         _headerDividers[header] = tex
     end
     tex:ClearAllPoints()
@@ -398,8 +396,9 @@ end
 -------------------------------------------------------------------------------
 -- Header skin: accent color + EUI font. Strips every decorative texture
 -- region from the header; keeps the minimize button (+/-) and Text intact.
+-- noLine: no divider under it.
 -------------------------------------------------------------------------------
-local function SkinHeader(header, knownCollapsed)
+local function SkinHeader(header, knownCollapsed, noLine)
     if not header then return end
     if not EQT.Cfg("skinHeaders") then return end
 
@@ -480,7 +479,7 @@ local function SkinHeader(header, knownCollapsed)
     StyleAllFontStrings(header)
 
     -- 1px divider beneath the header (Line Color: Class / Custom / Accent).
-    EnsureAccentDivider(header)
+    if not noLine then EnsureAccentDivider(header) end
     end -- not STOCK
     end -- not STOCK (outer)
 
@@ -1720,6 +1719,7 @@ function EQT.MuteBlizzardTracker()
             if block then ApplyBlockMouse(block) end
             EQT.KeptSweep(tracker)
         end)
+        EQT.KeptModule(tracker)
     end
     EachTracker(hook)
     if otf.AddModule then
@@ -1821,18 +1821,38 @@ local function BlankMinimize(header)
 end
 
 -- The kept modules' headers under our own tracker (retail), dressed as the
--- skin dresses them on Blizzard's tracker: the header look and the divider
--- under it, and nothing inside the module (SharesWidgetPool); no minimize
--- button. dividersOnly: the dividers alone, after a layout change (shown,
--- placed and colored again).
-function EQT.SkinKeptHeaders(dividersOnly)
+-- skin dresses them on Blizzard's tracker, and nothing inside the module
+-- (SharesWidgetPool); no divider (owner 2026-12-30) and no minimize button.
+-- buttonsOnly: the buttons alone, after a layout change (Blizzard redraws them).
+function EQT.SkinKeptHeaders(buttonsOnly)
     for i = 1, 2 do
         local module
         if i == 1 then module = _G.ScenarioObjectiveTracker else module = _G.UIWidgetObjectiveTracker end
         local header = module and module.Header
         if header then
-            if dividersOnly then EnsureAccentDivider(header) else SkinHeader(header) end
+            if not buttonsOnly then SkinHeader(header, nil, true) end
             BlankMinimize(header)
+        end
+    end
+end
+
+-- The kept headers' titles start at x (UIParent units), where our own header's
+-- does. Only the title's text moves: Blizzard's contents hang from the header
+-- frame, nothing hangs from its text and no Blizzard code reads where it is.
+-- Its own anchor is read, never a memo.
+function EQT.AlignKeptTitles(x)
+    for i = 1, 2 do
+        local module
+        if i == 1 then module = _G.ScenarioObjectiveTracker else module = _G.UIWidgetObjectiveTracker end
+        local header = module and module.Header
+        local text = header and header:IsVisible() and header.Text
+        local left = text and header:GetLeft()
+        if left and not EllesmereUI.IsSecret(left) then
+            local want = x * UIParent:GetEffectiveScale() / header:GetEffectiveScale() - left
+            local _, _, _, now = text:GetPoint(1)
+            if not EllesmereUI.IsSecret(now) and math.abs((now or 0) - want) > 0.1 then
+                text:SetPoint("LEFT", header, "LEFT", want, 0)
+            end
         end
     end
 end

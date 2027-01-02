@@ -349,7 +349,7 @@ end
 -- The card's title (its description line hangs off it) in the class color
 -- at full strength.
 local function CardClassTitle(tile, class)
-    if not class then return end
+    if not (class and tile._descFS) then return end   -- no card in the index pass
     local _, title = tile._descFS:GetPoint(1)
     if title and title.SetTextColor then
         local c = EllesmereUI.GetClassColor(class)

@@ -820,7 +820,7 @@ function EllesmereUI._BuildWhatsNewPage(pageName, parent, yOffset)
                 end
             end })
         -- "Latest" beside the newest card's title (its description hangs off the title).
-        if newest then
+        if newest and tile._descFS then   -- none in the index pass
             local _, title = tile._descFS:GetPoint(1)
             if title then
                 local tag = MakeFont(tile._hdr, 11, nil, EG.r, EG.g, EG.b, 0.9)

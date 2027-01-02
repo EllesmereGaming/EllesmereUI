@@ -141,8 +141,16 @@ initFrame:SetScript("OnEvent", function(self)
         -- Drag instructions (centered, above settings), Blizzard's page only: the
         -- EUI tracker always stays on screen (owner 2026-11-29). Wrapped in a
         -- Frame so the search system collects it as an orphan and auto-hides it
-        -- during search.
-        if not EUI_TAB then
+        -- during search. Not in the hidden pre-build.
+        local function ForceOnScreen() return Cfg("forceOnScreen") == true end
+        local function SetForceOnScreen(v)
+            Set("forceOnScreen", v and true or false)
+            if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+        end
+        if not EUI_TAB and EllesmereUI._prebuilding then
+            EllesmereUI.CompareGridCell({}, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
+        end
+        if not EUI_TAB and not EllesmereUI._prebuilding then
             local fontPath = EllesmereUI.GetFontPath() or STANDARD_TEXT_FONT
             local infoFrame = CreateFrame("Frame", nil, parent)
             infoFrame:SetSize(parent:GetWidth() or 400, 20)
@@ -170,17 +178,16 @@ initFrame:SetScript("OnEvent", function(self)
             fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75)
             fosFS:SetPoint("CENTER")
             local function UpdateForceOnScreenLabel()
-                local on = Cfg("forceOnScreen") == true
+                local on = ForceOnScreen()
                 fosFS:SetText(EllesmereUI.L(on and "Allow Quest Tracker to be Moved Offscreen" or "Force Quest Tracker on Screen"))
                 fosBtn:SetSize(fosFS:GetStringWidth() + 12, 18)
             end
             UpdateForceOnScreenLabel()
             EllesmereUI.RegisterWidgetRefresh(UpdateForceOnScreenLabel)
-            local function ForcedOnScreen() return Cfg("forceOnScreen") == true end
+            EllesmereUI.CompareGridCell(fosBtn, "Force Quest Tracker on Screen", ForceOnScreen, SetForceOnScreen)
             -- What a click writes, and its undo or redo (which open no Edit Mode).
-            local function SetForceOnScreen(v)
-                Set("forceOnScreen", v)
-                if EQT.ApplyForceOnScreen then EQT.ApplyForceOnScreen() end
+            local function ClickForceOnScreen(v)
+                SetForceOnScreen(v)
                 UpdateForceOnScreenLabel()
             end
             fosBtn:SetPoint("TOP", infoLabel, "BOTTOM", 0, -10)
@@ -188,9 +195,9 @@ initFrame:SetScript("OnEvent", function(self)
             fosBtn:SetScript("OnLeave", function() fosFS:SetTextColor(EG.r, EG.g, EG.b, 0.75) end)
             fosBtn:SetScript("OnClick", function()
                 if InCombatLockdown() then return end
-                local u = EllesmereUI._UndoBegin(fosBtn, ForcedOnScreen, SetForceOnScreen, "toggle")
+                local u = EllesmereUI._UndoBegin(fosBtn, ForceOnScreen, ClickForceOnScreen, "toggle")
                 if u then u.label = "Force Quest Tracker on Screen" end
-                SetForceOnScreen(not ForcedOnScreen())
+                ClickForceOnScreen(not ForceOnScreen())
                 if u then EllesmereUI._UndoEnd(u) end
                 if EditModeManagerFrame and not CUSTOM then ShowUIPanel(EditModeManagerFrame) end
             end)
@@ -336,16 +343,19 @@ initFrame:SetScript("OnEvent", function(self)
                     end,
                 }),
             }
+            local bgColorGet = function()
+                return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
+            end
+            local bgColorSet = function(cr, cg, cb)
+                Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
+                ApplyBg()
+            end
+            EllesmereUI.PrebuildSwatchCapture(rgn, bgColorGet, bgColorSet)
             if not EllesmereUI._prebuilding then
                 local bgSwatch, bgSwatchRefresh = EllesmereUI.BuildColorSwatch(
                     rgn, r:GetFrameLevel() + 3,
-                    function()
-                        return (Cfg("bgR") or 0), (Cfg("bgG") or 0), (Cfg("bgB") or 0)
-                    end,
-                    function(cr, cg, cb)
-                        Set("bgR", cr); Set("bgG", cg); Set("bgB", cb)
-                        ApplyBg()
-                    end,
+                    bgColorGet,
+                    bgColorSet,
                     false, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(bgSwatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                 rgn._lastInline = bgSwatch
@@ -762,6 +772,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- Title Color | Title Text Size, then Objective Text Size.
                 local r
                 r, h = W:DualRow(parent, y, { type="label", text="Title Color" }, titleSizeCfg)
+                EllesmereUI.PrebuildSwatchCapture(r._leftRegion, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS))
                 if not EllesmereUI._prebuilding then
                     local sw, swRefresh = EllesmereUI.BuildColorSwatch(
                         r._leftRegion, r:GetFrameLevel() + 3, ColorGetter(TITLE_KEYS, TITLE_DEFAULT), ColorSetter(TITLE_KEYS),
@@ -817,6 +828,7 @@ initFrame:SetScript("OnEvent", function(self)
                       return OFF_TIP
                   end,
                   rawTooltip=function() return not Off() and EQT.Following() == true end,
+                  cmpShown=function() return EQT.Following() ~= true end,
                   getValue=function() return Cfg("customMaxHeight") or 450 end,
                   setValue=function(v) Set("customMaxHeight", v); ApplySize() end })
             y = y - h
@@ -882,41 +894,39 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   getValue=function() return Cfg("customZoneFontSize") or 13 end,
                   setValue=function(v) Set("customZoneFontSize", v); RefreshAll() end })
-            if not EllesmereUI._prebuilding then
-                local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
-                local function PickZone(accent)
-                    local was = Cfg("customZoneUseAccent")
-                    Set("customZoneUseAccent", accent)
-                    EQT.RefreshCustom()
-                    if was ~= accent then EllesmereUI:RefreshPage() end
-                end
-                EllesmereUI.BuildInlineSwatches(zoneRow._leftRegion, {
-                    { tooltip = "Custom Colored", hasAlpha = false,
-                      getValue = function()
-                          if Cfg("customZoneUseAccent") == nil and not ZoneAccent() then
-                              local r, g, b = EQT.CustomZoneRGB()
-                              return r, g, b
-                          end
-                          return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
-                      end,
-                      setValue = function(r, g, b)
-                          EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
-                          Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
-                          PickZone(false)
-                      end,
-                      onClick = function(self)
-                          if ZoneAccent() then PickZone(false); return end
-                          if self._eabOrigClick then self._eabOrigClick(self) end
-                      end,
-                      refreshAlpha = function() return ZoneAccent() and 0.3 or 1 end },
-                    { tooltip = "Accent Colored", hasAlpha = false,
-                      getValue = function() return EllesmereUI.ResolveActiveAccent() end,
-                      setValue = function() end,
-                      onClick = function() PickZone(true) end,
-                      refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
-                }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
-                     disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
+            local function ZoneAccent() return (select(4, EQT.CustomZoneRGB())) end
+            local function PickZone(accent)
+                local was = Cfg("customZoneUseAccent")
+                Set("customZoneUseAccent", accent)
+                EQT.RefreshCustom()
+                if was ~= accent then EllesmereUI:RefreshPage() end
             end
+            EllesmereUI.BuildInlineSwatches(zoneRow._leftRegion, {
+                { tooltip = "Custom Colored", hasAlpha = false,
+                  getValue = function()
+                      if Cfg("customZoneUseAccent") == nil and not ZoneAccent() then
+                          local r, g, b = EQT.CustomZoneRGB()
+                          return r, g, b
+                      end
+                      return Cfg("customZoneR") or 1, Cfg("customZoneG") or 1, Cfg("customZoneB") or 1
+                  end,
+                  setValue = function(r, g, b)
+                      EllesmereUI._PickerKeys(EQT.DB(), EQT.RefreshCustom, "customZoneR", "customZoneG", "customZoneB", "customZoneUseAccent")
+                      Set("customZoneR", r); Set("customZoneG", g); Set("customZoneB", b)
+                      PickZone(false)
+                  end,
+                  onClick = function(self)
+                      if ZoneAccent() then PickZone(false); return end
+                      if self._eabOrigClick then self._eabOrigClick(self) end
+                  end,
+                  refreshAlpha = function() return ZoneAccent() and 0.3 or 1 end },
+                { tooltip = "Accent Colored", hasAlpha = false,
+                  getValue = function() return EllesmereUI.ResolveActiveAccent() end,
+                  setValue = function() end,
+                  onClick = function() PickZone(true) end,
+                  refreshAlpha = function() return ZoneAccent() and 1 or 0.3 end },
+            }, { disabled = function() return Off() or Cfg("customGroupByZone") == false end,
+                 disabledTooltip = function() return Off() and OFF_TIP or "Group Quests by Zone" end })
             y = y - h
 
             -- Wrap Text (the two wrap toggles as one checkbox dropdown, each
@@ -933,16 +943,19 @@ initFrame:SetScript("OnEvent", function(self)
                   disabled=Off, disabledTooltip=OFF_TIP,
                   getValue=function() return Cfg("customItemButtons") or false end,
                   setValue=function(v) Set("customItemButtons", v); RefreshAll() end })
+            local WRAP_ITEMS = {
+                { key = "customWrapTitles", label = "Quest Names" },
+                { key = "customWrapObjectives", label = "Objectives" },
+            }
+            local function WrapOn(key) return Cfg(key) ~= false end
+            -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+            EllesmereUI.CompareCheckItems(wrapRow._leftRegion, "Wrap Text", WRAP_ITEMS, WrapOn)
             if not EllesmereUI._prebuilding then
                 local rgn = wrapRow._leftRegion
                 if rgn._control then rgn._control:Hide() end
-                local WRAP_ITEMS = {
-                    { key = "customWrapTitles", label = "Quest Names" },
-                    { key = "customWrapObjectives", label = "Objectives" },
-                }
                 local wrapDD, wrapDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2, WRAP_ITEMS,
-                    function(key) return Cfg(key) ~= false end,
+                    WrapOn,
                     function(key, v) Set(key, v and true or false); RefreshAll() end,
                     nil, nil, nil, nil, nil, { undo = true, disabled = Off, disabledTooltip = OFF_TIP })
                 PP.Point(wrapDD, "RIGHT", rgn, "RIGHT", -20, 0)
@@ -1084,21 +1097,33 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
             local function FilterCog(rgn)
+                -- The header button turns Filter Quests on and off, so the filters
+                -- count as in use while it shows.
+                local function NoFilters() return not Cfg("filterEnabled") and not Cfg("filterHeaderToggle") end
+                local rows = {
+                    FilterRow("filterZone", "Current Zone Only"),
+                    FilterRow("filterCompleted", "Hide Completed Quests"),
+                    FilterRow("filterTrivial", "Hide Low Level Quests"),
+                    FilterRow("filterRepeatable", "Hide Daily & Weekly Quests"),
+                }
+                for _, r in ipairs(rows) do r.disabled, r.disabledTooltip = NoFilters, "Filter Quests" end
+                rows[#rows + 1] = FilterRow("filterHeaderToggle", "Show Toggle on Quests Header")
+                -- Show All Quests is the EUI tracker's own and needs no filter: the
+                -- cog stays open for it.
+                if EUI_TAB then
+                    local all = FilterRow("customShowAllQuests", "Show All Quests")
+                    all.tooltip = "Lists every quest in your quest log. Filters still apply."
+                    all.disabled, all.disabledTooltip = Off, OFF_TIP
+                    table.insert(rows, 1, all)
+                end
                 EllesmereUI.BuildInlineCog(rgn, {
-                    -- Open while the header button shows too: it turns Filter Quests
-                    -- off, and its own row is in here.
                     disabled = function()
-                        return (EUI_ONLY and Off()) or (not Cfg("filterEnabled") and not Cfg("filterHeaderToggle"))
+                        if EUI_TAB and CUSTOM then return false end
+                        return (EUI_ONLY and Off()) or NoFilters()
                     end,
                     disabledTooltip = function() return (EUI_ONLY and Off()) and OFF_TIP or "Filter Quests" end,
                     title = "Filter Settings",
-                    rows = {
-                        FilterRow("filterZone", "Current Zone Only"),
-                        FilterRow("filterCompleted", "Hide Completed Quests"),
-                        FilterRow("filterTrivial", "Hide Low Level Quests"),
-                        FilterRow("filterRepeatable", "Hide Daily & Weekly Quests"),
-                        FilterRow("filterHeaderToggle", "Show Toggle on Quests Header"),
-                    },
+                    rows = rows,
                 })
             end
 
@@ -1121,6 +1146,7 @@ initFrame:SetScript("OnEvent", function(self)
                 local expCfg = { type="toggle", text="Experimental Quest Tools",
                       tooltip="Unlocks sorting, filtering and zone auto-tracking.",
                       getValue=function() return Cfg("questWatchExperimental") == true end,
+                      cmpAsks=function(v) return v == true end,
                       setValue=function(v)
                           if not v then
                               Set("questWatchExperimental", false)

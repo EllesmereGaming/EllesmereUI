@@ -4,6 +4,7 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  subpage). It registers nothing: the Global Settings module
 --  (EUI__General_Options.lua) dispatches its builder.
 -------------------------------------------------------------------------------
+local _, ns = ...
 local PP = EllesmereUI.PanelPP
 
 -- Options page pool (EllesmereUI_FramePool.lua): frames made here on a pool
@@ -2728,7 +2729,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 -- Open Settings as a text link in the accent color.
                 local ar, ag, ab = EllesmereUI.GetAccentColor()
                 local link = EllesmereUI.BuildAccentLink(backupsPage, "Open Settings", function()
-                    EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Enable Automatic Backups")
+                    EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "PROFILES & BACKUPS", nil, "Enable Automatic Backups")
                 end)
                 PP.Point(link, "RIGHT", nowBtn, "LEFT", -14, 0)
 
@@ -2784,7 +2785,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     -- limit, in the line's own red (full alpha, lighter while
                     -- hovered) with a dashed underline.
                     local warnLink = EllesmereUI.BuildAccentLink(backupsPage, "Turn on Include All Profiles to back up anyway.", function()
-                        EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Include All Profiles")
+                        EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "PROFILES & BACKUPS", nil, "Include All Profiles")
                     end, { size = 11, color = { WR, WG, WB }, restAlpha = 1, hotColor = { 1, 0.5, 0.5 }, dashed = true })
                     PP.Point(warnLink, "TOPRIGHT", backupsPage, "TOPRIGHT", -PAD, py + 6)
                     local warnFs = EllesmereUI.MakeFont(backupsPage, 11, nil, WR, WG, WB, 1)
@@ -2849,35 +2850,37 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
 
     -------------------------------------------------------------------
-    --  TOP SECTION: Import | Popular Presets | Backups (3 action cards)
+    --  TOP SECTION: Import | Backups | Compare (3 action cards)
     --  Exporting lives solely in the per-addon "Export Profile" section below -- all modules checked is the full export.
     -------------------------------------------------------------------
     _, h = W:Spacer(parent, y, 10);  y = y - h
 
-    -- Popular Presets: the in-game browser is retired; presets live on the
-    -- EllesmereUI website. The card opens the announcement-style popup with
-    -- the copyable link (same one the Presets tab shows).
     local actionCards
     local cardSpecs = {
         { icon = MEDIA .. "icons\\import.png",
           title = EllesmereUI.L("Import Profile"), desc = EllesmereUI.L("Import a profile from string."),
           onClick = function() ShowPastePage() end },
-        { icon = MEDIA .. "icons\\dark-overlay.png",
-          title = EllesmereUI.L("Popular Presets"), desc = EllesmereUI.L("Browse community presets."),
-          onClick = function()
-              if EllesmereUI.VideoGuides then EllesmereUI.VideoGuides.Show("presets_website") end
-          end },
         { icon = MEDIA .. "icons\\eui-history.png",
           title = EllesmereUI.L("Profile Backups"), desc = EllesmereUI.L("Create or restore backups."),
           pulse = true,
           onClick = function() ShowBackupsPage() end },
     }
-    -- The presets are the full suite's profiles.
-    if IS_STANDALONE then table.remove(cardSpecs, 2) end
-    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs)
-    -- Global Settings > General > BACKUPS' "Go to Backups" lands here: the
+    local backupsAt = #cardSpecs
+    -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile, then
+    -- marks differing rows on the real pages. The standalone Friends List has
+    -- account-wide settings alone, so nothing to compare.
+    if not EllesmereUI._FRIENDS_ONLY then
+        cardSpecs[#cardSpecs + 1] = { icon = MEDIA .. "icons\\eui-compare.png",
+            title = EllesmereUI.L("Compare & Import"), desc = EllesmereUI.L("Pick settings from another profile."),
+            onClick = function()
+                local PC = ns._profileCompare
+                if PC then PC.OpenPicker() end
+            end }
+    end
+    y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs, { tight = true })
+    -- Global Settings > General > PROFILES & BACKUPS' "Go to Backups" lands here: the
     -- Backups card flashes once (one fade of the card's pulse outline).
-    local backupsCard = actionCards and actionCards[#cardSpecs]
+    local backupsCard = actionCards and actionCards[backupsAt]
     EllesmereUI._ProfilesFlashBackups = function()
         if not (backupsCard and backupsCard.SetPulse and backupsCard:IsVisible()) then return end
         backupsCard:SetPulse(true)
@@ -2895,8 +2898,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         local PAD_X   = 40
         local PAD_Y   = 20
         local GAP     = 40
-        local CHECK_H = 18
-        local ROW_H   = PAD_Y + LABEL_H + 4 + CTRL_H + 10 + CHECK_H + 14
+        local ROW_H   = PAD_Y + LABEL_H + 4 + CTRL_H + PAD_Y
 
         local totalW = parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2
         local innerW = totalW - PAD_X * 2
@@ -3276,50 +3278,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 end,
             })
         end)
-
-        -- What a spec (class) with no assigned profile does: the answer to the
-        -- one-time question of the spec handler (EllesmereUI_Profiles.lua). No
-        -- RegisterWidgetRefresh here: this page counts on RefreshPage building it
-        -- again, so the box re-reads its value as it shows.
-        do
-            local backBtn = CreateFrame("Button", nil, rowFrame)
-            PP.Size(backBtn, BTN_W * 2 + GAP, CHECK_H)
-            PP.Point(backBtn, "TOPLEFT", assignBtn, "BOTTOMLEFT", 0, -10)
-            backBtn:SetFrameLevel(rowFrame:GetFrameLevel() + 2)
-            backBtn._labelText = "Go Back to Last Unassigned Profile"
-            local box, _, _, paintBox = EllesmereUI.BuildCheckboxControl(backBtn, rowFrame:GetFrameLevel() + 3)
-            PP.Point(box, "LEFT", backBtn, "LEFT", 0, 0)
-            local backLbl = EllesmereUI.MakeFont(backBtn, 12, nil, 1, 1, 1, 0.6)
-            PP.Point(backLbl, "LEFT", box, "RIGHT", 8, 0)
-            PP.Point(backLbl, "RIGHT", backBtn, "RIGHT", 0, 0)
-            backLbl:SetJustifyH("LEFT")
-            backLbl:SetWordWrap(false)
-            backLbl:SetText(EllesmereUI.L("Go Back to Last Unassigned Profile"))
-
-            local function GetBack() return EllesmereUIDB.unassignedSpecRule == "back" end
-            local function SetBack(v) EllesmereUIDB.unassignedSpecRule = v and "back" or "stay" end
-            local function Paint(hover) paintBox(GetBack(), hover) end
-            Paint()
-            backBtn:SetScript("OnShow", function() Paint() end)
-            backBtn:SetScript("OnClick", function()
-                local u = EllesmereUI._UndoBegin(backBtn, GetBack, SetBack, "toggle")
-                SetBack(not GetBack())
-                if u then EllesmereUI._UndoEnd(u) end
-                Paint(true)
-            end)
-            backBtn:SetScript("OnEnter", function()
-                Paint(true)
-                backLbl:SetTextColor(1, 1, 1, 0.9)
-                EllesmereUI.ShowWidgetTooltip(backBtn, EllesmereUI.IS_FOREVER
-                    and EllesmereUI.L("At login, a class with no assigned profile goes back to the last profile you used that is assigned to no class.")
-                    or EllesmereUI.L("After a spec change or a login, a spec with no assigned profile goes back to the last profile you used that is assigned to no spec."))
-            end)
-            backBtn:SetScript("OnLeave", function()
-                Paint()
-                backLbl:SetTextColor(1, 1, 1, 0.6)
-                EllesmereUI.HideWidgetTooltip()
-            end)
-        end
 
         -- "New Profile" label
         local newLabel = EllesmereUI.MakeFont(rowFrame, 12, nil, 1, 1, 1, 0.45)

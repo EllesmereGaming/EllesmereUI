@@ -79,7 +79,7 @@ local addedKey
 --    DISPLAY         Text Size | Text Background, Border Style | Border
 --                    Size (and the offsets of a textured style), Fill
 --                    Style | Rested Color, Background | Bar Texture,
---                    Quest XP Overlay
+--                    Quest XP Overlay | Overlay Texture
 --  While the bar's visibility is Never only the first row is built.
 ---------------------------------------------------------------------------
 
@@ -316,8 +316,11 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     local BLIZZ_DIS_TIP, _blizzDis = K.BLIZZ_DIS_TIP, K.BlizzDis
     local function S() return EAB.db.profile.bars[XP] end
     local function Vertical() return S().orientation == "VERTICAL" end
-    -- Row chrome (frames: never on the search pre-build's absorber rows).
-    local chrome = not EllesmereUI._prebuilding
+    -- Row chrome (never on the search pre-build's absorber rows). A Compare
+    -- Profiles hidden build runs the shared builders, which hand it their
+    -- settings; what makes frames of its own stays with live.
+    local live = not EllesmereUI._prebuilding
+    local chrome = live or EllesmereUI._comparePrebuild
     local y = yOffset
     local _, h, hdr
 
@@ -399,6 +402,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
     -- Rows below are hidden while visibility is Never (a Never flip rebuilds).
     if K.BarIsNever(XP) then return math.abs(y) end
+    local gateFrom = EllesmereUI.CompareRowMark and EllesmereUI.CompareRowMark(parent) or 0
 
     y = K.SizeRow(y, XP)
 
@@ -673,11 +677,14 @@ local function BuildXPBarPage(pageName, parent, yOffset)
 
     -- The texts that show something, in position order; a position's second
     -- and third are numbered.
+    -- Hold to Peek builds this page under the other profile: a text only the
+    -- active profile shows keeps its entry there (struck, EllesmereUI.CompareInA).
+    local CIA = EllesmereUI.CompareInA
     local entries = {}
     for _, p in ipairs(POSITIONS) do
         local rank = 0
         for i = 1, TEXTS_PER_POS do
-            if Shows(p.stem, i) then
+            if Shows(p.stem, i) or (CIA and CIA(Shows, p.stem, i)) then
                 rank = rank + 1
                 entries[#entries + 1] = { pos = p, i = i, rank = rank }
             end
@@ -722,6 +729,8 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         return { type="dropdown", text=EntryLabel(e), values=PH_VALUES, order=PH_ORDER,
               disabled=function() return EntryLocked(e) end, disabledTooltip=SlotLockTip, rawTooltip=_blizzDis,
               getValue=function() return SlotRaw(stem, i) or "none" end,
+              -- Compare Profiles: Remove shows nothing in that profile
+              cmpGone=function(v) return v == "none" end,
               setValue=function(v)
                   S()[SlotKey(stem, i)] = v
                   ns.ApplyDataBarLayout(XP)
@@ -1062,11 +1071,13 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     local function CellChrome(rgn, c)
         if not chrome or c == nil then return end
         if c == addCfg then
-            AddPicker(rgn)
+            if live then AddPicker(rgn) end
             return
         end
-        PositionPicker(rgn, c)
-        ItemsDropdown(rgn, c)
+        if live then
+            PositionPicker(rgn, c)
+            ItemsDropdown(rgn, c)
+        end
         if IsBarText(c.pos.stem, c.i) then
             K.TextCog(rgn, XP, { RestedRow(c.pos.stem, c.i) })
         else
@@ -1074,7 +1085,7 @@ local function BuildXPBarPage(pageName, parent, yOffset)
         end
         -- The text Add Text Slot just made: its own row takes the write, its
         -- slot read now, while this build's row holds it.
-        if addedKey and addedKey == SlotKey(c.pos.stem, c.i) then
+        if live and addedKey and addedKey == SlotKey(c.pos.stem, c.i) then
             addedKey = nil
             local snap = EllesmereUI._SOAttribution(rgn)
             EllesmereUI._NotifySettingWrite(rgn, snap)
@@ -1350,7 +1361,20 @@ local function BuildXPBarPage(pageName, parent, yOffset)
     end
 
     -- Quest XP Overlay: the completed / incomplete colors as inline swatches
-    -- (green / gold at 60% until set, ns.XPQuestColor), the filters in its cog.
+    -- (green / gold at 60% until set, ns.XPQuestColor), the filters in its cog
+    -- | Overlay Texture: the Bar Texture list led by Same as Bar (unset, the
+    -- overlay draws with the bar's texture; s.questOverlayTexture).
+    local function overlayOff() return _blizzDis() or not S().questOverlay end
+    local function overlayOffTip()
+        if _blizzDis() then return BLIZZ_DIS_TIP end
+        return "Quest XP Overlay"
+    end
+    local ovTexValues = { __bar = "Same as Bar", _menuOpts = K.TexValues._menuOpts }
+    local ovTexOrder = { "__bar", "---" }
+    for _, key in ipairs(K.TexOrder) do
+        if key ~= "---" then ovTexValues[key] = K.TexValues[key] end
+        ovTexOrder[#ovTexOrder + 1] = key
+    end
     local questRow
     questRow, h = W:DualRow(parent, y,
         { type="toggle", text="Quest XP Overlay",
@@ -1361,18 +1385,20 @@ local function BuildXPBarPage(pageName, parent, yOffset)
               ns.ApplyDataBarLayout(XP)
               EllesmereUI:RefreshPage()
           end },
-        EllesmereUI.BlankRowCfg());  y = y - h
+        { type="dropdown", text="Overlay Texture", values=ovTexValues, order=ovTexOrder,
+          disabled=overlayOff, disabledTooltip=overlayOffTip, rawTooltip=_blizzDis,
+          getValue=function() return S().questOverlayTexture or "__bar" end,
+          setValue=function(v)
+              S().questOverlayTexture = v ~= "__bar" and v or nil
+              ns.ApplyDataBarLayout(XP)
+          end });  y = y - h
     if chrome then
         local rgn = questRow._leftRegion
-        local function overlayOff() return _blizzDis() or not S().questOverlay end
         EllesmereUI.BuildInlineCog(rgn, {
             title = "Quest XP Overlay",
             captureRegion = rgn,
             disabled = overlayOff,
-            disabledTooltip = function()
-                if _blizzDis() then return BLIZZ_DIS_TIP end
-                return "Quest XP Overlay"
-            end,
+            disabledTooltip = overlayOffTip,
             rawTooltip = _blizzDis,
             rows = {
                 { type="toggle", label="Completed Quests Only",
@@ -1415,14 +1441,10 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                   S().questOverlayColor = { r = r, g = g, b = b, a = a or 0.6 }
                   ns.ApplyDataBarLayout(XP)
               end },
-        }, { disabled = overlayOff,
-            disabledTooltip = function()
-                if _blizzDis() then return BLIZZ_DIS_TIP end
-                return "Quest XP Overlay"
-            end,
-            rawTooltip = _blizzDis })
+        }, { disabled = overlayOff, disabledTooltip = overlayOffTip, rawTooltip = _blizzDis })
     end
 
+    K.GateNever(gateFrom, XP)
     return math.abs(y)
 end
 

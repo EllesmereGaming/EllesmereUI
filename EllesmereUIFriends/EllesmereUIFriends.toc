@@ -5,7 +5,7 @@
 ## Group: EllesmereUI
 ## Notes: Friends List is part of EllesmereUI Blizzard Skins+ now. This folder is empty and does nothing.
 ## Author: Ellesmere
-## Version: 10.2.8
+## Version: 10.2.9
 ## Dependencies: EllesmereUI
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
 

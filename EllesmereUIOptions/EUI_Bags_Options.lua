@@ -19,6 +19,7 @@ local CreateFrame = EllesmereUI._Pool.CreateFrame
 
 -- A page's centered info lines. Returns the height used.
 local function InfoLabel(parent, y, ...)
+    if EllesmereUI._prebuilding then return 0 end  -- not in the hidden pre-build
     local fontPath = (EllesmereUI.GetFontPath("bags")) or "Fonts\\FRIZQT__.TTF"
     local infoFrame = CreateFrame("Frame", nil, parent)
     local n = select("#", ...)
@@ -669,18 +670,21 @@ initFrame:SetScript("OnEvent", function(self)
                         })
                     end
 
+                    local itemlevelCustomColorGet = function()
+                        local c = db.profile.itemlevelCustomColor
+                        if c then return c.r, c.g, c.b, 1 end
+                        return 1, 1, 1, 1
+                    end
+                    local itemlevelCustomColorSet = function(r, g, b)
+                        EllesmereUI._PickerKeys(db.profile, nil, "itemlevelCustomColor")
+                        db.profile.itemlevelCustomColor = { r = r, g = g, b = b }
+                        Repaint()
+                    end
+                    EllesmereUI.PrebuildSwatchCapture(rgn, itemlevelCustomColorGet, itemlevelCustomColorSet)
                     if not EllesmereUI._prebuilding then
                         local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5,
-                            function()
-                                local c = db.profile.itemlevelCustomColor
-                                if c then return c.r, c.g, c.b, 1 end
-                                return 1, 1, 1, 1
-                            end,
-                            function(r, g, b)
-                                EllesmereUI._PickerKeys(db.profile, nil, "itemlevelCustomColor")
-                                db.profile.itemlevelCustomColor = { r = r, g = g, b = b }
-                                Repaint()
-                            end, false, EllesmereUI.INLINE_SWATCH_SIZE)
+                            itemlevelCustomColorGet,
+                            itemlevelCustomColorSet, false, EllesmereUI.INLINE_SWATCH_SIZE)
                         swatch:SetPoint("RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
                         rgn._lastInline = swatch
                         local swatchBlock = CreateFrame("Frame", nil, swatch)
@@ -888,16 +892,21 @@ initFrame:SetScript("OnEvent", function(self)
                 end
 
                 -- Split by Type checkbox dropdown: a view over the three split toggles
+                local SPLIT_TYPES = {
+                    { key = "bagListSplitArmor",       label = "Armor" },
+                    { key = "bagListSplitWeapons",     label = "Weapons" },
+                    { key = "bagListSplitProfessions", label = "Professions" },
+                }
+                local function SplitOn(key) return db.profile[key] == true end
+                if splitRow then
+                    EllesmereUI.CompareCheckItems(splitLeft and splitRow._leftRegion or splitRow._rightRegion,
+                        "Split by Type", SPLIT_TYPES, SplitOn)
+                end
                 if splitRow and not EllesmereUI._prebuilding then
                     local splitRgn = splitLeft and splitRow._leftRegion or splitRow._rightRegion
-                    local SPLIT_TYPES = {
-                        { key = "bagListSplitArmor",       label = "Armor" },
-                        { key = "bagListSplitWeapons",     label = "Weapons" },
-                        { key = "bagListSplitProfessions", label = "Professions" },
-                    }
                     local splitDD, splitDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                         splitRgn, 210, splitRgn:GetFrameLevel() + 2, SPLIT_TYPES,
-                        function(key) return db.profile[key] == true end,
+                        SplitOn,
                         function(key, v)
                             db.profile[key] = v and true or false
                             Repaint()
@@ -927,7 +936,7 @@ initFrame:SetScript("OnEvent", function(self)
                 "Fill Rows With Empty Slots", "Change Icon", "Duplicate", "Color", "Sort By", "Hide When Empty", "Show When Empty",
                 "Hide on This Character", "Whitelist", "Blacklist", "Rules", "Must Match All", "Match Any Of", "Must Not Match",
                 "Equipment Slot", "In an Equipment Set", "Not Collected Yet", "Vendor Price", "Priority",
-                "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button",
+                "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button", "Hide 'Hide' Button",
                 "Split Set Gear by Set", "Separate Sets in Bags", "Categorize Reagent Bag Items",
                 -- other names for them
                 "Enabled Categories", "Hide Categories with 0 Items", "Enabled Currencies", "Show Pinned Items", "Show Recent Items",
@@ -998,17 +1007,19 @@ initFrame:SetScript("OnEvent", function(self)
             -- Junk Item Visuals dropdown (right side). The coin badge is drawn
             -- only by the bag window's Grid and Compact displays, so the List
             -- display lists Desaturate alone.
+            local JUNK_VISUALS = {
+                { key = "bagDesaturateJunkItems", label = "Desaturate" },
+            }
+            if not bagList then
+                JUNK_VISUALS[2] = { key = "bagShowJunkCoin", label = "Show Coin Icon" }
+            end
+            local function JunkOn(key) return db.profile[key] == true end
+            EllesmereUI.CompareCheckItems(badgeRow._rightRegion, "Junk Item Visuals", JUNK_VISUALS, JunkOn)
             if not EllesmereUI._prebuilding then
-                local JUNK_VISUALS = {
-                    { key = "bagDesaturateJunkItems", label = "Desaturate" },
-                }
-                if not bagList then
-                    JUNK_VISUALS[2] = { key = "bagShowJunkCoin", label = "Show Coin Icon" }
-                end
                 local junkRgn = badgeRow._rightRegion
                 local junkDD, junkDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     junkRgn, 210, junkRgn:GetFrameLevel() + 2, JUNK_VISUALS,
-                    function(key) return db.profile[key] == true end,
+                    JunkOn,
                     function(key, v)
                         db.profile[key] = v and true or false
                         Repaint()
@@ -1059,11 +1070,14 @@ initFrame:SetScript("OnEvent", function(self)
                 { type="label", text="Auto Open Bags" },
                 { type="label", text="Auto Close Bags" }
             ); y = y - h
-            local function AutoWindowsDropdown(rgn, setting)
+            local function AutoWindowsDropdown(rgn, setting, label)
+                local function On(key) return BagsNS.BagAutoWindowOn(setting, key) end
+                -- Compare Profiles reads the boxes here; the dropdown lends its setter.
+                EllesmereUI.CompareCheckItems(rgn, label, BagsNS.BAG_AUTO_WINDOWS, On)
                 local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                     rgn, 210, rgn:GetFrameLevel() + 2,
                     BagsNS.BAG_AUTO_WINDOWS,
-                    function(key) return BagsNS.BagAutoWindowOn(setting, key) end,
+                    On,
                     function(key, v)
                         local t = db.profile[setting]
                         if not t then t = {}; db.profile[setting] = t end
@@ -1074,8 +1088,8 @@ initFrame:SetScript("OnEvent", function(self)
                 rgn._lastInline = nil
                 EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
             end
-            AutoWindowsDropdown(autoRow._leftRegion, "bagAutoOpenWindows")
-            AutoWindowsDropdown(autoRow._rightRegion, "bagAutoCloseWindows")
+            AutoWindowsDropdown(autoRow._leftRegion, "bagAutoOpenWindows", "Auto Open Bags")
+            AutoWindowsDropdown(autoRow._rightRegion, "bagAutoCloseWindows", "Auto Close Bags")
 
             -- Hide Unusable Item Tint, in a standalone only: the suite's row for these
             -- per-character marks (EllesmereUI_KnownItems.lua) is on the Quality of

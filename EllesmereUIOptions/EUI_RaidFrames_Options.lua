@@ -180,6 +180,10 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
     }
 
     local Confirm3D = EllesmereUI.Ask3DPortraits
+    -- Compare Profiles: true where the setter opens that prompt (cmpAsks)
+    local function Asks3D(to3D)
+        return to3D and PV("partyPortraitMode", "2d") ~= "3d" and not (EllesmereUIDB and EllesmereUIDB.dismissed3DWarning)
+    end
 
     -- Row 1: Portrait Mode | Art Style. A mode change can widen the frame
     -- (the full party pass) and shows or hides the rows below (a rebuild).
@@ -193,6 +197,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               if kit then return "attached" end
               return PV("partyPortraitStyle", "none")
           end,
+          cmpAsks=function(v) return Asks3D(v == "barOverlay") end,
           setValue=function(v)
               local p = db.profile
               local prev = p.partyPortraitStyle or "none"
@@ -230,6 +235,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
               if kit and m == "3d" then return "2d" end
               return m
           end,
+          cmpAsks=function(v) return Asks3D(v == "3d") end,
           setValue=function(v)
               if v == "3d" and PV("partyPortraitMode", "2d") ~= "3d" and Confirm3D(function()
                       SetArt("3d")
@@ -661,17 +667,42 @@ initFrame:SetScript("OnEvent", function(self)
     ---------------------------------------------------------------------------
     local GetFFD = ns.GetFFD
 
-    local function ReloadAndUpdate()
-        if ReloadFrames then ReloadFrames() end
+    -- An import runs many setters: held, one reload at its end stands for all.
+    local reloadHeld, reloadDue   -- reloadDue: the reloads asked for, each once
+    -- True while held: fn(done) runs at the end instead (the other pages' too).
+    function ns.RF_HoldReload(fn)
+        if not reloadHeld then return false end
+        if not reloadDue[fn] then reloadDue[fn], reloadDue[#reloadDue + 1] = true, fn end
+        return true
+    end
+    -- done: the frames were reloaded a moment ago, only the previews follow.
+    local function Reload(done)
+        if ReloadFrames and not done then ReloadFrames() end
         -- Preview refresh keeps health values, updates layout/colors.
         if ns.previewActive and ns.previewActive() and ns.ShowPreview then
             ns.ShowPreview()
         end
         if ns.RefreshPvAuraVisuals then ns.RefreshPvAuraVisuals() end
         -- Party frames share all settings except width/height.
-        if ns.ReloadPartyFrames then ns.ReloadPartyFrames() end
+        if ns.ReloadPartyFrames and not done then ns.ReloadPartyFrames() end
         if ns.partyPvActive and ns.partyPvActive() and ns.ShowPartyPreview then
             ns.ShowPartyPreview()
+        end
+    end
+    local function ReloadAndUpdate()
+        if not ns.RF_HoldReload(Reload) then Reload() end
+    end
+    EllesmereUI._compareHold = EllesmereUI._compareHold or {}
+    EllesmereUI._compareHold.EllesmereUIRaidFrames = function(on, done)
+        local due = reloadDue
+        reloadHeld, reloadDue = on, on and {} or nil
+        if on then
+            -- never longer than this frame, whatever stops the import
+            C_Timer.After(0, function()
+                if reloadHeld then EllesmereUI._compareHold.EllesmereUIRaidFrames(false) end
+            end)
+        elseif due then
+            for i = 1, #due do due[i](done) end
         end
     end
 
@@ -969,7 +1000,7 @@ initFrame:SetScript("OnEvent", function(self)
     function ns._UpdatePvModeChrome()
         if not next(pvModeCtrls) then return end
         local text
-        if (db.profile.previewMode or "overlay") == "real" then
+        if ns._RFPvMode() == "real" then
             -- Editing-as session: preview shows THAT session's values (effective overlay off there by design), so name it.
             local sessName = EllesmereUI.SpecOverrides_EditSessionName()
             if sessName then
@@ -993,14 +1024,26 @@ initFrame:SetScript("OnEvent", function(self)
         end
     end
 
+    -- The mode that drives the live preview: Hold to Peek's build (Compare
+    -- Profiles) reads the active profile's, so the preview keeps its mode.
+    do
+        local function Get() return db.profile.previewMode or "overlay" end
+        function ns._RFPvMode()
+            local CIA = EllesmereUI.CompareInA
+            return (CIA and CIA(Get)) or Get()
+        end
+    end
+
     -- True when preview is disabled; eyeball toggles gray out.
     local function IsPreviewOff()
-        return (db.profile.previewMode or "overlay") == "none"
+        return ns._RFPvMode() == "none"
     end
 
     -- Builds the "Preview Mode" row at the top of a page; returns the new y.
     local function BuildPreviewModeRow(parent, y)
         local ROW_H = 50
+        -- The hidden pre-build only indexes rows: no frames, and it never takes a tab's place.
+        if EllesmereUI._prebuilding then return y - 10 - ROW_H end
         local fontPath = (EllesmereUI.GetFontPath("raidFrames")) or "Fonts\\FRIZQT__.TTF"
         local contentPad = EllesmereUI.CONTENT_PAD or 45
         -- The tab this row belongs to (the page being built sets the context first).
@@ -1073,12 +1116,9 @@ initFrame:SetScript("OnEvent", function(self)
             sizeCtrl:SetPoint("TOP", sizeLabel, "BOTTOM", 0, -9)
         end
 
-        -- The search prebuild's row is a stand-in: it never takes a tab's place.
-        if not EllesmereUI._prebuilding then
-            local d = pvModeDropdowns[pvCtx]
-            if not d then d = {}; pvModeDropdowns[pvCtx] = d end
-            d.lbl, d.ctrl, d.gen = ddLbl, ddCtrl, PoolGen(ddCtrl)
-        end
+        local d = pvModeDropdowns[pvCtx]
+        if not d then d = {}; pvModeDropdowns[pvCtx] = d end
+        d.lbl, d.ctrl, d.gen = ddLbl, ddCtrl, PoolGen(ddCtrl)
 
         -- Override-preview chrome lives on a SEPARATE gold border host: the control's own border is re-asserted by its hover scripts, so never recolor it directly (same pattern as the overrides UI slot marks).
         do
@@ -1088,15 +1128,13 @@ initFrame:SetScript("OnEvent", function(self)
             host:SetFrameLevel(ddCtrl:GetFrameLevel() + 30)
             EllesmereUI.MakeRoundedBorder(host, gold[1], gold[2], gold[3], 0.9)
             host:Hide()
-            if not EllesmereUI._prebuilding then
-                local e = pvModeCtrls[pvCtx]
-                if not e then e = {}; pvModeCtrls[pvCtx] = e end
-                e.ctrl, e.gold, e.gen = ddCtrl, host, PoolGen(ddCtrl)
-            end
+            local e = pvModeCtrls[pvCtx]
+            if not e then e = {}; pvModeCtrls[pvCtx] = e end
+            e.ctrl, e.gold, e.gen = ddCtrl, host, PoolGen(ddCtrl)
         end
         if ns._UpdatePvModeChrome then ns._UpdatePvModeChrome() end
 
-        ns._previewMode = db.profile.previewMode or "overlay"
+        ns._previewMode = ns._RFPvMode()
         return y
     end
 
@@ -1172,7 +1210,7 @@ initFrame:SetScript("OnEvent", function(self)
         if ns.HidePreview then ns.HidePreview() end
         local activePage = EllesmereUI:GetActivePage()
         if activePage == PAGE_MAIN and EllesmereUI._mainFrame:IsVisible() then
-            local mode = db.profile.previewMode or "overlay"
+            local mode = ns._RFPvMode()
             if mode ~= "none" and ns.ShowPreview then
                 -- An Edit button opens its page right after this close: the preview
                 -- returns only if the Raid tab is still the page shown.
@@ -1787,6 +1825,18 @@ initFrame:SetScript("OnEvent", function(self)
         return ...
     end
 
+    -- Compare Profiles' peek repaints the previews under the other profile:
+    -- the Debuff Manager's panel replica, and a shown raid or party preview
+    -- (overlay or real), which only repaints, never starts (both refuse combat).
+    EllesmereUI._comparePreview = EllesmereUI._comparePreview or {}
+    EllesmereUI._comparePreview.EllesmereUIRaidFrames = function()
+        if EllesmereUI:GetActivePage() == PAGE_DM then
+            if ns.DMP_RefreshPreview then ns.DMP_RefreshPreview() end
+        elseif (ns._raidPvActive or ns._partyPvActive) and ns.PvRefresh then
+            ns.PvRefresh()
+        end
+    end
+
     EllesmereUI:RegisterModule("EllesmereUIRaidFrames", {
         title       = "Raid & Party Frames",
         description = "Configure raid and party frame appearance and behavior.",
@@ -1797,12 +1847,40 @@ initFrame:SetScript("OnEvent", function(self)
         -- The managers draw over the scroll frame: no inline search there.
         noSearchPages = { [PAGE_BUFFS] = true, [PAGE_DM] = true, [PAGE_CLICKCAST] = true },
         searchTerms = rfSearchTerms,
+        -- Compare Profiles only: one variant per Debuff Manager entry and per
+        -- Buff Manager indicator; the pages draw on the scroll frame, so every
+        -- entry is built hidden.
+        getPrebuildVariants = function(pageName, allInstances)
+            if not allInstances then return nil end
+            if pageName == PAGE_DM then
+                return ns.DMP_CompareVariants and ns.DMP_CompareVariants() or nil
+            elseif pageName == PAGE_BUFFS then
+                return ns.BM_CompareVariants and ns.BM_CompareVariants() or nil
+            end
+        end,
+        compareRootPages = { [PAGE_DM] = true, [PAGE_BUFFS] = true },
+        -- Compare Profiles reads a page's rows after its hidden build (or from
+        -- the cache, off screen): with that page's party context, as built.
+        compareReadPage = function(pageName, fn)
+            local saved = optState._partyCtx
+            optState._partyCtx = (pageName == PAGE_PARTY)
+            return RestorePartyCtx(saved, xpcall(fn, WithStack))
+        end,
         buildPage   = function(pageName, parent, yOffset)
             -- The cleanup/preview logic below acts on live state (BM/CC roots, raid/party preview overlays over the player's real frames) keyed only on the pageName being built, not what the player is actually looking at. An off-screen search pre-build cycles pageName through every page in `pages`, so NONE of it may run here.
             -- PAGE_BUFFS / PAGE_CLICKCAST go further: their builders (BuildBuffManagerPage -> ns.BM_BuildPage, ns.CC_BuildPage) bypass `parent` and build directly onto the live shared EllesmereUI._scrollFrame, so building them here would inject visible UI over whatever is on screen. Skip them; they index normally on the player's first live visit.
             --
             -- The pre-build must not leave the live page's _partyCtx changed.
             if EllesmereUI._prebuilding then
+                -- Compare Profiles builds the Debuff Manager per entry (its
+                -- rows only, see DMP_BuildPage).
+                if pageName == PAGE_DM and EllesmereUI._comparePrebuild and ns.DMP_BuildPage then
+                    return ns.DMP_BuildPage(pageName, parent, yOffset)
+                end
+                -- and the Buff Manager per indicator (its settings only)
+                if pageName == PAGE_BUFFS and EllesmereUI._comparePrebuild and ns.BM_BuildCompareSettings then
+                    return ns.BM_BuildCompareSettings(pageName, parent, yOffset)
+                end
                 if pageName == PAGE_MAIN or pageName == PAGE_PARTY then
                     local saved = optState._partyCtx
                     optState._partyCtx = (pageName == PAGE_PARTY)
@@ -1818,7 +1896,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- up on any page and Preview Mode, drawn again from the new settings.
                 C_Timer.After(0, function() if ns._testMode then ns.ShowPreview() end end)
             elseif pageName == PAGE_MAIN then
-                local mode = db.profile.previewMode or "overlay"
+                local mode = ns._RFPvMode()
                 -- Skip-restore keeps real party frames hidden under the preview so they don't flash on return to the party tab; restore only for "none", where real frames are meant to be visible.
                 if ns.HidePartyPreview then ns.HidePartyPreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPreview then
@@ -1827,7 +1905,7 @@ initFrame:SetScript("OnEvent", function(self)
                     ns.HidePreview()
                 end
             elseif pageName == PAGE_PARTY then
-                local mode = db.profile.previewMode or "overlay"
+                local mode = ns._RFPvMode()
                 -- Skip-restore avoids a one-frame flash of the real frames before the deferred ShowPartyPreview.
                 if ns.HidePreview then ns.HidePreview(mode ~= "none") end
                 if mode ~= "none" and ns.ShowPartyPreview then

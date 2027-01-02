@@ -594,10 +594,13 @@ end
 
 --- Spec Overrides' accessor for a template the popup writes directly: the capture
 --- reads and restores it as label .. " Custom Format" (get() / set(v); nil clears).
-function TextTags.AddFormatAccessor(rgn, label, get, set)
+--- shown() (optional): the text is a Custom one now. Compare Profiles reads a
+--- template that shows nowhere as not there, so an import never empties one.
+function TextTags.AddFormatAccessor(rgn, label, get, set, shown)
     EllesmereUI.AddCaptureAccessor(rgn, {
         type = "input", text = label .. " Custom Format",
         getValue = function() return get() or "" end,
         setValue = function(v) set((v ~= "" and v) or nil) end,
+        cmpShown = shown,
     })
 end

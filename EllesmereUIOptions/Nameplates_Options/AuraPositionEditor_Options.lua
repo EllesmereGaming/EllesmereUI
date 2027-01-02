@@ -5087,6 +5087,11 @@ function ns.NPO_BuildAuraPositionControls(parent, y, W, DB, repaint)
               local db = DB()
               return db and db.independentAuraPositions == true and db.auraPositionSchema == 2 and "independent" or "slot"
           end,
+          -- Compare Profiles: the first switch asks, or commits a step of its own
+          cmpAsks = function(v)
+              local db = DB()
+              return v == "independent" and not (db and db.auraPositionSchema == 2)
+          end,
           setValue = function(v)
               local db = DB()
               if not db or InCombatLockdown() or (v ~= "slot" and v ~= "independent") then return end

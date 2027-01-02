@@ -60,7 +60,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
               c.orientation = v; Refresh()
           end }
     );  y = y - h
-    if not EllesmereUI._prebuilding then
+    if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then
     AddFormBarBtn(powerEnableRow._leftRegion, cfg, RebuildPower)
     end
 
@@ -823,9 +823,10 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
                   end },
             },
         })
-        if not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
+        if EllesmereUI._comparePrebuild or not EllesmereUI._prebuilding then AddFormTextBtn(rgn, cogBtn, cfg, RefreshPower) end
     end
     local powerSettingsBtn
+    ns.ERB_ThresholdCompare(powerColorRow._rightRegion, cfg, "thresholdPct")
     if not EllesmereUI._prebuilding then
     powerSettingsBtn = BuildThresholdSettingsButton({
         parentRgn = powerColorRow._rightRegion,
@@ -868,7 +869,7 @@ function ns.ERB_BuildPowerSection(parent, y, ctx)
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
     if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(powerColorRow._rightRegion,
-            "Thresholds have their own per-spec system and can't be edited while editing a spec group")
+            EllesmereUI.IS_FOREVER and "Thresholds have their own per-class system and can't be edited while editing a class group" or "Thresholds have their own per-spec system and can't be edited while editing a spec group")
     end
     end   -- close Power Bar hidden-while-disabled gate
 

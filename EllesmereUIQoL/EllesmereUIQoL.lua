@@ -3274,6 +3274,13 @@ do
     end
     C_Timer.After(2, RegisterFPSUnlockElement)
 
+    -- Compare Profiles (EUI_Profiles_Compare.lua): the block is out of Unlock
+    -- Mode only by having no frame; by the profile in use, read only.
+    EllesmereUI._compareUnlockElements = EllesmereUI._compareUnlockElements or {}
+    EllesmereUI._compareUnlockElements.SecondaryStats = function()
+        return { { key = "EUI_SecondaryStats", off = not EllesmereUI.QoLExtrasGet("showSecondaryStats") } }
+    end
+
     C_Timer.After(2.5, function()
         local MK = EllesmereUI.MakeUnlockElement
         EllesmereUI:RegisterUnlockElements({

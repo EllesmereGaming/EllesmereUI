@@ -34,6 +34,15 @@ local function BuildDisplayBars(parent, y, ctx)
     local LiveApplyAuraText, ShowCogPopup = ctx.LiveApplyAuraText, ctx.ShowCogPopup
     local timerPosOrder, timerPosValues = ctx.timerPosOrder, ctx.timerPosValues
     local W = ctx.W
+    -- An inline cog that opens the shared position popup: o.popup() -> its
+    -- opts. Compare Profiles reads and imports the same rows (opts.cmpRows).
+    local function PopupCog(o)
+        local popup = o.popup
+        o.popup, o.isOpen = nil, CogPopupOpen
+        o.show = function(self) ShowCogPopup(self, popup()) end
+        o.cmpRows = function() return ns.NPO_CogPopupRows(popup()) end
+        return o
+    end
     local _, h
 
     -----------------------------------------------------------------------
@@ -278,21 +287,22 @@ local function BuildDisplayBars(parent, y, ctx)
             ns.RefreshCastBorder()
             UpdatePreview()
           end }));  y = y - h
+    local castBgColorGet = function()
+        local c = (DB() and DB().castBgColor) or defaults.castBgColor
+        return c.r, c.g, c.b
+    end
+    local castBgColorSet = function(r, g, b)
+        DB().castBgColor = { r = r, g = g, b = b }
+        local a = DBVal("castBgAlpha") or defaults.castBgAlpha
+        ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
+        for _, plate in pairs(plates) do
+            plate.castBG:SetColorTexture(r, g, b, a)
+        end
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castBgRow._leftRegion, castBgColorGet, castBgColorSet)
     if not EllesmereUI._prebuilding then
         local leftRgn = castBgRow._leftRegion
-        local castBgColorGet = function()
-            local c = (DB() and DB().castBgColor) or defaults.castBgColor
-            return c.r, c.g, c.b
-        end
-        local castBgColorSet = function(r, g, b)
-            DB().castBgColor = { r = r, g = g, b = b }
-            local a = DBVal("castBgAlpha") or defaults.castBgAlpha
-            ns._npAppearanceGen = (ns._npAppearanceGen or 0) + 1
-            for _, plate in pairs(plates) do
-                plate.castBG:SetColorTexture(r, g, b, a)
-            end
-            UpdatePreview()
-        end
         local castBgSwatch, castBgUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, castBgColorGet, castBgColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(castBgSwatch, "RIGHT", leftRgn._control, "LEFT", -12, 0)
         leftRgn._lastInline = castBgSwatch
@@ -300,17 +310,18 @@ local function BuildDisplayBars(parent, y, ctx)
         if ns.NP_BlizzOnly() then EllesmereUI.BlizzStyle.BlockInline("nameplates", castBgSwatch) end
     end
     -- Inline color swatch on Cast Bar Border (right region)
+    local castBorderColorGet = function()
+        local c = (DB() and DB().castBorderColor) or defaults.castBorderColor
+        return c.r, c.g, c.b, c.a or 1
+    end
+    local castBorderColorSet = function(r, g, b, a)
+        ns.NPO_PickCastBorderColor(DB(), r, g, b, a)
+        ns.RefreshCastBorderColor()
+        UpdatePreview()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castBgRow._rightRegion, castBorderColorGet, castBorderColorSet, true)
     if not EllesmereUI._prebuilding then
         local rightRgn = castBgRow._rightRegion
-        local castBorderColorGet = function()
-            local c = (DB() and DB().castBorderColor) or defaults.castBorderColor
-            return c.r, c.g, c.b, c.a or 1
-        end
-        local castBorderColorSet = function(r, g, b, a)
-            ns.NPO_PickCastBorderColor(DB(), r, g, b, a)
-            ns.RefreshCastBorderColor()
-            UpdatePreview()
-        end
         local cbSwatch, cbUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, castBorderColorGet, castBorderColorSet, true, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(cbSwatch, "RIGHT", rightRgn._control, "LEFT", -12, 0)
         rightRgn._lastInline = cbSwatch
@@ -380,22 +391,20 @@ local function BuildDisplayBars(parent, y, ctx)
         end
 
         -- Inline cog for Cast Timer Size / X / Y
-        EllesmereUI.BuildInlineCog(leftRgn, {
-            isOpen = CogPopupOpen,
-            show = function(self)
-                ShowCogPopup(self, {
-                    title = EllesmereUI.L("Cast Timer Settings"),
-                    xGet = function() return DBVal("castTimerOffsetX") or defaults.castTimerOffsetX end,
-                    xSet = function(v) DB().castTimerOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    yGet = function() return DBVal("castTimerOffsetY") or defaults.castTimerOffsetY end,
-                    ySet = function(v) DB().castTimerOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeGet = function() return DBVal("castTimerSize") or defaults.castTimerSize end,
-                    sizeSet = function(v) DB().castTimerSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
-                    sizeFirst = true,
-                })
-            end,
-        })
+        EllesmereUI.BuildInlineCog(leftRgn, PopupCog({
+            popup = function() return {
+                title = EllesmereUI.L("Cast Timer Settings"),
+                xGet = function() return DBVal("castTimerOffsetX") or defaults.castTimerOffsetX end,
+                xSet = function(v) DB().castTimerOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                yGet = function() return DBVal("castTimerOffsetY") or defaults.castTimerOffsetY end,
+                ySet = function(v) DB().castTimerOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeGet = function() return DBVal("castTimerSize") or defaults.castTimerSize end,
+                sizeSet = function(v) DB().castTimerSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
+                sizeFirst = true,
+            } end,
+        }))
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, ctColorGet, ctColorSet)
         if not EllesmereUI._prebuilding then
             local ctSwatch, ctUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, ctColorGet, ctColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(ctSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
@@ -510,6 +519,15 @@ local function BuildDisplayBars(parent, y, ctx)
           end });  y = y - h
 
     -- Inline mid-cast color swatch on the Hint dropdown; greys out unless "Tick + Bar" is selected, since the color only applies to the bar.
+    local interruptMidCastColorGet = function()
+        local c = DB().interruptMidCastColor or defaults.interruptMidCastColor
+        return c.r, c.g, c.b
+    end
+    local interruptMidCastColorSet = function(r, g, b)
+        DB().interruptMidCastColor = { r = r, g = g, b = b }
+        ns.RefreshAllSettings()
+    end
+    EllesmereUI.PrebuildSwatchCapture(castColorRow._rightRegion, interruptMidCastColorGet, interruptMidCastColorSet)
     if not EllesmereUI._prebuilding then
         local rightRgn = castColorRow._rightRegion
         local ctrl = rightRgn and rightRgn._control
@@ -522,14 +540,8 @@ local function BuildDisplayBars(parent, y, ctx)
             end
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                 rightRgn, castColorRow:GetFrameLevel() + 3,
-                function()
-                    local c = DB().interruptMidCastColor or defaults.interruptMidCastColor
-                    return c.r, c.g, c.b
-                end,
-                function(r, g, b)
-                    DB().interruptMidCastColor = { r = r, g = g, b = b }
-                    ns.RefreshAllSettings()
-                end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                interruptMidCastColorGet,
+                interruptMidCastColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", ctrl, "LEFT", -12, 0)
             rightRgn._lastInline = swatch
             swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, "Interrupt Ready Mid-Cast") end)
@@ -721,20 +733,23 @@ local function BuildDisplayBars(parent, y, ctx)
         end
 
         -- Inline flash color swatch on the Show Interrupted Flash Effect toggle; greys out when disabled.
+        local interruptedFlashColorGet = function()
+            local c = DB().interruptedFlashColor or defaults.interruptedFlashColor
+            return c.r, c.g, c.b
+        end
+        local interruptedFlashColorSet = function(r, g, b)
+            DB().interruptedFlashColor = { r = r, g = g, b = b }
+            RefreshAllPlates()
+        end
+        EllesmereUI.PrebuildSwatchCapture(swatchRegion, interruptedFlashColorGet, interruptedFlashColorSet)
         if not EllesmereUI._prebuilding then
             local rgn = swatchRegion
             local ctrl = rgn and rgn._control
             if ctrl and EllesmereUI.BuildColorSwatch then
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
                     rgn, row3:GetFrameLevel() + 3,
-                    function()
-                        local c = DB().interruptedFlashColor or defaults.interruptedFlashColor
-                        return c.r, c.g, c.b
-                    end,
-                    function(r, g, b)
-                        DB().interruptedFlashColor = { r = r, g = g, b = b }
-                        RefreshAllPlates()
-                    end, nil, EllesmereUI.INLINE_SWATCH_SIZE)
+                    interruptedFlashColorGet,
+                    interruptedFlashColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", rgn._lastInline or ctrl, "LEFT", -12, 0)
                 rgn._lastInline = swatch
                 swatch:SetScript("OnEnter", function(s) EllesmereUI.ShowWidgetTooltip(s, "Interrupted Flash Color") end)
@@ -851,21 +866,18 @@ local function BuildDisplayBars(parent, y, ctx)
     -- Inline cog on Position dropdown (X/Y offset settings)
     do
         local leftRgn = classResourceRow2._leftRegion
-        EllesmereUI.BuildInlineCog(leftRgn, {
+        EllesmereUI.BuildInlineCog(leftRgn, PopupCog({
             anchorTo = leftRgn._control,
             disabled = classPowerDisabled,
             disabledTooltip = "Show Class Resource",
-            isOpen = CogPopupOpen,
-            show = function(self)
-                ShowCogPopup(self, {
-                    title = "Position Settings",
-                    xGet = function() return DBVal("classPowerXOffset") or defaults.classPowerXOffset end,
-                    xSet = function(v) DB().classPowerXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                    yGet = function() return DBVal("classPowerYOffset") or defaults.classPowerYOffset end,
-                    ySet = function(v) DB().classPowerYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                })
-            end,
-        })
+            popup = function() return {
+                title = "Position Settings",
+                xGet = function() return DBVal("classPowerXOffset") or defaults.classPowerXOffset end,
+                xSet = function(v) DB().classPowerXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                yGet = function() return DBVal("classPowerYOffset") or defaults.classPowerYOffset end,
+                ySet = function(v) DB().classPowerYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+            } end,
+        }))
     end
 
     -- Row 3: Bar Spacing + Background Color (with alpha)
@@ -937,6 +949,7 @@ local function BuildDisplayBars(parent, y, ctx)
             },
         })
 
+        EllesmereUI.PrebuildSwatchCapture(rgn, colorGet, colorSet)
         if not EllesmereUI._prebuilding then
             local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(rgn, rgn:GetFrameLevel() + 5, colorGet, colorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(swatch, "RIGHT", rgn._lastInline or rgn._control, "LEFT", -8, 0)
@@ -998,19 +1011,16 @@ local function BuildDisplayBars(parent, y, ctx)
 
             do
                 local leftRgn = energyPosRow._leftRegion
-                EllesmereUI.BuildInlineCog(leftRgn, {
+                EllesmereUI.BuildInlineCog(leftRgn, PopupCog({
                     anchorTo = leftRgn._control,
-                    isOpen = CogPopupOpen,
-                    show = function(self)
-                        ShowCogPopup(self, {
-                            title = "Energy Bar Position",
-                            xGet = function() return DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset end,
-                            xSet = function(v) DB().classPowerEnergyXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                            yGet = function() return DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset end,
-                            ySet = function(v) DB().classPowerEnergyYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
-                        })
-                    end,
-                })
+                    popup = function() return {
+                        title = "Energy Bar Position",
+                        xGet = function() return DBVal("classPowerEnergyXOffset") or defaults.classPowerEnergyXOffset end,
+                        xSet = function(v) DB().classPowerEnergyXOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                        yGet = function() return DBVal("classPowerEnergyYOffset") or defaults.classPowerEnergyYOffset end,
+                        ySet = function(v) DB().classPowerEnergyYOffset = v; ns.RefreshClassPower(); UpdatePreview() end,
+                    } end,
+                }))
             end
 
             _, h = W:DualRow(parent, y,
@@ -1097,6 +1107,7 @@ local function BuildDisplayBars(parent, y, ctx)
                       set=function(v) DB()[kind .. "DurationTextY"] = v; RefreshDuration() end },
                 },
             })
+            EllesmereUI.PrebuildSwatchCapture(region, colorGet, colorSet)
             if not EllesmereUI._prebuilding then
                 local swatch, updateSwatch = EllesmereUI.BuildColorSwatch(region, region:GetFrameLevel() + 5, colorGet, colorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
                 PP.Point(swatch, "RIGHT", region._lastInline or region._control, "LEFT", -8, 0)
@@ -1164,6 +1175,7 @@ local function BuildDisplayBars(parent, y, ctx)
                   end },
             },
         })
+        EllesmereUI.PrebuildSwatchCapture(rightRgn, asColorGet, asColorSet)
         if not EllesmereUI._prebuilding then
             local asSwatch, asUpdateSwatch = EllesmereUI.BuildColorSwatch(rightRgn, rightRgn:GetFrameLevel() + 5, asColorGet, asColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(asSwatch, "RIGHT", rightRgn._lastInline or rightRgn._control, "LEFT", -8, 0)
@@ -1217,47 +1229,45 @@ local function BuildDisplayBars(parent, y, ctx)
         end
 
         -- LEFT: Spell Name inline cog for X/Y offset
-        EllesmereUI.BuildInlineCog(leftRgn, {
-            isOpen = CogPopupOpen,
-            show = function(self)
-                ShowCogPopup(self, {
-                    title = EllesmereUI.L("Spell Name Settings"),
-                    xGet = function() return DBVal("castNameOffsetX") or defaults.castNameOffsetX end,
-                    xSet = function(v) DB().castNameOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    yGet = function() return DBVal("castNameOffsetY") or defaults.castNameOffsetY end,
-                    ySet = function(v) DB().castNameOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeGet = function() return DBVal("castNameSize") or defaults.castNameSize end,
-                    sizeSet = function(v) DB().castNameSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
-                    sizeFirst = true,
-                    -- Combined text has its own width; the name's applies while separate.
-                    widthGet = function()
-                        if DBVal("castCombineNameTarget") == true then
-                            return DBVal("castCombinedWidthPct") or defaults.castCombinedWidthPct
-                        end
-                        return DBVal("castNameWidthPct") or defaults.castNameWidthPct
-                    end,
-                    widthSet = function(v)
-                        if DBVal("castCombineNameTarget") == true then
-                            DB().castCombinedWidthPct = v
-                        else
-                            DB().castNameWidthPct = v
-                        end
-                        ns.RefreshAllSettings(); UpdatePreview()
-                    end,
-                    wrapGet = function() return DBVal("castNameWrap") == true end,
-                    wrapSet = function(v) DB().castNameWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    toggleLabel = "Combine Spell Name and Target",
-                    toggleGet = function() return DBVal("castCombineNameTarget") == true end,
-                    toggleSet = function(v)
-                        DB().castCombineNameTarget = v
-                        ns.RefreshAllSettings()
-                        UpdatePreview()
-                        EllesmereUI:RefreshPage()
-                    end,
-                })
-            end,
-        })
+        EllesmereUI.BuildInlineCog(leftRgn, PopupCog({
+            popup = function() return {
+                title = EllesmereUI.L("Spell Name Settings"),
+                xGet = function() return DBVal("castNameOffsetX") or defaults.castNameOffsetX end,
+                xSet = function(v) DB().castNameOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                yGet = function() return DBVal("castNameOffsetY") or defaults.castNameOffsetY end,
+                ySet = function(v) DB().castNameOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeGet = function() return DBVal("castNameSize") or defaults.castNameSize end,
+                sizeSet = function(v) DB().castNameSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
+                sizeFirst = true,
+                -- Combined text has its own width; the name's applies while separate.
+                widthGet = function()
+                    if DBVal("castCombineNameTarget") == true then
+                        return DBVal("castCombinedWidthPct") or defaults.castCombinedWidthPct
+                    end
+                    return DBVal("castNameWidthPct") or defaults.castNameWidthPct
+                end,
+                widthSet = function(v)
+                    if DBVal("castCombineNameTarget") == true then
+                        DB().castCombinedWidthPct = v
+                    else
+                        DB().castNameWidthPct = v
+                    end
+                    ns.RefreshAllSettings(); UpdatePreview()
+                end,
+                wrapGet = function() return DBVal("castNameWrap") == true end,
+                wrapSet = function(v) DB().castNameWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                toggleLabel = "Combine Spell Name and Target",
+                toggleGet = function() return DBVal("castCombineNameTarget") == true end,
+                toggleSet = function(v)
+                    DB().castCombineNameTarget = v
+                    ns.RefreshAllSettings()
+                    UpdatePreview()
+                    EllesmereUI:RefreshPage()
+                end,
+            } end,
+        }))
+        EllesmereUI.PrebuildSwatchCapture(leftRgn, snColorGet, snColorSet)
         if not EllesmereUI._prebuilding then
             local snSwatch, snUpdateSwatch = EllesmereUI.BuildColorSwatch(leftRgn, leftRgn:GetFrameLevel() + 5, snColorGet, snColorSet, nil, EllesmereUI.INLINE_SWATCH_SIZE)
             PP.Point(snSwatch, "RIGHT", leftRgn._lastInline or leftRgn._control, "LEFT", -8, 0)
@@ -1269,26 +1279,23 @@ local function BuildDisplayBars(parent, y, ctx)
         local rightRgn = spellNameRow._rightRegion
 
         -- RIGHT: Spell Target inline cog for X/Y offset
-        EllesmereUI.BuildInlineCog(rightRgn, {
-            isOpen = CogPopupOpen,
-            show = function(self)
-                ShowCogPopup(self, {
-                    title = EllesmereUI.L("Spell Target Settings"),
-                    xGet = function() return DBVal("castTargetOffsetX") or defaults.castTargetOffsetX end,
-                    xSet = function(v) DB().castTargetOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    yGet = function() return DBVal("castTargetOffsetY") or defaults.castTargetOffsetY end,
-                    ySet = function(v) DB().castTargetOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeGet = function() return DBVal("castTargetSize") or defaults.castTargetSize end,
-                    sizeSet = function(v) DB().castTargetSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
-                    sizeFirst = true,
-                    widthGet = function() return DBVal("castTargetWidthPct") or defaults.castTargetWidthPct end,
-                    widthSet = function(v) DB().castTargetWidthPct = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                    wrapGet = function() return DBVal("castTargetWrap") == true end,
-                    wrapSet = function(v) DB().castTargetWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
-                })
-            end,
-        })
+        EllesmereUI.BuildInlineCog(rightRgn, PopupCog({
+            popup = function() return {
+                title = EllesmereUI.L("Spell Target Settings"),
+                xGet = function() return DBVal("castTargetOffsetX") or defaults.castTargetOffsetX end,
+                xSet = function(v) DB().castTargetOffsetX = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                yGet = function() return DBVal("castTargetOffsetY") or defaults.castTargetOffsetY end,
+                ySet = function(v) DB().castTargetOffsetY = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeGet = function() return DBVal("castTargetSize") or defaults.castTargetSize end,
+                sizeSet = function(v) DB().castTargetSize = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                sizeMin = 6, sizeMax = 20, sizeLabel = EllesmereUI.L("Size"),
+                sizeFirst = true,
+                widthGet = function() return DBVal("castTargetWidthPct") or defaults.castTargetWidthPct end,
+                widthSet = function(v) DB().castTargetWidthPct = v; ns.RefreshAllSettings(); UpdatePreview() end,
+                wrapGet = function() return DBVal("castTargetWrap") == true end,
+                wrapSet = function(v) DB().castTargetWrap = v; ns.RefreshAllSettings(); UpdatePreview() end,
+            } end,
+        }))
 
         do
             local function IsCC()

@@ -24,8 +24,8 @@ _G._EUI_BuildShifterPage = function(pageName, parent, yOffset)
     local y = yOffset
     local _, h, hdr
 
-    -- Info text (top of page, matching bags pattern)
-    do
+    -- Info text (top of page, matching bags pattern; not in the hidden pre-build)
+    if not EllesmereUI._prebuilding then
         local fontPath = (EllesmereUI.GetFontPath())
             or "Fonts\\FRIZQT__.TTF"
         local infoFrame = CreateFrame("Frame", nil, parent)

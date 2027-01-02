@@ -494,6 +494,62 @@ local function DDResolveLabel(values, order, curKey)
     return tostring(curKey)
 end
 
+-- A dropdown row's note pill (_menuOpts.notePill / extraItems), on a pooled frame of the row.
+-- tip (optional, also pill._tip later): hovering the pill shows it; motion only,
+-- clicks reach the row, and the row keeps its hover look while over the pill.
+-- A function tip draws its own: tip(pill, true) on enter, tip(pill, false) on leave.
+local function DDNotePill(row, text, tip)
+    local pill = EllesmereUI.MakeCompareCountPill(row, CreateFrame("Frame", nil, row))
+    pill:SetFrameLevel(row:GetFrameLevel() + 1)
+    -- A list outside the panel (the CDM bar menu on UIParent) runs at another
+    -- scale: the pill takes the panel's, so edge and count read as in its lists.
+    local mf, rs = EllesmereUI._mainFrame, row:GetEffectiveScale()
+    if mf and rs > 0 then
+        local k = mf:GetEffectiveScale() / rs
+        if math.abs(k - 1) > 0.01 then pill:SetScale(k) end
+    end
+    -- A count (a number): the compare pill and a 2px compare-color edge at
+    -- the row's left side, on the pill's frame so it goes with the pill. Any
+    -- other note ("Only in 'A'"): plain dim text. Restyled on every SetCount
+    -- (a menu that keeps its rows sets another note later).
+    local c = EllesmereUI.COMPARE_RGB
+    local edge = pill:CreateTexture(nil, "OVERLAY", nil, 7)
+    edge:SetColorTexture(c[1], c[2], c[3], 0.95)
+    edge:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -5)
+    edge:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 5)
+    PP.Width(edge, 2)
+    local setCount = pill.SetCount
+    function pill:SetCount(t)
+        setCount(self, t)
+        local count = tonumber(t) ~= nil
+        edge:SetShown(count)
+        if count then
+            self:SetFill(c[1], c[2], c[3], 0.2)
+            self._text:SetTextColor(c[1], c[2], c[3], 1)
+        else
+            self:SetFill(0, 0, 0, 0)
+            self._text:SetTextColor(TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, 0.6)
+        end
+    end
+    pill:SetCount(text)
+    pill._tip = tip
+    pill:SetMouseClickEnabled(false)
+    pill:SetMouseMotionEnabled(true)
+    pill:SetScript("OnEnter", function(self)
+        local enter = row:GetScript("OnEnter")
+        if enter then enter(row) end
+        if type(self._tip) == "function" then self._tip(self, true)
+        elseif self._tip then EllesmereUI.ShowWidgetTooltip(self, self._tip) end
+    end)
+    pill:SetScript("OnLeave", function(self)
+        if type(self._tip) == "function" then self._tip(self, false) end
+        EllesmereUI.HideWidgetTooltip()
+        local leave = row:GetScript("OnLeave")
+        if leave and not row:IsMouseOver() then leave(row) end
+    end)
+    return pill
+end
+
 local function IsDividerKey(key)
     return type(key) == "string" and key:match("^%-%-%-") ~= nil
 end
@@ -536,7 +592,8 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
         return EllesmereUI.L(s)
     end
     -- Menu bg/border: same colors for both styles (DD_BTN with menu-specific alpha)
-    local _menuOpts = values._menuOpts
+    -- Menu options ride on values or, for a values table that is also read as a plain list, on the button.
+    local _menuOpts = values._menuOpts or ddBtn._menuOpts
     local _moIcon = _menuOpts and _menuOpts.icon
     local _moIconAtlas = _menuOpts and _menuOpts.iconAtlas
     local _moIconPressedAtlas = _menuOpts and _menuOpts.iconPressedAtlas
@@ -1001,6 +1058,24 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
                 iNote:SetPoint("LEFT", iLbl, "RIGHT", 4, 0)
                 iNote:SetText(TR(noteText))
             end
+            -- Optional .notePill(key) -> text: a round pill at the row's right end.
+            local pillText = _menuOpts and _menuOpts.notePill and _menuOpts.notePill(key)
+            if pillText then
+                local pill = DDNotePill(item, pillText, _menuOpts.noteTip and _menuOpts.noteTip(key))
+                pill:SetPoint("RIGHT", item._icon or item, item._icon and "LEFT" or "RIGHT", item._icon and -4 or -8, 0)
+                if not item._icon then item._notePill = pill end
+                iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                iLbl:SetWordWrap(false)
+            end
+            -- Optional .decorate(key, item): extra marks on the freshly built row.
+            if _menuOpts and _menuOpts.decorate then _menuOpts.decorate(key, item) end
+            -- Optional .strike(key): the entry is struck through (grey).
+            if _menuOpts and _menuOpts.strike and _menuOpts.strike(key) and EllesmereUI.SetStrike then
+                local sc = EllesmereUI.STRIKE_TEXT
+                item._lblColor = sc
+                iLbl:SetTextColor(sc[1], sc[2], sc[3], sc[4])
+                EllesmereUI.SetStrike(iLbl, true)
+            end
             local iHl = SolidTex(item, "ARTWORK", 1, 1, 1, 1); iHl:SetAlpha(0)
             iHl:SetAllPoints()
             item._key, item._label, item._highlight, item._note = key, iLbl, iHl, iNote
@@ -1077,6 +1152,35 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
         end -- divider else
     end -- for order
 
+    -- Optional .extraItems() -> { { text=..., note=..., style=... }, ... }: rows after
+    -- the list that stand for values outside order; never selectable, not menu items.
+    -- style(row, lbl) dresses the row (Compare Profiles); else greyed with a note pill.
+    local extras = not _moSearchable and _menuOpts and _menuOpts.extraItems and _menuOpts.extraItems()
+    if extras and #extras > 0 then
+        for _, e in ipairs(extras) do
+            local row = CreateFrame("Frame", nil, innerContainer)
+            row:SetHeight(_moItemH)
+            row:SetPoint("TOPLEFT", innerContainer, "TOPLEFT", 1, -mH)
+            row:SetPoint("TOPRIGHT", innerContainer, "TOPRIGHT", -1, -mH)
+            row:SetFrameLevel(menu:GetFrameLevel() + 2)
+            local lbl = MakeFont(row, 13, nil, TEXT_DIM_R, TEXT_DIM_G, TEXT_DIM_B, 0.18)
+            if _moLabelFont then lbl:SetFont(_moLabelFont[1], _moLabelFont[2] or 13, _moLabelFont[3] or "") end
+            lbl:SetPoint("LEFT", row, "LEFT", isWide and 12 or 10, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetWordWrap(false)
+            lbl:SetText(e.text or "")
+            if e.style then
+                e.style(row, lbl)
+            elseif e.note then
+                local pill = DDNotePill(row, e.note)
+                pill:SetAlpha(0.6)
+                pill:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+                lbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+            end
+            mH = mH + _moItemH
+        end
+    end
+
     local totalContentH = mH + 3
     innerContainer:SetHeight(totalContentH)
 
@@ -1108,6 +1212,11 @@ local function BuildDropdownMenu(ddBtn, menuW, order, values, getValue, setValue
             if it._icon and it._icoClearScroll then
                 it._icon:ClearAllPoints()
                 it._icon:SetPoint("RIGHT", it, "RIGHT", -10, 0)
+            end
+            -- a note pill at the row's end keeps 6 px clear of the track
+            if it._notePill then
+                it._notePill:ClearAllPoints()
+                it._notePill:SetPoint("RIGHT", it, "RIGHT", -14, 0)
             end
         end
 
@@ -2863,6 +2972,8 @@ local function PrebuildStandIn(parent)
     if type(parent.GetObjectType) == "function" then return nil end
     return parent.prebuildStandIn
 end
+-- Also for option pages that make their own frames on a row (Tracking Bars).
+EllesmereUI.PrebuildStandIn = PrebuildStandIn
 
 -- Helpers the other EllesmereUI_Widgets_*.lua files share; not public API.
 EllesmereUI._widgetInternals = {
@@ -2899,6 +3010,7 @@ end
 -------------------------------------------------------------------------------
 EllesmereUI.DDText              = DDText
 EllesmereUI.BuildDropdownMenu   = BuildDropdownMenu
+EllesmereUI.DropdownNotePill   = DDNotePill
 EllesmereUI.WireDropdownScripts = WireDropdownScripts
 EllesmereUI.WD_DD_COLOURS       = WD_DD_COLOURS
 EllesmereUI.RD_DD_COLOURS       = RD_DD_COLOURS
@@ -3060,8 +3172,8 @@ EllesmereUI.CreatePreviewHitOverlay = function(element, navigate, key, isText, f
     if opts and opts.parent then btn:SetParent(opts.parent) end
     btn:SetFrameLevel(frameLevelOverride or (anchor:GetFrameLevel() + 20))
     btn:RegisterForClicks("LeftButtonDown")
-    local c = EllesmereUI.ELLESMERE_GREEN
-    local hlBase, hlCont, brd
+    -- The hover border is drawn on the first hover (most are never hovered).
+    local hlBase, hlCont, hlTarget, brd
     if style and style.container then
         if opts and opts.hlBehindText then
             hlBase = CreateFrame("Frame", nil, element)
@@ -3073,14 +3185,18 @@ EllesmereUI.CreatePreviewHitOverlay = function(element, navigate, key, isText, f
         hlCont = CreateFrame("Frame", nil, hlBase)
         hlCont:SetAllPoints()
         hlCont:SetFrameLevel(hlBase:GetFrameLevel() + 1)
-        brd = EllesmereUI.PP.CreateBorder(hlCont, c.r, c.g, c.b, 1, 2, "OVERLAY", 7)
+        hlTarget = hlCont
     else
-        local hlTarget = (opts and opts.hlBehindText) and element or (opts and opts.hlAnchor) or btn
-        brd = EllesmereUI.PP.CreateBorder(hlTarget, c.r, c.g, c.b, 1, 2, "OVERLAY", 7)
+        hlTarget = (opts and opts.hlBehindText) and element or (opts and opts.hlAnchor) or btn
     end
-    brd:Hide()
-    btn:SetScript("OnEnter", function() brd:Show() end)
-    btn:SetScript("OnLeave", function() brd:Hide() end)
+    btn:SetScript("OnEnter", function()
+        if not brd then
+            local c = EllesmereUI.ELLESMERE_GREEN
+            brd = EllesmereUI.PP.CreateBorder(hlTarget, c.r, c.g, c.b, 1, 2, "OVERLAY", 7)
+        end
+        brd:Show()
+    end)
+    btn:SetScript("OnLeave", function() if brd then brd:Hide() end end)
     btn:SetScript("OnMouseDown", function() navigate(key) end)
     local sw = opts and opts.showWith
     if sw then

@@ -14,8 +14,29 @@ if not ns then return end  -- module disabled: no options page
 -- host (a reused page, a kept menu) is handed out again reset to fresh;
 -- anywhere else this is the plain CreateFrame. A menu made per open (or per
 -- page build) is one kept frame for the session (PoolKept), dressed again.
-local CreateFrame = EllesmereUI._Pool.CreateFrame
-local PoolKept, PoolGen = EllesmereUI._Pool.Kept, EllesmereUI._Pool.Gen
+-- A hidden page build (search index, Compare Profiles) makes its rows of
+-- absorbers, not frames: a frame asked for on one is that row's stand-in,
+-- as the widget builders hand out (a real frame cannot take it as parent).
+local CreateFrame, PoolKept, PoolGen
+do
+    local Pool = EllesmereUI._Pool
+    -- Read per call: EllesmereUI_Widgets.lua sets it in its deferred body.
+    local function SI(parent)
+        local f = EllesmereUI.PrebuildStandIn
+        return f and f(parent)
+    end
+    CreateFrame = function(ftype, name, parent, ...)
+        local s = SI(parent)
+        if s then return s end
+        return Pool.CreateFrame(ftype, name, parent, ...)
+    end
+    PoolKept = function(owner, key, ftype, parent, ...)
+        local s = SI(parent)
+        if s then return s, true end
+        return Pool.Kept(owner, key, ftype, parent, ...)
+    end
+    PoolGen = Pool.Gen
+end
 
 -------------------------------------------------------------------------------
 --  The Tracking Bar look picks: one function per Tracking Bars setting,
@@ -148,6 +169,129 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         _tbbSelectedBar = idx
         _tbbSelectedGroup = nil
     end
+
+    -- Compare Profiles: one variant per tracking bar of the spec, keyed by
+    -- what the bar tracks and how (a repeat gets "#n"), so A's and B's lists
+    -- pair by content, not index; a bar without a spell ("n:") never pairs
+    -- (identity). Then one per group, keyed by its bars; B's group that is one
+    -- of A's (EllesmereUI.CompareTbbPairs) takes A's key. restore puts back the
+    -- bar or group that was being edited.
+    local function TBBKeys(bars)
+        local keys, seen = {}, {}
+        for i, b in ipairs(bars) do
+            local k = b.popularKey and ("p:" .. tostring(b.popularKey))
+                or (b.spellID and b.spellID ~= 0 and ("s:" .. b.spellID))
+                or ("n:" .. tostring(b.name))
+            if k:sub(1, 2) ~= "n:" and b.trackType and b.trackType ~= "buff" then k = k .. "@" .. tostring(b.trackType) end
+            local n = (seen[k] or 0) + 1
+            seen[k] = n
+            keys[i] = n > 1 and (k .. "#" .. n) or k
+        end
+        return keys
+    end
+    ns._TBBCompareKeys = TBBKeys
+    -- { [gid] = "g:<sorted bar keys>" } for the groups that hold bars.
+    local function TBBGroupKeys(bars, keys)
+        local m = {}
+        for i, b in ipairs(bars) do
+            local g = ns.TBBBarGroupID(b)
+            if g ~= 0 then m[g] = m[g] or {}; m[g][#m[g] + 1] = keys[i] end
+        end
+        for g, list in pairs(m) do table.sort(list); m[g] = "g:" .. table.concat(list, ",") end
+        return m
+    end
+    local function TBBBarLabel(b)
+        local label = (b.name and EllesmereUI.L(b.name)) or EllesmereUI.L("Bar")
+        if not b.popularKey and b.spellID and b.spellID > 0 then
+            local info = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(b.spellID)
+            if info and info.name then label = info.name end
+        end
+        return label
+    end
+    ns._TBBCompareLabel = TBBBarLabel
+    -- A bar's icon (its popular buff's, its spell's, else the question mark):
+    -- the menu rows and B's bars in the compare menu.
+    local function TBBBarIcon(b)
+        if b.popularKey and ns.TBB_POPULAR_BUFFS then
+            for _, pe in ipairs(ns.TBB_POPULAR_BUFFS) do
+                if pe.key == b.popularKey then return pe.icon end
+            end
+        end
+        if b.spellID and b.spellID > 0 then
+            local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(b.spellID)
+            if tex then return tex end
+        end
+        return 134400
+    end
+    ns._TBBBarIcon = TBBBarIcon
+    local function TBBIndexOf(key)
+        local bars = ns.GetTrackedBuffBars().bars or {}
+        for i, k in ipairs(TBBKeys(bars)) do
+            if k == key then return i, bars[i] end
+        end
+    end
+    function ns._TBBCompareVariants()
+        local bars = ns.GetTrackedBuffBars().bars or {}
+        if #bars == 0 then return nil end
+        local keys = TBBKeys(bars)
+        local gk, gidOf, quiet = TBBGroupKeys(bars, keys), {}, {}
+        local P = EllesmereUI.CompareTbbPairs and EllesmereUI.CompareTbbPairs()
+        local side = P and (EllesmereUI._cdmCompareSpecProfiles and P.b or P.a)
+        for g in pairs(gk) do
+            local e = side and side.byId[g]
+            if e then gk[g], quiet[g] = e.key, e.quiet end
+        end
+        local all = {}
+        for i = 1, #keys do all[i] = keys[i] end
+        local gids = {}
+        for g in pairs(gk) do gids[#gids + 1] = g end
+        table.sort(gids)
+        for _, g in ipairs(gids) do
+            -- quiet: the other profile has all its bars, grouped differently
+            if not quiet[g] then all[#all + 1] = gk[g] end
+            gidOf[gk[g]] = g
+        end
+        local selBar, selGroup = _tbbSelectedBar, _tbbSelectedGroup
+        return {
+            keys = all,
+            currentKey = selGroup and (gk[selGroup] or ("g?" .. selGroup)) or keys[selBar],
+            setter = function(key)
+                if gidOf[key] then _tbbSelectedGroup = gidOf[key]; return end
+                local i = TBBIndexOf(key)
+                if i then _tbbSelectedBar, _tbbSelectedGroup = i, nil end
+            end,
+            restore = function() _tbbSelectedBar, _tbbSelectedGroup = selBar, selGroup end,
+            byContent = function(key) return key:sub(1, 2) == "g:" end,
+            identity = function(key)
+                if key:sub(1, 2) ~= "n:" then return true end
+                local _, b = TBBIndexOf(key)
+                return tostring(b)
+            end,
+            label = function(key)
+                local g = gidOf[key]
+                if g then
+                    -- marked as a group: the compare lists (tooltips, B's entries in the menu) mix bars and groups
+                    return EllesmereUI.Lf("%1$s (group)", (ns.TBBGroupName and ns.TBBGroupName(g)) or (EllesmereUI.L("Group") .. " " .. g))
+                end
+                local _, b = TBBIndexOf(key)
+                return b and TBBBarLabel(b) or nil
+            end,
+            -- a group's own name (label marks it "(group)" for the mixed lists)
+            groupName = function(key)
+                local g = gidOf[key]
+                return g and ((ns.TBBGroupName and ns.TBBGroupName(g)) or (EllesmereUI.L("Group") .. " " .. g)) or nil
+            end,
+            icon = function(key)
+                if gidOf[key] then return nil end
+                local _, b = TBBIndexOf(key)
+                return b and TBBBarIcon(b) or nil
+            end,
+        }
+    end
+    -- The key of a menu row's bar (index into the live list).
+    function ns._TBBCompareKey(idx)
+        return TBBKeys(ns.GetTrackedBuffBars().bars or {})[idx]
+    end
     local _tbbDDBtn              -- live management-dropdown button (picker anchor)
     local _tbbReselect           -- selects the last built bar or group again, a bar by its table
 
@@ -209,6 +353,13 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         hint:SetPoint("BOTTOM", oc, "BOTTOM", 0, 7)
         hint:SetTextColor(1, 1, 1, 0.4)
         oc._hint = hint
+        -- Compare Profiles' preview of a bar or group: the picture takes no clicks
+        local cover = CreateFrame("Frame", nil, oc)
+        cover:SetAllPoints()
+        cover:SetFrameLevel(oc:GetFrameLevel() + 200)
+        cover:EnableMouse(true)
+        cover:Hide()
+        oc._cover = cover
         _tbbPopout = oc
         return oc
     end
@@ -413,6 +564,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             HideTBBPopout()
             return
         end
+        if EllesmereUI.ComparePreviewRun and EllesmereUI.ComparePreviewRun(RefreshTBBPopout) then return end
         local t = ns.GetTrackedBuffBars()
         local bars = t and t.bars or {}
 
@@ -433,6 +585,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         if #list == 0 then HideTBBPopout(); return end
 
         local oc = GetTBBPopout()
+        local readOnly = EllesmereUI.ComparePreviewShows and EllesmereUI.ComparePreviewShows() or false
+        oc._cover:SetShown(readOnly)
 
         -- Build/refresh each preview bar with the LIVE bar code
         for n, e in ipairs(list) do
@@ -542,7 +696,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- Footer hint
         local hintH = 0
-        if mode == "bar" then
+        if readOnly then
+            oc._hint:Hide()
+        elseif mode == "bar" then
             if not (EllesmereUIDB and EllesmereUIDB.previewHintDismissed) then
                 oc._hint:SetText(EllesmereUI.L("Click elements to scroll to and highlight their options"))
                 oc._hint:Show()
@@ -1943,8 +2099,20 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
         -- Pre-populate bars for spells newly added to Blizzard's Tracked Bars before
         -- reading the bar list, so the page always shows them.
-        if ns.EnsureTBBAutoBars and ns.EnsureTBBAutoBars() > 0 then
-            ns.BuildTrackedBuffBars()
+        -- A hidden build (Compare Profiles) touches no live bars, header or upvalue.
+        local hidden = EllesmereUI._prebuilding
+        -- The live bars and their placeholders: Compare Profiles' Hold to
+        -- Peek builds this page under the other profile, the bars on screen
+        -- stay the active profile's (CompareInA, nil outside the peek). The
+        -- preview of an entry only the other one has leaves them as they are.
+        local function Live(fn)
+            if EllesmereUI.ComparePreviewing and EllesmereUI.ComparePreviewing() then return end
+            local CIA = EllesmereUI.CompareInA
+            -- in the peek a failing fn must not run again under the other profile
+            if CIA and CIA(function() return true end) then CIA(fn) else fn() end
+        end
+        if not hidden and ns.EnsureTBBAutoBars and ns.EnsureTBBAutoBars() > 0 then
+            Live(ns.BuildTrackedBuffBars)
         end
 
         local tbb = ns.GetTrackedBuffBars()
@@ -2067,7 +2235,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         end
         -- Expose this build's RefreshTBB to the outer spec-change watcher so a spec swap
         -- while this page is open rebuilds the dropdown/preview.
-        _tbbRefreshFn = RefreshTBB
+        if not hidden then _tbbRefreshFn = RefreshTBB end
 
         -- Drag-and-drop move: put a bar into another group (or make it independent).
         -- Joining a group adopts its current look, same as a freshly added bar; selects the moved bar.
@@ -2463,18 +2631,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
                 menu:HookScript("OnHide", StopDrag)
 
-                local function BarIconID(b)
-                    if b.popularKey and ns.TBB_POPULAR_BUFFS then
-                        for _, pe in ipairs(ns.TBB_POPULAR_BUFFS) do
-                            if pe.key == b.popularKey then return pe.icon end
-                        end
-                    end
-                    if b.spellID and b.spellID > 0 then
-                        local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(b.spellID)
-                        if tex then return tex end
-                    end
-                    return 134400
-                end
+                local BarIconID = ns._TBBBarIcon
 
                 local function AddHeaderRow(text)
                     if mH > 4 then mH = mH + 4 end
@@ -2486,6 +2643,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     mH = mH + 20
                 end
 
+                -- Compare Profiles: both profiles' groups while it runs, else nil
+                local cmpPairs = EllesmereUI.CompareTbbPairs and EllesmereUI.CompareTbbPairs() or nil
                 -- Group header: clickable, selects the GROUP as editing context (group
                 -- settings replace per-bar sections). gkey (optional) = group's globalKey,
                 -- adds the GLOBAL tag + a delete button that removes it for every spec (with confirmation).
@@ -2503,6 +2662,11 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     local groupDisplayName = (ns.TBBGroupName and ns.TBBGroupName(gid))
                         or (EllesmereUI.L("GROUP") .. " " .. gid)
                     hLbl:SetText(groupDisplayName)
+                    -- Compare Profiles: named as a group, and its differing settings
+                    local cmpG = cmpPairs and cmpPairs.a.byId[gid]
+                    if cmpPairs and ns.TBBGroupName and ns.TBBGroupName(gid) then
+                        hLbl:SetText(EllesmereUI.CompareGroupLabel(groupDisplayName, 1, 1, 1))
+                    end
                     if gkey then
                         local gTag = item:CreateFontString(nil, "OVERLAY")
                         gTag:SetFont(FONT_PATH, 9, GetCDMOptOutline())
@@ -2553,6 +2717,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                         eLbl:SetPoint("RIGHT", delBtn, "LEFT", -8, 0)
                     else
                         eLbl:SetPoint("RIGHT", item, "RIGHT", -10, 0)
+                    end
+                    local cmpNote = cmpG and not cmpG.quiet and EllesmereUI.CompareMenuNote("EllesmereUICooldownManager", PAGE_BUFF_BARS, cmpG.key)
+                    if cmpNote then
+                        local pill = EllesmereUI.DropdownNotePill(item, cmpNote,
+                            EllesmereUI.CompareMenuTip("EllesmereUICooldownManager", PAGE_BUFF_BARS, cmpG.key))
+                        pill:SetPoint("RIGHT", eLbl, "LEFT", -8, 0)
                     end
                     local hl = item:CreateTexture(nil, "ARTWORK")
                     hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 1)
@@ -2647,8 +2817,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     -- no Audio on Buff Gain/Loss sound and full ("Edit Audio Effect") once
                     -- it has one. The sound menu repaints it through item._sndPaint.
                     local soundable = BarTakesSound(b)
+                    local rowEdge = delBtn
                     if soundable then
                         local sndBtn = CreateFrame("Button", nil, item)
+                        rowEdge = sndBtn
                         sndBtn:SetSize(ICON_SZ, ICON_SZ)
                         sndBtn:SetPoint("RIGHT", delBtn, "LEFT", -6, 0)
                         sndBtn:SetFrameLevel(item:GetFrameLevel() + 2)
@@ -2707,6 +2879,27 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
                     item:SetScript("OnEnter", function() iLbl:SetTextColor(1,1,1,1); iHl:SetAlpha(hlA); delBtn:SetAlpha(1) end)
                     item:SetScript("OnLeave", function() iLbl:SetTextColor(tDimR,tDimG,tDimB,tDimA); iHl:SetAlpha(idx == _tbbSelectedBar and selA or 0); delBtn:SetAlpha(0.75) end)
+
+                    -- Compare Profiles: the bar's differing rows (or "only in") as a
+                    -- pill left of the row buttons; a bar only in the active profile
+                    -- is struck while peeking (kept through the hover colors).
+                    local cmpKey = ns._TBBCompareKey and ns._TBBCompareKey(idx)
+                    local CMP_PAGE = "EllesmereUICooldownManager"
+                    local cmpNote = cmpKey and EllesmereUI.CompareMenuNote
+                        and EllesmereUI.CompareMenuNote(CMP_PAGE, PAGE_BUFF_BARS, cmpKey)
+                    if cmpNote then
+                        local pill = EllesmereUI.DropdownNotePill(item, cmpNote, EllesmereUI.CompareMenuTip
+                            and EllesmereUI.CompareMenuTip(CMP_PAGE, PAGE_BUFF_BARS, cmpKey))
+                        pill:SetPoint("RIGHT", rowEdge, "LEFT", -6, 0)
+                        iLbl:SetPoint("RIGHT", pill, "LEFT", -4, 0)
+                    end
+                    if cmpKey and EllesmereUI.CompareMenuStrike
+                        and EllesmereUI.CompareMenuStrike(CMP_PAGE, PAGE_BUFF_BARS, cmpKey) then
+                        local function Restrike() EllesmereUI.SetStrike(iLbl, true) end
+                        Restrike()
+                        item:HookScript("OnLeave", Restrike)
+                        delBtn:HookScript("OnLeave", Restrike)
+                    end
                     item:RegisterForClicks("LeftButtonUp", "RightButtonUp")
                     item:SetScript("OnClick", function(_, mouseButton)
                         if mouseButton == "RightButton" then
@@ -2781,6 +2974,78 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     OpenBuffPickerForBar(newIdx)
                 end
 
+                -- Compare Profiles: the other profile's entries missing here
+                -- (CompareExtraRow); one the import can add shows an
+                -- Import button on hover that opens the import dialog for it.
+                local cmpExtras = EllesmereUI.CompareMenuExtras
+                    and EllesmereUI.CompareMenuExtras("EllesmereUICooldownManager", PAGE_BUFF_BARS)
+                local cmpImport = EllesmereUI.CompareImportEntry
+                local cmpInGroup, byKey, aIdx = {}, {}, {}
+                for _, e in ipairs(cmpExtras or {}) do
+                    if e.key then byKey[e.key] = e end
+                end
+                if cmpExtras or cmpPairs then
+                    for i, k in ipairs(ns._TBBCompareKeys(t.bars)) do aIdx[k] = i end
+                end
+                -- A click on one of them shows its settings, read only.
+                local function CmpPreview(row, key, text, onImport)
+                    row:EnableMouse(true)
+                    row:SetScript("OnMouseUp", function(_, button)
+                        if button ~= "LeftButton" then return end
+                        menu:Hide()
+                        EllesmereUI.ComparePreviewEntry(key, text, onImport)
+                    end)
+                end
+                -- One of the other profile's bars: its icon darkened, its name in
+                -- the compare color, its own import on hover.
+                local function CmpDressBar(row, ico, lbl, be, k)
+                    ico:SetTexture(be.icon or 134400)
+                    ico:SetVertexColor(0.6, 0.6, 0.6)
+                    lbl:SetText(be.text)
+                    local imp = cmpImport and cmpImport(k, true)
+                    if be.style then
+                        local onImport = imp and function()
+                            menu:Hide()
+                            cmpImport(k)
+                        end or nil
+                        CmpPreview(row, k, be.text, onImport)
+                        be.style(row, lbl, onImport)
+                    else
+                        local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
+                        lbl:SetTextColor(cc[1], cc[2], cc[3], 1)
+                    end
+                    cmpInGroup[k] = true
+                end
+                -- This group is one of the other profile's too: that one's bars
+                -- missing here go under it (after its bars, before "+ Add Bar to
+                -- Group"), each with its own import; no section of their own.
+                local function CmpMergeGroup(gid)
+                    local g = cmpPairs and cmpPairs.a.byId[gid]
+                    if not (g and g.mate) then return end
+                    for _, k in ipairs(g.mate.keys) do
+                        local be = byKey[k]
+                        if be and not aIdx[k] then
+                            local row = CreateFrame("Frame", nil, inner)
+                            row:SetHeight(ITEM_H)
+                            row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                            row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                            row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                            local ico = row:CreateTexture(nil, "OVERLAY")
+                            ico:SetSize(ITEM_H - 8, ITEM_H - 8)
+                            ico:SetPoint("LEFT", row, "LEFT", 18, 0)
+                            ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                            local lbl = row:CreateFontString(nil, "OVERLAY")
+                            lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                            lbl:SetJustifyH("LEFT")
+                            lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                            lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
+                            lbl:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+                            CmpDressBar(row, ico, lbl, be, k)
+                            mH = mH + ITEM_H
+                        end
+                    end
+                end
+
                 -- Grouped bars, one section per group (each section doubles as a drop zone for bar drags).
                 local gids = ns.TBBGroupIDsInUse and ns.TBBGroupIDsInUse() or {}
                 local renderedGlobal = {}
@@ -2804,6 +3069,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             zone.rows[#zone.rows + 1] = { frame = row, idx = idx }
                         end
                     end
+                    CmpMergeGroup(gid)
                     zone.tail = AddActionItem(EllesmereUI.L("+ Add Bar to Group"), 8, TbbStep("Add Buff Bar", false, function()
                         SelectNewBar(ns.AddTrackedBuffBar(gid))
                     end))
@@ -2833,6 +3099,116 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end
                 end
 
+                -- Compare Profiles: a group only the other profile has is a section
+                -- of its own (head with its name and the whole group's import, its
+                -- bars under it: the other profile's in its color with their own
+                -- import, this profile's dimmed); its bars are not listed again
+                -- with the other bars below.
+                local cmpNamed = {}
+                for _, g in ipairs(cmpPairs and cmpPairs.b.groups or {}) do cmpNamed[g.key] = g.own ~= nil end
+                -- grey words at a row's end
+                local function CmpEndText(row, lbl, text)
+                    local fs = row:CreateFontString(nil, "OVERLAY")
+                    fs:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                    fs:SetTextColor(0.65, 0.69, 0.71, 0.9)
+                    fs:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+                    fs:SetText(text)
+                    lbl:SetPoint("RIGHT", fs, "LEFT", -6, 0)
+                end
+                if cmpExtras then
+                    for _, e in ipairs(cmpExtras) do
+                        if e.group and type(e.key) == "string" then
+                            if mH > 4 then mH = mH + 4 end
+                            local imp = cmpImport and cmpImport(e.key, true)
+                            local head = CreateFrame("Frame", nil, inner)
+                            head:SetHeight(22)
+                            head:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                            head:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                            head:SetFrameLevel(menu:GetFrameLevel() + 2)
+                            local hLbl = head:CreateFontString(nil, "OVERLAY")
+                            hLbl:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                            hLbl:SetJustifyH("LEFT")
+                            hLbl:SetWordWrap(false); hLbl:SetMaxLines(1)
+                            hLbl:SetPoint("LEFT", head, "LEFT", 10, 0)
+                            local cc = EllesmereUI.COMPARE_RGB or { 1, 1, 1 }
+                            hLbl:SetText(cmpNamed[e.key] and EllesmereUI.CompareGroupLabel(e.group, cc[1], cc[2], cc[3]) or e.group)
+                            if e.style then
+                                local onImport = imp and function()
+                                    menu:Hide()
+                                    cmpImport(e.key)
+                                end or nil
+                                CmpPreview(head, e.key, e.text, onImport)
+                                e.style(head, hLbl, onImport)
+                            end
+                            mH = mH + 22
+                            for k in e.key:sub(3):gmatch("[^,]+") do
+                                local be, ai = byKey[k], aIdx[k]
+                                if be or ai then
+                                    local row = CreateFrame("Frame", nil, inner)
+                                    row:SetHeight(ITEM_H)
+                                    row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                                    row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                                    row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                                    local ico = row:CreateTexture(nil, "OVERLAY")
+                                    ico:SetSize(ITEM_H - 8, ITEM_H - 8)
+                                    ico:SetPoint("LEFT", row, "LEFT", 18, 0)
+                                    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                                    local lbl = row:CreateFontString(nil, "OVERLAY")
+                                    lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                                    lbl:SetJustifyH("LEFT")
+                                    lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                                    lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
+                                    lbl:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+                                    if be then
+                                        CmpDressBar(row, ico, lbl, be, k)
+                                    else
+                                        local b = t.bars[ai]
+                                        ico:SetTexture(ns._TBBBarIcon(b))
+                                        lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                                        lbl:SetText(ns._TBBCompareLabel(b))
+                                        ico:SetDesaturated(true)
+                                        ico:SetAlpha(0.5)
+                                        if cmpPairs then CmpEndText(row, lbl, cmpPairs.already) end
+                                    end
+                                    mH = mH + ITEM_H
+                                end
+                            end
+                        end
+                    end
+                end
+
+                -- Compare Profiles: a group of the other profile whose bars are all
+                -- here, grouped differently: one grey line that says so.
+                for _, g in ipairs(cmpPairs and cmpPairs.b.groups or {}) do
+                    if g.quiet then
+                        if mH > 4 then mH = mH + 4 end
+                        local row = CreateFrame("Frame", nil, inner)
+                        row:SetHeight(22)
+                        row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                        row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                        row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                        local lbl = row:CreateFontString(nil, "OVERLAY")
+                        lbl:SetFont(FONT_PATH, 10, GetCDMOptOutline())
+                        lbl:SetTextColor(0.65, 0.69, 0.71, 1)
+                        lbl:SetJustifyH("LEFT")
+                        lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                        lbl:SetPoint("LEFT", row, "LEFT", 10, 0)
+                        lbl:SetText(g.own and EllesmereUI.CompareGroupLabel(g.name, 0.65, 0.69, 0.71) or g.name)
+                        CmpEndText(row, lbl, cmpPairs.allBars)
+                        local tip = { g.name }
+                        for _, k in ipairs(g.keys) do
+                            local b = t.bars[aIdx[k] or 0]
+                            if b then tip[#tip + 1] = ns._TBBCompareLabel(b) end
+                        end
+                        row:EnableMouse(true)
+                        row:SetScript("OnEnter", function()
+                            EllesmereUI.ShowWidgetTooltip(row, table.concat(tip, "\n"), { justify = "LEFT", footer = cmpPairs.allWhy })
+                        end)
+                        row:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
+                        mH = mH + 22
+                    end
+                end
+
                 -- Independent bars (the section is the "make independent" zone)
                 local indepZone = { gid = 0, label = EllesmereUI.L("Independent"), frames = {} }
                 dropZones[#dropZones + 1] = indepZone
@@ -2847,6 +3223,42 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             indepZone.frames[#indepZone.frames + 1] = AddBarItem(idx, b, 8)
                         end
                     end
+                end
+
+                -- Compare Profiles: the other profile's bars missing here (groups and
+                -- the bars they hold are listed above)
+                for _, e in ipairs(cmpExtras or {}) do
+                  if not e.group and not cmpInGroup[e.key] then
+                    local imp = cmpImport and e.key and cmpImport(e.key, true)
+                    local row = CreateFrame("Frame", nil, inner)
+                    row:SetHeight(ITEM_H)
+                    row:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH)
+                    row:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH)
+                    row:SetFrameLevel(menu:GetFrameLevel() + 2)
+                    local lbl = row:CreateFontString(nil, "OVERLAY")
+                    lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                    lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA * 0.4)
+                    lbl:SetJustifyH("LEFT")
+                    lbl:SetWordWrap(false); lbl:SetMaxLines(1)
+                    -- laid out as a bar row (indent 8): B's bar icon, slightly darkened
+                    local ico = row:CreateTexture(nil, "OVERLAY")
+                    ico:SetSize(ITEM_H - 8, ITEM_H - 8)
+                    ico:SetPoint("LEFT", row, "LEFT", 18, 0)
+                    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    ico:SetTexture(e.icon or 134400)
+                    ico:SetVertexColor(0.6, 0.6, 0.6)
+                    lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
+                    lbl:SetText(e.text)
+                    if e.style then
+                        local onImport = imp and function()
+                            menu:Hide()
+                            cmpImport(e.key)
+                        end or nil
+                        if e.key then CmpPreview(row, e.key, e.text, onImport) end
+                        e.style(row, lbl, onImport)
+                    end
+                    mH = mH + ITEM_H
+                  end
                 end
 
                 -- Divider + creation actions
@@ -2955,19 +3367,32 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             -- Keep the label current when settings refresh in place (e.g. a group rename commits without a full page rebuild).
             EllesmereUI.RegisterWidgetRefresh(UpdateDDLabel)
 
-            _tbbDDBtn = ddBtn
+            if not hidden then
+                _tbbDDBtn = ddBtn
+                -- Compare Profiles closes the menu when its notes go stale (built on every open).
+                ddBtn._invalidateMenu = function() if ddMenu then ddMenu:Hide() end end
+                ddBtn._compareMenuOpen = function() return ddMenu ~= nil and ddMenu:IsShown() end
+                if EllesmereUI.CompareTrackMenu then
+                    EllesmereUI.CompareTrackMenu(ddBtn, "EllesmereUICooldownManager", PAGE_BUFF_BARS)
+                end
+            end
             return ddBtn
         end
 
         -- No content header: preview lives in the popout panel docked to the left of the
         -- options window (RefreshTBBPopout); wire its click-to-scroll overlays to this build's rows.
-        EllesmereUI:ClearContentHeader()
-        _tbbNavigateFn = NavigateToSetting
+        if not hidden then
+            EllesmereUI:ClearContentHeader()
+            _tbbNavigateFn = NavigateToSetting
+            -- the banner of Compare Profiles' preview covers the page's top
+            if EllesmereUI.ComparePreviewTop then y = y - EllesmereUI.ComparePreviewTop() end
+        end
 
         -------------------------------------------------------------------
         --  ACTION CARDS + PRESET STYLE (top of scrollable settings; shown in both bar and group mode)
         -------------------------------------------------------------------
-        do
+        -- No setting among them: a hidden build would only leave their frames behind.
+        if not hidden then
             -- The third card broadcasts the selected bar to every other spec, then flips to
             -- "Remove Bar from All Specs" (the inverse); dimmed unless a preset/custom-buff bar is selected.
             local _selForBroadcast = (not _tbbSelectedGroup) and SelectedTBB() or nil
@@ -3492,15 +3917,27 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             y = y - PR_ROW_H - 14
 
             -- Currently Editing: centered label + the bar/group management dropdown, between the preset panel and the settings sections.
-            local ceLbl = EllesmereUI.MakeFont(parent, 12, nil, 1, 1, 1, 0.85)
-            PP.Point(ceLbl, "TOP", parent, "TOP", 0, y)
+            -- One frame for both: a search or a row filter moves them together,
+            -- and Compare's Only differences keeps it (_cmpKeep).
+            local ceRow = CreateFrame("Frame", nil, parent)
+            PP.Size(ceRow, parent:GetWidth(), 16 + 6 + 34 + 14)
+            PP.Point(ceRow, "TOPLEFT", parent, "TOPLEFT", 0, y)
+            ceRow._cmpKeep = true
+            local ceLbl = EllesmereUI.MakeFont(ceRow, 12, nil, 1, 1, 1, 0.85)
+            PP.Point(ceLbl, "TOP", ceRow, "TOP", 0, 0)
             ceLbl:SetText(EllesmereUI.L("Currently Editing:"))
             ceLbl:SetJustifyH("CENTER")
-            y = y - 16 - 6
 
-            local mgmtDD = BuildManagementDropdown(parent)
-            PP.Point(mgmtDD, "TOP", parent, "TOP", 0, y)
-            y = y - 34 - 14
+            local mgmtDD = BuildManagementDropdown(ceRow)
+            PP.Point(mgmtDD, "TOP", ceRow, "TOP", 0, -16 - 6)
+            mgmtDD._cmpUsable = ceRow   -- stays in use during Compare Profiles' preview
+            y = y - 16 - 6 - 34 - 14
+        end
+
+        -- Hold to Peek at an entry the other profile lacks: no settings of this one
+        if not hidden and EllesmereUI.ComparePeekNote and EllesmereUI.ComparePeekNote(parent, y - 40) then
+            HideTBBPopout()
+            return math.abs(y) + 80
         end
 
         -------------------------------------------------------------------
@@ -3508,6 +3945,16 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         -------------------------------------------------------------------
         if _tbbSelectedGroup then
             local gid = _tbbSelectedGroup
+            -- Rows read the selection live: Compare reads B's group with the
+            -- same bars, whose id may differ (_TBBCompareVariants), and so does a
+            -- page a peek built. Everything else is the group the row was built
+            -- for: a typed name commits on focus loss, after a click on another
+            -- group has moved the selection.
+            local function G()
+                local other = EllesmereUI._cdmCompareSpecProfiles
+                    or (EllesmereUI.ComparePeeking and EllesmereUI.ComparePeeking())
+                return other and _tbbSelectedGroup or gid
+            end
             parent._showRowDivider = true
             parent._tbbClickTargets = nil
 
@@ -3515,9 +3962,9 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             -- The group's mover: a global group's TBBG_ element, else its anchor
             -- bar's (nil while no member is enabled: the click then does nothing).
             EllesmereUI.BuildSectionUnlockJump(hdr, { key = function()
-                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid)
+                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G())
                 if gk then return "TBBG_" .. gk end
-                local ai = ns.TBBGroupAnchorIndex(gid)
+                local ai = ns.TBBGroupAnchorIndex(G())
                 return ai and ("TBB_" .. ai) or nil
             end })
 
@@ -3526,7 +3973,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 { type = "dropdown", text = "Grow Direction",
                   values = { DOWN = "Down", UP = "Up", LEFT = "Left", RIGHT = "Right" },
                   order = { "DOWN", "UP", "LEFT", "RIGHT" },
-                  getValue = function() return ns.TBBGroupGrow(gid) end,
+                  getValue = function() return ns.TBBGroupGrow(G()) end,
                   setValue = function(v)
                       ns.TBBSetGroupGrow(gid, v)
                       ns.BuildTrackedBuffBars()
@@ -3535,7 +3982,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                       EllesmereUI:RefreshPage()
                   end },
                 { type = "slider", pixel = true, text = "Bar Spacing", min = -2, max = 20, step = 1,
-                  getValue = function() return ns.TBBGroupSpacing(gid) end,
+                  getValue = function() return ns.TBBGroupSpacing(G()) end,
                   setValue = function(v)
                       ns.TBBSetGroupSpacing(gid, v)
                       ns.BuildTrackedBuffBars()
@@ -3551,7 +3998,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   inputStyle = "popup",
                   placeholder = EllesmereUI.L("Group") .. " " .. gid,
                   getValue = function()
-                      return (ns.TBBGroupName and ns.TBBGroupName(gid)) or ""
+                      return (ns.TBBGroupName and ns.TBBGroupName(G())) or ""
                   end,
                   setValue = function(text)
                       if ns.TBBSetGroupName then ns.TBBSetGroupName(gid, text) end
@@ -3561,7 +4008,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                   end },
                 { type = "toggle", text = "Auto-Add New to This Group",
                   tooltip = "Adds a bar for every spell in Blizzard's Tracked Bars, including new ones.",
-                  getValue = function() return ns.TBBGroupAutoAdd and ns.TBBGroupAutoAdd(gid) or false end,
+                  cmpNoImport = "Cannot be imported: set it by hand",
+                  getValue = function() return ns.TBBGroupAutoAdd and ns.TBBGroupAutoAdd(G()) or false end,
                   setValue = function(v)
                       if not ns.TBBSetGroupAutoAdd then return end
                       ns.TBBSetGroupAutoAdd(gid, v)
@@ -3574,16 +4022,17 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             );  y = y - h
 
             -- Global Group | Shift Elements If No Bars
-            local function GlobalEntry()
-                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid)
+            local function GlobalEntry(g)
+                local gk = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(g or G())
                 return gk and ns.TBBGlobalGroup and ns.TBBGlobalGroup(gk) or nil
             end
             local shiftRow
             shiftRow, h = W:DualRow(parent, y,
                 { type = "toggle", text = "Global Group",
                   tooltip = "Shares name, layout and position across all specs.",
+                  cmpNoImport = "Cannot be imported: set it by hand",
                   getValue = function()
-                      return (ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid) ~= nil) or false
+                      return (ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(G()) ~= nil) or false
                   end,
                   setValue = function(v)
                       if not ns.TBBSetGroupGlobal then return end
@@ -3602,7 +4051,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                       return (e and e.shiftNoBar) or "None"
                   end,
                   setValue = function(v)
-                      local e = GlobalEntry()
+                      local e = GlobalEntry(gid)
                       if not e then return end
                       if v == "Up" or v == "Down" then
                           e.shiftNoBar = v
@@ -3626,7 +4075,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                               return (e and e.shiftNoBarExtraY) or 0
                           end,
                           set = function(v)
-                              local e = GlobalEntry()
+                              local e = GlobalEntry(gid)
                               if not e then return end
                               e.shiftNoBarExtraY = (v ~= 0) and v or nil
                               ns.BuildTrackedBuffBars()
@@ -3644,9 +4093,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
             end
 
             -- Ensure bar frames exist before showing placeholders
-            ns.BuildTrackedBuffBars()
-            UpdateTBBPlaceholder()
-            RefreshTBBPopout()
+            if not hidden then
+                Live(function() ns.BuildTrackedBuffBars(); UpdateTBBPlaceholder() end)
+                RefreshTBBPopout()
+            end
             return math.abs(y)
         end
 
@@ -3654,7 +4104,12 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         --  Scrollable settings (bar mode)
         -------------------------------------------------------------------
         if not SelectedTBB() then
-            HideTBBPlaceholder()
+            -- The rebuild hides bars an earlier build left (a peek at a
+            -- profile with bars this one lacks).
+            if not hidden then
+                Live(ns.BuildTrackedBuffBars)
+                HideTBBPlaceholder()
+            end
             return math.abs(y)
         end
 
@@ -4480,14 +4935,17 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         do
             local rgn = chargeHashRow._rightRegion
             if rgn._control then rgn._control:Hide() end
+            local function SmoothOn(k)
+                local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
+                if not s or s[k] == nil then return SMOOTH_DEFAULT[k] end
+                return s[k] == true
+            end
+            -- Compare Profiles reads the boxes, frameless pass included.
+            EllesmereUI.CompareCheckItems(rgn, "Smooth Bars", SMOOTH_ITEMS, SmoothOn)
             local cbDD, cbDDRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 rgn, 210, rgn:GetFrameLevel() + 2,
                 SMOOTH_ITEMS,
-                function(k)
-                    local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
-                    if not s or s[k] == nil then return SMOOTH_DEFAULT[k] end
-                    return s[k] == true
-                end,
+                SmoothOn,
                 function(k, v)
                     local s = ns.GetTBBSmoothSettings and ns.GetTBBSmoothSettings()
                     if s then s[k] = v and true or false end
@@ -5037,7 +5495,8 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
               tooltip = "Comma-separated stack counts, or all for every stack." }
         );  y = y - h
         -- Inline slider on Enable Max Stacks toggle (same as inline swatch positioning)
-        do
+        -- Live only: the slider core makes frames on the row (no setting row of its own).
+        if not hidden then
             local rgn = maxStacksRow._leftRegion
             local ctrl = rgn._control
             local SL = EllesmereUI.SL or {}
@@ -5110,8 +5569,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 EllesmereUI.SL_INPUT_B or 0.08,
                 (EllesmereUI.SL_INPUT_A or 0.5) + (EllesmereUI.MW_INPUT_ALPHA_BOOST or 0.15))
             -- Border matching slider input box (rounded, as its value box is)
-            EllesmereUI.MakeRoundedBorder(box, EllesmereUI.BORDER_R, EllesmereUI.BORDER_G,
-                EllesmereUI.BORDER_B, EllesmereUI.SL_INPUT_BRD_A, bg)
+            if not hidden then
+                EllesmereUI.MakeRoundedBorder(box, EllesmereUI.BORDER_R, EllesmereUI.BORDER_G,
+                    EllesmereUI.BORDER_B, EllesmereUI.SL_INPUT_BRD_A, bg)
+            end
 
             box:SetScript("OnEnterPressed", function(self)
                 self:ClearFocus()
@@ -5212,7 +5673,49 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 tip = StackThreshHelpTip(),
                 disabled = function() local bd = SelectedTBB(); return not (bd and bd.stackThresholdEnabled) end,
                 disabledTooltip = "Stack Threshold",
+                -- Compare Profiles: the editor's switch; its list is below
+                cmpRows = { { type = "toggle", label = "Use Multiple Thresholds",
+                    get = function() local bd = SelectedTBB(); return bd and bd.stackThresholdMulti or false end } },
             })
+            -- Compare Profiles: the editor's stops while they drive the bar,
+            -- one element per stack count
+            EllesmereUI.CompareItems(rgn, "Stack Thresholds", function()
+                local bd, out = SelectedTBB(), {}
+                if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then return out end
+                for _, e in ipairs(type(bd.stackThresholds) == "table" and bd.stackThresholds or {}) do
+                    local v = tonumber(e.value)
+                    if v then
+                        out[#out + 1] = { key = v, text = EllesmereUI.Lf("%1$d Stacks", v), value = e,
+                            chip = string.format("#%02x%02x%02x", (e.r or 0) * 255 + 0.5, (e.g or 0) * 255 + 0.5, (e.b or 0) * 255 + 0.5) }
+                    end
+                end
+                return out
+            end, function(v, e)
+                -- an import replaces the stop of that stack count (nil: removes it)
+                local bd = SelectedTBB()
+                if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then return end
+                local list = type(bd.stackThresholds) == "table" and bd.stackThresholds or {}
+                bd.stackThresholds = list
+                for i = #list, 1, -1 do
+                    if tonumber(list[i].value) == v then table.remove(list, i) end
+                end
+                if e and #list < STACK_THRESH_MAX then
+                    list[#list + 1] = e
+                    SortStackThresholds(list)
+                end
+                RefreshTBB()
+            end, function(v)
+                -- the stops drive the bar only with both switches on
+                local bd = SelectedTBB()
+                if not (bd and bd.stackThresholdEnabled and bd.stackThresholdMulti) then
+                    return "Turn on Use Multiple Thresholds first"
+                end
+                -- a full list takes only a stop of a stack count it already has
+                local list = type(bd.stackThresholds) == "table" and bd.stackThresholds or {}
+                if #list < STACK_THRESH_MAX then return end
+                for _, e in ipairs(list) do if tonumber(e.value) == v then return end end
+                return "Maximum of 5 thresholds."
+            end)
 
             local threshSwatch, updateThreshSwatch = EllesmereUI.BuildColorSwatch(
                 rgn, threshRow:GetFrameLevel() + 3,
@@ -5265,9 +5768,10 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         }
 
         -- Ensure bar frames exist before showing placeholders
-        ns.BuildTrackedBuffBars()
-        UpdateTBBPlaceholder()
-        RefreshTBBPopout()
+        if not hidden then
+            Live(function() ns.BuildTrackedBuffBars(); UpdateTBBPlaceholder() end)
+            RefreshTBBPopout()
+        end
         return math.abs(y)
     end
 

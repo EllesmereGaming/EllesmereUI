@@ -323,7 +323,9 @@ local function ScanForQuestItem()
                     local listed
                     if ns.UseCustomTracker() and not info.isTask then
                         list = list or EQT.CustomQuests()
-                        listed = tContains(list, info.questID)
+                        -- With every quest listed, the tracked ones still come first.
+                        listed = tContains(list, info.questID) and (not Cfg("customShowAllQuests")
+                            or C_QuestLog.GetQuestWatchType(info.questID) ~= nil)
                     else
                         listed = C_QuestLog.GetQuestWatchType(info.questID) ~= nil
                     end

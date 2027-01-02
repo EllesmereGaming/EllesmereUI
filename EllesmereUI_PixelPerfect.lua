@@ -559,23 +559,28 @@ do
     --  no later snap can skip it as unchanged, and PP.ResnapAllBorders re-snaps it wholesale.
     function PP._pendingSnapOnShow(container)
         local frame = container._pendingSnap
+        -- (each removal under pcall: refused like the arming below; the handler then
+        -- stays and returns here at every show)
         if not frame then
-            container:SetScript("OnShow", nil)
+            pcall(container.SetScript, container, "OnShow", nil)
             return
         end
         local pok, pes = pcall(frame.GetEffectiveScale, frame)
         -- Still collapsed (shown inside a hidden/zero-scale ancestor): stay armed for the next show.
         if not pok or not pes or pes < 0.1 then return end
         container._pendingSnap = nil
-        container:SetScript("OnShow", nil)
+        pcall(container.SetScript, container, "OnShow", nil)
         local bd = _ppBorderData[frame]
         SnapBorderTextures(container, frame, bd and bd.borderSize or 1)
     end
 
     function PP.ArmPendingSnap(container, frame)
         if container._pendingSnap then return end
-        container._pendingSnap = frame
-        container:SetScript("OnShow", PP._pendingSnapOnShow)
+        -- The game refuses scripts on a border inside an aura button that has shown a
+        -- secret aura, also after the match. The two nets above re-snap that one.
+        if pcall(container.SetScript, container, "OnShow", PP._pendingSnapOnShow) then
+            container._pendingSnap = frame
+        end
     end
 
     ---------------------------------------------------------------------------

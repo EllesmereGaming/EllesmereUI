@@ -188,8 +188,10 @@ end
 --- The currently-ACTIVE conditional group per the ladder, or nil. Second
 --- return: the id of the condition that made it active (an EllesmereUI.CONDITIONS
 --- id: the Buff and Debuff Manager lock tooltip names what to leave).
-function EllesmereUI.Conditions_ActiveGroup()
-    local groups = EllesmereUI.Conditions_GetGroups()
+--- groups (optional): another profile's group list (Compare Profiles); the
+--- ladder is the same, the Dark Mode tier reads whatever db.profile holds.
+function EllesmereUI.Conditions_ActiveGroup(groups)
+    groups = groups or EllesmereUI.Conditions_GetGroups()
     if not groups or #groups == 0 then return nil end
     -- Tier 1: keybind toggles (explicit user action).
     for _, g in ipairs(groups) do

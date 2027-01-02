@@ -404,13 +404,16 @@ function ns.ERB_BuildGCDBarPage(pageName, parent, yOffset)
           setValue = function(v) local p = DB(); if not p then return end; p.gcdBar.bgA = v / 100; RefreshGCD() end }
     );  y = y - h
     -- Background color swatch on the Background slider (right region)
+    local bgColorGet = function() local p = DB(); return (p and p.gcdBar.bgR or 0), (p and p.gcdBar.bgG or 0), (p and p.gcdBar.bgB or 0) end
+    local bgColorSet = function(r, g, b) local p = DB(); if not p then return end; p.gcdBar.bgR, p.gcdBar.bgG, p.gcdBar.bgB = r, g, b; RefreshGCD() end
+    EllesmereUI.PrebuildSwatchCapture(colorRow._rightRegion, bgColorGet, bgColorSet)
     if not EllesmereUI._prebuilding then
         local rgn = colorRow._rightRegion
         local ctrl = rgn._control
         local bgSwatch, bgUpdateSwatch = EllesmereUI.BuildColorSwatch(
             rgn, colorRow:GetFrameLevel() + 3,
-            function() local p = DB(); return (p and p.gcdBar.bgR or 0), (p and p.gcdBar.bgG or 0), (p and p.gcdBar.bgB or 0) end,
-            function(r, g, b) local p = DB(); if not p then return end; p.gcdBar.bgR, p.gcdBar.bgG, p.gcdBar.bgB = r, g, b; RefreshGCD() end,
+            bgColorGet,
+            bgColorSet,
             nil, EllesmereUI.INLINE_SWATCH_SIZE)
         PP.Point(bgSwatch, "RIGHT", ctrl, "LEFT", -8, 0)
         local function UpdateBgSwatch()

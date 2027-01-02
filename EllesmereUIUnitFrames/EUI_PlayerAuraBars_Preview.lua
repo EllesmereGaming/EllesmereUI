@@ -1481,5 +1481,10 @@ PAB_MaybeRefreshPreview = function(kind, id)
     RenderPreviewIcons(activePreview.box, activePreview.icons, isBuff, cfg, activePreview.fontPath, activePreview.pool)
 end
 SetMaybeRefreshPreview(PAB_MaybeRefreshPreview)
+-- The open preview box alone, for Compare Profiles' peek (EUI_UnitFrames_Options.lua).
+function ns.PAB_RepaintPreview()
+    local pv = activePreview
+    if pv then PAB_MaybeRefreshPreview(pv.kind, pv.id) end
+end
 
 I.broken = false

@@ -617,7 +617,7 @@ do
     -- The bags' food into found, [itemID] = count. An item whose data has not
     -- loaded is asked for and left out until its answer.
     local function Scan(found, name, drink)
-        for bag = 0, NUM_BAG_SLOTS do
+        for bag = 0, Enum.BagIndex.ReagentBag do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local id = C_Container.GetContainerItemID(bag, slot)
                 if id and not pending[id] then
