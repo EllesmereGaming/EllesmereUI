@@ -141,6 +141,8 @@ function Themes.IsTheme(id) return THEMES[id] ~= nil end
 --  off path cannot restore a mixed state (Unit Frames sets every unit, Raid
 --  Frames puts back its stash or "class"), so the keys are banked and
 --  restored raw. add(table, path from the profile root or nil, key).
+--  The options undo of a Dark Mode tick keeps the same keys (Themes.DARK,
+--  EUI_Appearance_Bars.lua).
 -------------------------------------------------------------------------------
 local DARK_UNITS = { "player", "target", "focus", "targettarget", "focustarget", "pet", "boss" }
 local DARK = {
@@ -183,6 +185,7 @@ local DARK = {
         end,
     },
 }
+Themes.DARK = DARK
 
 -------------------------------------------------------------------------------
 --  One operation's view (a switch, a reset, a state read): the captured set,
