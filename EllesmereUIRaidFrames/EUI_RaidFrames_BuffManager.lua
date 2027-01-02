@@ -3912,6 +3912,7 @@ BM_BuildIndicatorSettings = function(leftFrame, sy, ind, fontPath, ReloadAndUpda
                 title = "Max Icons",
                 rows = {
                     { type="slider", label="Max Icons", min=0, max=40, step=1,
+                      tooltip="Counts active buffs. With Custom Order, it counts the first buffs in your order instead if Icons Per Row is lower or Anchor To is used.",
                       get=function() return ind.maxIcons or 0 end,
                       set=function(v)
                           ind.maxIcons = (v and v > 0) and v or nil
@@ -3933,15 +3934,20 @@ BM_BuildIndicatorSettings = function(leftFrame, sy, ind, fontPath, ReloadAndUpda
                 local g = root.growDirection or "RIGHT"
                 return g == "UP" or g == "DOWN"
             end
+            local function OffsetTip()
+                return Anchored() and "An anchored indicator can only be moved further away." or nil
+            end
             EllesmereUI.BuildInlineCog(rgn, {
                 title = "Position Offset",
                 rows = {
                     { type="slider", label="Offset X", min=-50, max=50, step=1,
+                      tooltip=OffsetTip,
                       disabled=function() return AnchorRunVertical() == true end,
                       disabledTooltip="A Horizontally Growing Anchor Target",
                       get=function() return ind.offsetX or 0 end,
                       set=function(v) ind.offsetX = v; ReloadAndUpdate() end },
                     { type="slider", label="Offset Y", min=-50, max=50, step=1,
+                      tooltip=OffsetTip,
                       disabled=function() return AnchorRunVertical() == false end,
                       disabledTooltip="A Vertically Growing Anchor Target",
                       get=function() return ind.offsetY or 0 end,
