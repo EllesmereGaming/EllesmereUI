@@ -434,16 +434,16 @@ ns._scaledPartyProxy = setmetatable({}, { __index = function(_, key)
     return val
 end })
 
--- Compare Profiles has the default values live, as Default Editing Mode does. While a
--- spec's or condition's own Debuff Manager is set aside for it (_ERF_DMTipHold), the
--- debuffs on the frames keep the spec's overrides of the settings beside the manager
--- too: an aura button cannot be restyled while auras are secret, so a pull would leave
--- the default ones on it. ns._heldRF: those values, nil otherwise.
+-- Default Editing Mode (the options window) and Compare Profiles have the default
+-- values live, editing another spec's or condition's override has that one's. The
+-- debuffs on the frames keep the overrides of the current spec or condition meanwhile:
+-- an aura button cannot be restyled while auras are secret, so a pull would leave the
+-- other ones on it. ns._heldRF: those values, nil otherwise.
 do
     local F = "EllesmereUIRaidFrames"
-    local MORE = { hideLustDebuff = true, dispelIconBorderSize = true }
+    local MORE = { hideLustDebuff = true, showDispelIcons = true }
     local function IsDebuffKey(key)
-        return MORE[key] or key:find("^debuff") ~= nil or key:find("^dispelColor") ~= nil
+        return MORE[key] or key:find("^debuff") ~= nil or key:find("^dispel") ~= nil
     end
 
     -- Does the current spec or the applied condition hold this key itself? A key only
@@ -457,24 +457,52 @@ do
         return false
     end
 
-    -- Read anew by every containers reload while comparing (RFC_ReloadAll). A comparison
-    -- a pull ended: kept to the end of the fight, the live values come back only then.
+    -- Read anew by every containers reload while other values are live (RFC_ReloadAll).
+    -- Ended by a pull: kept to the end of the fight, the live values come back only then.
+    local flat   -- _heldRF by full key
     function ns.RF_HeldSync()
-        if not EllesmereUI._soDmHeld then
-            if ns._heldRF and not InCombatLockdown() then ns._heldRF = nil end
-            return
+        local session = EllesmereUI.SpecOverrides_EditSessionInfo()
+        if not (EllesmereUI._soDmHeld or EllesmereUI.SpecOverrides_ViewActive()) then
+            if ns._heldRF and InCombatLockdown() then return end
+            if not session then ns._heldRF, flat = nil, nil; return end
         end
         local own
         for fkey, v in pairs(EllesmereUI.SpecOverrides_PeekEffectiveValues(F) or {}) do
             local path = fkey:match("^[^\31]+\31(.+)$")
             local top = path and path:match("^[^\30]+"):gsub("^party_", "")
-            if top and IsDebuffKey(top) and Owned(path) then
-                own = own or {}
-                own[fkey] = v
+            if top and IsDebuffKey(top) then
+                local hold
+                if session then hold = EllesmereUI.SpecOverrides_SessionCovers(fkey, v) else hold = Owned(path) end
+                if hold then
+                    own = own or {}
+                    own[fkey] = v
+                end
             end
         end
+        flat = own
         ns._heldRF = own and ns.RF_OverlayTable(own) or nil
     end
+
+    -- The core calls it a frame after an override came or went with the window open.
+    _G._ERF_HeldSync = function()
+        if InCombatLockdown() then
+            if ns._heldRF then ns._rfcLiftDirty = true end
+            return
+        end
+        local old = flat or {}
+        ns.RF_HeldSync()
+        local now, same = flat or {}, true
+        for k, v in pairs(old) do same = same and now[k] == v end
+        for k, v in pairs(now) do same = same and old[k] == v end
+        if not same then ns.RFC_ReloadAll() end
+    end
+
+    -- Closing the window refreshes the frames only where a live value changed. An override
+    -- removed right before (_ERF_HeldSync not yet called) changes none, so what is still
+    -- held is let go here.
+    EllesmereUI:RegisterOnHide(function()
+        if ns._heldRF then C_Timer.After(0, _G._ERF_HeldSync) end
+    end)
 
     -- found, value: what the held values give for key (party: the party view's rules).
     local function Held(key, party)
