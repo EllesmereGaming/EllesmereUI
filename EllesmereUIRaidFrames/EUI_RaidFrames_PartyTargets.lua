@@ -934,6 +934,7 @@ end
 -- the real frames' visuals and with their size, side, offsets and colors. Plain frames, built the
 -- first time a preview shows them; ns.PT_PreviewSpec measures them and the room they need.
 PT.pv, PT.pvSpec = {}, {}
+ns._PT_pvFrames = PT.pv   -- read only: Click to Edit Anything offers them while a preview is up
 PT.PV = {
     { name = "Gnoll Brute", hp = 72, re = 2 },
     { name = "Kobold Miner", hp = 100, re = 4 },
