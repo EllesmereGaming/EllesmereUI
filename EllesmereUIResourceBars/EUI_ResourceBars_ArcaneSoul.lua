@@ -1,6 +1,7 @@
 if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_ClientGate.lua)
 -- EUI_ResourceBars_ArcaneSoul.lua
--- 12.1 ONLY: engine-slot driver for the Sunfury Arcane Mage "Arcane Soul" callout.
+-- 12.1 ONLY: engine-slot driver for the Sunfury Mage "Memory of Al'ar" window
+-- callouts -- Arcane Soul for Arcane, Hyperthermia for Fire.
 --
 -- Arcane Soul (451038) is a fixed 4s buff granted the instant Arcane Surge
 -- (buff 365362) ends -- but Surge's own length is NOT fixed: Savor the Moment adds
@@ -8,8 +9,10 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- secret value the moment you pull. Predicting the window from the CAST (what
 -- the reference helper addons do) is therefore wrong by up to 2.4s.
 --
--- So this tracks the LIVE Arcane Surge buff, whose remaining duration already
--- carries the sphere bonus -- and never reads it. Two hidden one-slot aura
+-- Fire tracks the live Combustion aura (190319), then the Hyperthermia aura
+-- (383874). Neither countdown depends on predicting Combustion's duration.
+--
+-- Hidden one-slot aura
 -- containers on the player (includeSpellIDs -- helpful-on-self passes the
 -- identity gate regardless of secrecy) whose slot subtrees ARE the display:
 -- the button shows only while its aura is up, and a bound FontString renders
@@ -17,17 +20,20 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 -- restricted content, and zero Lua per frame -- no OnUpdate, no polling, no
 -- duration ever crossing into Lua.
 --
--- Two containers rather than one two-slot container: AddAuraSlot has no
--- per-slot layout override, so a shared container would lay the slots out
--- side by side. The buffs can never overlap, so both slot buttons simply
--- SetAllPoints the one movable proxy (the EbonMight121-proven shape) and only
--- ever one of them is visible.
+-- Both variants have countdown and window phases and share the settings
+-- (profile.arcaneSoul), the one movable proxy, the mover, the sample and the
+-- live preview: the specs are exclusive, so at most one variant ever runs.
+-- One container per phase rather than one multi-slot container: AddAuraSlot
+-- has no per-slot layout override, so a shared container would lay the slots
+-- out side by side. Each phase's container hangs off a plain host frame of
+-- ours filling the proxy (the EbonMight121-proven shape, one level down), and
+-- a phase the gate does not want hides by hiding its host.
 --
 -- Everything the display does beyond "show remaining" is a formatter
 -- breakpoint, because the subtree is denied to addon code after creation:
 -- the "hide until the last N seconds" rule is an empty format above the
 -- threshold, the GCD counter is a components div by the GCD length, and the
--- final-Barrage "LAST" is a literal band below one GCD. Colors ride a Step
+-- final-cast "LAST" is a literal band below one GCD. Colors ride a Step
 -- ColorCurve on the same registration, which doubles as the belt-and-braces
 -- hide (alpha 0 above the threshold) if the empty format is ever rejected.
 
@@ -47,21 +53,55 @@ local AKWorker = EllesmereUI.AuraKit.NewBuildWorker()
 local SURGE_CAST_ID   = 365350  -- Arcane Surge, the castable ability
 local SURGE_AURA_ID   = 365362  -- Arcane Surge, the buff it applies
 local SOUL_AURA_ID    = 451038  -- Arcane Soul (fixed 4s, granted when Surge ends)
+-- Combustion is one id for cast and buff. Hyperthermia is the buff Memory of
+-- Al'ar grants when it ends; the Hyperthermia talent's own random procs land
+-- the same buff id, so those windows show too (Pyroblast is free then as well).
+local COMBUST_ID      = 190319  -- Combustion, cast and buff
+local HYPER_AURA_ID   = 383874  -- Hyperthermia (fixed 4s from Memory of Al'ar)
 local ARCANE_SPEC_ID  = 62
+local FIRE_SPEC_ID    = 63
 local SUNFURY_TREE_ID = 39      -- C_ClassTalents.GetActiveHeroTalentSpec()
 local GCD_SPELL_ID    = EllesmereUI.GCD_SPELL
 local STYLE_KEY       = "erb:arcsoul121"
 local UNLOCK_KEY      = "EUI_ArcaneSoul"
--- WoW Forever has no Arcane spec or Sunfury: the helper stays off there.
+-- WoW Forever has no Arcane or Fire spec of this shape, nor Sunfury: off there.
 local FOREVER         = EllesmereUI.IS_FOREVER == true
 
 local DEFAULT_POS = { point = "CENTER", relPoint = "CENTER", x = 0, y = -150 }
 
--- proxy, built, queued, gcdLen, dirty, fsErr, ev/evCast, sample/sampleHost,
--- class; ph[phase] = { container, btn, fs, stamp }; options live preview:
--- demo (driver), demoOwner/demoPending (page watcher), demoApplied/demoCombat/
--- demoEv (SyncDemo)
-local S = { ph = { surge = {}, soul = {} } }
+-- The two Sunfury specs share profile.arcaneSoul settings.
+local VARIANTS = {
+    arcane = {
+        key = "arcane", specID = ARCANE_SPEC_ID,
+        enabledKey = "enabled",
+        title = "Arcane Soul", preCount = "Soul in %d", preTenths = "Soul in %.1f",
+    },
+    fire = {
+        key = "fire", specID = FIRE_SPEC_ID,
+        enabledKey = "fireEnabled",
+        title = "Hyperthermia", preCount = "Hyper in %d", preTenths = "Hyper in %.1f",
+    },
+}
+local VARIANT_ORDER = { VARIANTS.arcane, VARIANTS.fire }
+-- The casts worth re-reading the GCD length at (GCD mode's one combat event).
+local CAST_IDS = { [SURGE_CAST_ID] = true, [COMBUST_ID] = true }
+
+-- proxy, queued, buildErr, gcdLen, dirty, fsErr, ev/evCast, sample/sampleHost,
+-- class; ph[phase] = { variant, kind, include, host, container, btn, fs,
+-- stamp }; options preview: demo (driver), demoOwner (page watcher),
+-- demoApplied/demoCombat/demoEv (SyncDemo)
+local S = {
+    ph = {
+        surge   = { variant = VARIANTS.arcane, kind = "pre",
+                    include = { [SURGE_AURA_ID] = true, [SURGE_CAST_ID] = true } },
+        soul    = { variant = VARIANTS.arcane, kind = "win",
+                    include = { [SOUL_AURA_ID] = true } },
+        combust = { variant = VARIANTS.fire, kind = "pre",
+                    include = { [COMBUST_ID] = true } },
+        hyper   = { variant = VARIANTS.fire, kind = "win",
+                    include = { [HYPER_AURA_ID] = true } },
+    },
+}
 S.class = select(2, UnitClass("player"))
 
 -------------------------------------------------------------------------------
@@ -75,18 +115,30 @@ local function P()
     return p and p.arcaneSoul or nil
 end
 
+local function VariantEnabled(v)
+    local p = P()
+    return (p and p[v.enabledKey]) and true or false
+end
+
+local function AnyEnabled()
+    for i = 1, #VARIANT_ORDER do
+        if VariantEnabled(VARIANT_ORDER[i]) then return true end
+    end
+    return false
+end
+
 -- countMode is one stored key so the options page keeps one dropdown, but the
 -- two phases resolve their display independently:
 --   "seconds"    -> tenths of a second in both phases
---   "gcd"        -> whole GCDs in both (Barrage count + LAST inside Soul)
---   "secondsGcd" -> tenths counting down to the window, Barrage count inside it
--- Counting GCDs before the window opens and counting Barrages inside it are
+--   "gcd"        -> whole GCDs in both (cast count + LAST inside the window)
+--   "secondsGcd" -> tenths counting down to the window, cast count inside it
+-- Counting GCDs before the window opens and counting casts inside it are
 -- different questions, so they are separately answerable.
-local function PhaseMode(phase)
+local function PhaseMode(kind)
     local p = P()
     local m = p and p.countMode
     if m == "gcd" then return "gcd" end
-    if m == "secondsGcd" then return (phase == "soul") and "gcd" or "seconds" end
+    if m == "secondsGcd" then return (kind == "win") and "gcd" or "seconds" end
     return "seconds"
 end
 
@@ -98,8 +150,8 @@ local function NeedsGcd()
     return m == "gcd" or m == "secondsGcd"
 end
 
--- Seconds of Arcane Surge left at which "Soul in" starts showing. Floor 1,
--- never 0: a 0 threshold would collide with the tenths breakpoint at 0.
+-- Seconds of the ending buff left at which the countdown starts showing.
+-- Floor 1, never 0: a 0 threshold would collide with the tenths breakpoint at 0.
 local function Thr()
     local p = P()
     local v = tonumber(p and p.threshold) or 5
@@ -132,6 +184,66 @@ end
 local function LastColor()
     local p = P() or {}
     return p.lastR or 1.0, p.lastG or 0.25, p.lastB or 0.25
+end
+
+-------------------------------------------------------------------------------
+--  Gating -- MAGE + a Sunfury spec whose helper is on. The hero-tree test only
+--  ever NARROWS: an unreadable or absent answer falls through to the spec-only
+--  gate rather than parking a display the player asked for.
+-------------------------------------------------------------------------------
+
+local function EnabledForClass()
+    return (AnyEnabled() and S.class == "MAGE" and not FOREVER) and true or false
+end
+
+-- The variant of the player's current spec, on or off; nil in any other spec.
+local function SpecVariant()
+    local idx = C_SpecializationInfo.GetSpecialization()
+    if not idx then return nil end
+    local specID = C_SpecializationInfo.GetSpecializationInfo(idx)
+    for i = 1, #VARIANT_ORDER do
+        if VARIANT_ORDER[i].specID == specID then return VARIANT_ORDER[i] end
+    end
+    return nil
+end
+
+local function SunfuryOK()
+    if C_ClassTalents and C_ClassTalents.GetActiveHeroTalentSpec then
+        local ok, tree = pcall(C_ClassTalents.GetActiveHeroTalentSpec)
+        if ok and type(tree) == "number" and tree ~= SUNFURY_TREE_ID then return false end
+    end
+    return true
+end
+
+-- The variant the live display runs for right now, or nil.
+local function ActiveVariant()
+    if not EnabledForClass() then return nil end
+    local v = SpecVariant()
+    if not (v and VariantEnabled(v)) then return nil end
+    if not SunfuryOK() then return nil end
+    return v
+end
+
+local function GateOK()
+    return ActiveVariant() ~= nil
+end
+
+-- The variant the sample and live preview replay: the current spec's while
+-- that one is on, else the first enabled one (a Mage in the other spec still
+-- previews what they turned on).
+local function DemoVariant()
+    local v = SpecVariant()
+    if v and VariantEnabled(v) then return v end
+    for i = 1, #VARIANT_ORDER do
+        if VariantEnabled(VARIANT_ORDER[i]) then return VARIANT_ORDER[i] end
+    end
+    return VARIANTS.arcane
+end
+
+local function PhaseWanted(key)
+    local st = S.ph[key]
+    local v = ActiveVariant()
+    return v ~= nil and v == st.variant
 end
 
 -------------------------------------------------------------------------------
@@ -170,13 +282,13 @@ end
 -- setters do not render). The primed object resolves BLACK, so the instance
 -- color is always re-stated afterwards -- it is also the fallback tint if the
 -- engine ever refuses the color curve.
-local function ApplyFsLook(phase, fs)
+local function ApplyFsLook(kind, fs)
     if not fs then return end
     local flags = GetASOutline()
     EllesmereUI.PrimeFontShadow(fs, flags == "")
     fs:SetFont(GetASFont(), TextSize(), flags)
     local r, g, b
-    if phase == "soul" then r, g, b = SoulColor() else r, g, b = PreColor() end
+    if kind == "win" then r, g, b = SoulColor() else r, g, b = PreColor() end
     fs:SetTextColor(r, g, b, 1)
 end
 
@@ -184,12 +296,13 @@ end
 --  GCD length -- a PLAIN NUMBER, used only to build breakpoints and curve
 --  points. Never compared against anything the engine owns.
 --
---  The live cooldown first: the one moment this matters is the Arcane Surge
---  cast, which starts a GCD, so the client's own number carries every haste
---  buff that is currently up. It is secret in restricted combat, hence the
---  issecretvalue guard (captureGCD's pattern); the haste formula is the
---  fallback (ns.GCDTailAlpha's pattern), then the last known value, then the
---  unhasted 1.5.
+--  The live cooldown first: the moment this matters is the Arcane Surge or
+--  Combustion cast. Surge starts a GCD, so the client's own number carries
+--  every haste buff that is currently up; Combustion is off the GCD, so there
+--  the haste formula usually answers instead. The live number is secret in
+--  restricted combat, hence the issecretvalue guard (captureGCD's pattern);
+--  the haste formula is the fallback (ns.GCDTailAlpha's pattern), then the
+--  last known value, then the unhasted 1.5.
 -------------------------------------------------------------------------------
 
 local function ReadLiveGcd()
@@ -277,34 +390,34 @@ local function GcdBandPoints(fmt, gcd, upTo, firstLabel)
     return pts
 end
 
--- Arcane Surge phase: nothing at all until `thr` seconds remain, then the
--- countdown to the Soul window. Attempts run best-first and each is retried
--- with hide rules "" then " " then none -- a formatter with no hide rule still
--- hides above the threshold via the alpha-0 color curve. The last attempt is
--- always TENTHS OF SECONDS, never the engine default: a formatter that fails
--- to build leaves SetDurationText with no formatter at all, and the engine
--- default renders bare whole seconds.
-local surgeFmtCache = {}
-local function SurgeFormatter(mode, thr, gcd)
-    local key = mode .. "|" .. thr .. "|" .. tostring(gcd or 0)
-    local cached = surgeFmtCache[key]
+-- Countdown phase: nothing at all until `thr` seconds remain on the ending
+-- buff, then the countdown to the window in the variant's words. Attempts run
+-- best-first and each is retried with hide rules "" then " " then none -- a
+-- formatter with no hide rule still hides above the threshold via the alpha-0
+-- color curve. The last attempt is always TENTHS OF SECONDS, never the engine
+-- default: a formatter that fails to build leaves SetDurationText with no
+-- formatter at all, and the engine default renders bare whole seconds.
+local preFmtCache = {}
+local function PreFormatter(variant, mode, thr, gcd)
+    local key = variant.key .. "|" .. mode .. "|" .. thr .. "|" .. tostring(gcd or 0)
+    local cached = preFmtCache[key]
     if cached ~= nil then return cached or nil end
 
     local Up   = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up
     local Down = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Down
-    local soulInCount = EllesmereUI.L("Soul in %d")
-    local soulInTenths = EllesmereUI.L("Soul in %.1f")
+    local inCount = EllesmereUI.L(variant.preCount)
+    local inTenths = EllesmereUI.L(variant.preTenths)
     local attempts
     if mode == "gcd" then
         attempts = {
-            GcdBandPoints(soulInCount, gcd, thr, string.format(soulInCount, 1)),
-            { { threshold = 0, format = soulInCount, step = 1, rounding = Up, components = { { div = gcd } } } },
-            { { threshold = 0, format = soulInTenths, step = 0.1, rounding = Down } },
+            GcdBandPoints(inCount, gcd, thr, string.format(inCount, 1)),
+            { { threshold = 0, format = inCount, step = 1, rounding = Up, components = { { div = gcd } } } },
+            { { threshold = 0, format = inTenths, step = 0.1, rounding = Down } },
             { { threshold = 0, format = "%.1f", step = 0.1, rounding = Down } },
         }
     else
         attempts = {
-            { { threshold = 0, format = soulInTenths, step = 0.1, rounding = Down } },
+            { { threshold = 0, format = inTenths, step = 0.1, rounding = Down } },
             { { threshold = 0, format = "%.1f", step = 0.1, rounding = Down } },
         }
     end
@@ -320,24 +433,26 @@ local function SurgeFormatter(mode, thr, gcd)
             if hides[h] then points[#points + 1] = { threshold = thr, format = hides[h] } end
             local f = NewFormatter(points)
             if f then
-                surgeFmtCache[key] = f
+                preFmtCache[key] = f
                 return f
             end
         end
     end
-    surgeFmtCache[key] = false
+    preFmtCache[key] = false
     return nil
 end
 
--- Arcane Soul phase: seconds left, or the number of Arcane Barrages that still
--- fit. Barrage is instant and GCD-capped, so that count is ceil(remaining/gcd),
--- and the final one is the "do not cast another" warning. Soul is a fixed 4s;
--- the band table is generated a little past that for headroom.
-local SOUL_BAND_MAX_S = 6
-local soulFmtCache = {}
-local function SoulFormatter(mode, gcd)
+-- Window phase: seconds left, or the number of casts (Arcane Barrage /
+-- Pyroblast) that still fit. Both are instant and GCD-capped inside their
+-- window, so that count is ceil(remaining/gcd), and the final one is the "do
+-- not cast another" warning. Both windows are a fixed 4s; the band table is
+-- generated a little past that for headroom (a random Hyperthermia proc runs
+-- longer, and simply counts from higher).
+local WIN_BAND_MAX_S = 8
+local winFmtCache = {}
+local function WinFormatter(mode, gcd)
     local key = mode .. "|" .. tostring(gcd or 0)
-    local cached = soulFmtCache[key]
+    local cached = winFmtCache[key]
     if cached ~= nil then return cached or nil end
 
     local Up   = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up
@@ -345,7 +460,7 @@ local function SoulFormatter(mode, gcd)
     local f
     if mode == "gcd" then
         local lastText = EllesmereUI.L("LAST")
-        f = NewFormatter(GcdBandPoints("%d", gcd, SOUL_BAND_MAX_S, lastText))
+        f = NewFormatter(GcdBandPoints("%d", gcd, WIN_BAND_MAX_S, lastText))
         if not f then
             -- Divisor fallback. If the literal-only "LAST" band is what was
             -- refused, the same ceil renders a "1" there instead -- still red,
@@ -362,7 +477,7 @@ local function SoulFormatter(mode, gcd)
     if not f then
         f = NewFormatter({ { threshold = 0, format = "%.1f", step = 0.1, rounding = Down } })
     end
-    soulFmtCache[key] = f or false
+    winFmtCache[key] = f or false
     return f
 end
 
@@ -411,16 +526,16 @@ local function StepCurve(key, points)
 end
 
 -- Visible below the threshold, alpha 0 above it: the second, independent hide
--- for the pre-Soul text (the formatter's empty-format rule is the first).
-local function SurgeCurve(thr)
+-- for the countdown text (the formatter's empty-format rule is the first).
+local function PreCurve(thr)
     local r, g, b = PreColor()
     local key = string.format("s|%d|%.3f|%.3f|%.3f", thr, r, g, b)
     return StepCurve(key, { { 0, r, g, b, 1 }, { thr, r, g, b, 0 } })
 end
 
 -- Seconds mode is one flat color; GCD mode flips to the Last color for the
--- final Barrage. Two points either way -- a one-point curve has no band.
-local function SoulCurve(mode, gcd)
+-- final cast. Two points either way -- a one-point curve has no band.
+local function WinCurve(mode, gcd)
     local sr, sg, sb = SoulColor()
     if mode ~= "gcd" then
         local key = string.format("c|%.3f|%.3f|%.3f", sr, sg, sb)
@@ -442,8 +557,8 @@ end
 --  time, which is the accepted degradation.
 -------------------------------------------------------------------------------
 
-local function StampFor(phase, mode, thr, gcd)
-    if phase == "surge" then
+local function StampFor(kind, mode, thr, gcd)
+    if kind == "pre" then
         local r, g, b = PreColor()
         return string.format("%s|%d|%.2f|%.3f|%.3f|%.3f", mode, thr, gcd or 0, r, g, b)
     end
@@ -453,22 +568,23 @@ local function StampFor(phase, mode, thr, gcd)
         mode, gcd or 0, sr, sg, sb, lr, lg, lb)
 end
 
-local function BindPhase(phase, force)
+local function BindPhase(key, force)
     local AK = EllesmereUI.AuraKit
-    local st = S.ph[phase]
+    local st = S.ph[key]
     if not (AK and st.btn and st.fs) then return end
 
-    local mode = PhaseMode(phase)
+    local kind = st.kind
+    local mode = PhaseMode(kind)
     local thr = Thr()
     local gcd = (mode == "gcd") and GetGcdLen() or nil
-    local stamp = StampFor(phase, mode, thr, gcd)
+    local stamp = StampFor(kind, mode, thr, gcd)
     if not force and st.stamp == stamp then return end
 
     local fmt, curve
-    if phase == "surge" then
-        fmt, curve = SurgeFormatter(mode, thr, gcd), SurgeCurve(thr)
+    if kind == "pre" then
+        fmt, curve = PreFormatter(st.variant, mode, thr, gcd), PreCurve(thr)
     else
-        fmt, curve = SoulFormatter(mode, gcd), SoulCurve(mode, gcd)
+        fmt, curve = WinFormatter(mode, gcd), WinCurve(mode, gcd)
     end
 
     local ok, full = AK.SetDurationTextSafe(st.btn, st.fs, AK.BuildDurationTextOpts(fmt, curve))
@@ -478,6 +594,10 @@ local function BindPhase(phase, force)
         st.stamp = nil
         S.dirty = true
     end
+end
+
+local function BindAllPhases()
+    for key in pairs(S.ph) do BindPhase(key) end
 end
 
 -------------------------------------------------------------------------------
@@ -491,25 +611,41 @@ local function EnsureProxy()
     S.proxy:Hide()
 end
 
-local SURGE_INCLUDE = { [SURGE_AURA_ID] = true, [SURGE_CAST_ID] = true }
-local SOUL_INCLUDE  = { [SOUL_AURA_ID] = true }
+-- Each built phase's host follows the gate. Plain frames of ours: showing and
+-- hiding them is legal at any time, and a hidden host takes the engine
+-- subtree below it off screen exactly as the hidden proxy does.
+local function UpdateHosts()
+    for key, st in pairs(S.ph) do
+        if st.host then st.host:SetShown(PhaseWanted(key)) end
+    end
+end
 
-local function BuildPhase(phase, include)
+local function BuildPhase(key)
     local AK = EllesmereUI.AuraKit
-    local st = S.ph[phase]
+    local st = S.ph[key]
     if st.container then return end
 
-    local container = AK.CreateContainerShell(S.proxy, { point = { "CENTER" } })
+    local host = st.host
+    if not host then
+        host = CreateFrame("Frame", nil, S.proxy)
+        host:SetAllPoints(S.proxy)
+        st.host = host
+    end
+    -- Only wanted phases are built (EnsureBuilt), so the host shows from the
+    -- start and the engine's run-when-visible parse drains at once.
+    host:Show()
+
+    local container = AK.CreateContainerShell(host, { point = { "CENTER" } })
     AK.AddSlotToContainer(container, {
-        key = phase,
+        key = key,
         filter = { "HELPFUL" },
-        candidateFilters = { includeSpellIDs = include },
+        candidateFilters = { includeSpellIDs = st.include },
         style = STYLE_KEY,
         extraInit = function(button)
             -- Creation window: the only legal moment to touch this subtree.
             -- Two-point anchoring sizes the button by anchors forever; all
             -- repositioning after this is proxy moves.
-            button:SetAllPoints(S.proxy)
+            button:SetAllPoints(host)
             -- Display-only overlay with no OnClick: an engine aura button comes
             -- mouse-enabled, and clicks alone would make it an invisible blocker
             -- over its whole rect for as long as the buff is up.
@@ -526,18 +662,18 @@ local function BuildPhase(phase, include)
                 local fs = tc:CreateFontString(nil, "OVERLAY")
                 -- Font BEFORE registration (the engine SetText()s every
                 -- registered string; an unfonted FontString hard-errors).
-                ApplyFsLook(phase, fs)
+                ApplyFsLook(st.kind, fs)
                 fs:SetPoint("CENTER", button, "CENTER", 0, 0)
                 st.fs = fs
-                BindPhase(phase, true)
+                BindPhase(key, true)
             end)
             if not okFS then S.fsErr = errFS end
 
         end,
     })
     AK.FinishContainer(container, "player")
-    -- One container-level set lifts the whole engine subtree above the proxy.
-    container:SetFrameLevel(S.proxy:GetFrameLevel() + 1)
+    -- One container-level set lifts the whole engine subtree above the host.
+    container:SetFrameLevel(host:GetFrameLevel() + 1)
     st.container = container
 end
 
@@ -586,11 +722,11 @@ local function ApplyLook()
     -- Font/size/color live on OUR regions, but they are children of an engine
     -- aura button, so post-creation writes are denied under aura secrecy like
     -- any other write into that subtree: pcall and defer to the lift.
-    for phase, st in pairs(S.ph) do
+    for key, st in pairs(S.ph) do
         if st.fs then
-            if not pcall(ApplyFsLook, phase, st.fs) then S.dirty = true end
+            if not pcall(ApplyFsLook, st.kind, st.fs) then S.dirty = true end
         end
-        BindPhase(phase)
+        BindPhase(key)
     end
 end
 
@@ -599,35 +735,37 @@ local function ApplySettings()
     ApplyPosition()
 end
 
+-- Builds every phase the gate wants that has no container yet; a phase
+-- turned on later (the other spec's helper) is built by
+-- the next EnsureBuilt. Containers are never torn down: an unwanted one hides.
 local function Build()
     local AK = EllesmereUI.AuraKit
-    if S.built or not AK then return end
+    if not AK then return end
     AK.styles[STYLE_KEY] = AK.styles[STYLE_KEY]
         or { noRegions = true, width = 1, height = 1 }
     EnsureProxy()
-    BuildPhase("surge", SURGE_INCLUDE)
-    BuildPhase("soul", SOUL_INCLUDE)
-    S.built = true
-
-    -- Self-guarded dirty flag: lift callbacks are never unregistered, so an
-    -- idle firing must cost one boolean test.
-    if not S.liftHooked and AK.OnRestrictionLift then
-        S.liftHooked = true
-        AK.OnRestrictionLift(function()
-            if not S.dirty then return end
-            S.dirty = nil
-            if ns.AS_Apply then ns.AS_Apply() end
-        end)
+    for key in pairs(S.ph) do
+        if PhaseWanted(key) then BuildPhase(key) end
     end
+
+end
+
+local function NeedsBuild()
+    for key, st in pairs(S.ph) do
+        if not st.container and PhaseWanted(key) then return true end
+    end
+    return false
 end
 
 local function EnsureBuilt()
-    if S.built or S.queued or S.buildErr then return end
+    if S.queued or S.buildErr then return end
+    if not NeedsBuild() then return end
     local AK = EllesmereUI.AuraKit
     if not (AK and AK.QueueBuildJob) then return end
     S.queued = true
     AKWorker:Queue(function()
         S.queued = nil
+        if not EnabledForClass() then return end
         -- Latched, not retried: every ERB:ApplyAll would otherwise re-enter a
         -- hard build failure and turn one broken container into an error storm.
         -- The display stays absent until a /reload; the reason sits in S.buildErr.
@@ -637,6 +775,7 @@ local function EnsureBuilt()
             return
         end
         ApplySettings()
+        UpdateHosts()
     end, "erb:arcsoul-shell")
 end
 
@@ -646,11 +785,14 @@ end
 --  plain string on our own frame -- no engine restrictions.
 -------------------------------------------------------------------------------
 
--- Sample look and text, shared with the options preview header. The font is
--- set again only when it changed; returns the text size and whether it did.
+-- Sample look and text, shared with the options preview header.
+-- The font is set again only when it changed; returns the text size, whether
+-- it did, and the variant's title for the preview's label.
 local function StyleSample(fs)
-    local font, flags, size, mode = GetASFont(), GetASOutline(), TextSize(), PhaseMode("surge")
-    local stamp = font .. "|" .. size .. "|" .. flags .. "|" .. mode
+    local v = DemoVariant()
+    local font, flags, size = GetASFont(), GetASOutline(), TextSize()
+    local mode = PhaseMode("pre")
+    local stamp = font .. "|" .. size .. "|" .. flags .. "|" .. mode .. "|" .. v.key
     local changed = fs._asStamp ~= stamp
     if changed then
         EllesmereUI.PrimeFontShadow(fs, flags == "")
@@ -658,15 +800,15 @@ local function StyleSample(fs)
         fs._asStamp = stamp
     end
     fs:SetTextColor(PreColor())
-    fs:SetText(mode == "gcd" and string.format(EllesmereUI.L("Soul in %d"), 3)
-        or string.format(EllesmereUI.L("Soul in %.1f"), 3.2))
-    return size, changed
+    fs:SetText(mode == "gcd" and string.format(EllesmereUI.L(v.preCount), 3)
+        or string.format(EllesmereUI.L(v.preTenths), 3.2))
+    return size, changed, EllesmereUI.L(v.title)
 end
 _G._ERB_StyleArcaneSoulSample = StyleSample
 
--- The sample sits on its own host over the proxy, so it can show while the
--- proxy (and with it any engine slot built earlier) stays hidden. Showing the
--- proxy is Activate's: every caller runs it first.
+-- The sample sits on its own host over the proxy, so it can show while
+-- the proxy (and with it any engine slot built earlier) stays hidden. Showing
+-- the proxy is Activate's: every caller runs it first.
 local function ShowSample()
     EnsureProxy()
     local fs = S.sample
@@ -692,15 +834,12 @@ local function HideSample()
 end
 
 -------------------------------------------------------------------------------
---  Live preview: the combat sequence replayed for the options page, in its
---  header and, while that page shows out of combat, as this sample at its real
---  spot. Texts and colors follow the formatters and curves above. The driver
---  only runs while a frame using it shows.
+--  Options preview: replay the countdown and window in the header and at the
+--  helper's position. The driver runs only while its preview frame is shown.
 -------------------------------------------------------------------------------
 
-local SOUL_LEN, DEMO_GAP, DEMO_GCD_AGE = 4, 1, 5
+local WINDOW_LEN, DEMO_GAP, DEMO_GCD_AGE = 4, 1, 5
 
--- ceil(left / gcd) with the band boundary rule of GcdBandPoints.
 local function DemoGcdCount(left, gcd)
     local n = math.floor((left - BAND_EPS) / gcd) + 1
     return (n < 1) and 1 or n
@@ -708,21 +847,21 @@ end
 
 local function DemoText(fs, t, gcd)
     local thr = Thr()
-    t = t % (thr + SOUL_LEN + DEMO_GAP)
-    if t >= thr + SOUL_LEN then fs:SetText(""); return end
+    t = t % (thr + WINDOW_LEN + DEMO_GAP)
+    if t >= thr + WINDOW_LEN then fs:SetText(""); return end
     local r, g, b
     if t < thr then
-        -- The hide rule owns thr itself: the first visible value is below it.
         local left = math.min(thr - t, thr - 0.01)
-        if PhaseMode("surge") == "gcd" then
-            fs:SetFormattedText(EllesmereUI.L("Soul in %d"), DemoGcdCount(left, gcd))
+        local v = DemoVariant()
+        if PhaseMode("pre") == "gcd" then
+            fs:SetFormattedText(EllesmereUI.L(v.preCount), DemoGcdCount(left, gcd))
         else
-            fs:SetFormattedText(EllesmereUI.L("Soul in %.1f"), math.floor(left * 10) / 10)
+            fs:SetFormattedText(EllesmereUI.L(v.preTenths), math.floor(left * 10) / 10)
         end
         r, g, b = PreColor()
     else
-        local left = thr + SOUL_LEN - t
-        if PhaseMode("soul") ~= "gcd" then
+        local left = thr + WINDOW_LEN - t
+        if PhaseMode("win") ~= "gcd" then
             fs:SetFormattedText("%.1f", math.floor(left * 10) / 10)
             r, g, b = SoulColor()
         else
@@ -739,9 +878,6 @@ local function DemoText(fs, t, gcd)
     fs:SetTextColor(r, g, b, 1)
 end
 
--- One step for a driver frame holding its font string in _fs. The GCD is the
--- driver's own (re-read every few seconds while a phase counts GCDs), never
--- the live binding's S.gcdLen.
 local function DemoTick(self)
     local t = self._demoT or 0
     if NeedsGcd() and (not self._demoGcd or t - (self._demoGcdAt or 0) > DEMO_GCD_AGE) then
@@ -772,28 +908,8 @@ local function ShowDemo()
 end
 
 -------------------------------------------------------------------------------
---  Gating -- MAGE + Arcane + Sunfury. The hero-tree test only ever NARROWS:
---  an unreadable or absent answer falls through to the spec-only gate rather
---  than parking a display the player asked for.
+--  Showing
 -------------------------------------------------------------------------------
-
-local function EnabledForClass()
-    local p = P()
-    return (p and p.enabled and S.class == "MAGE" and not FOREVER) and true or false
-end
-
-local function GateOK()
-    if not EnabledForClass() then return false end
-    local idx = C_SpecializationInfo.GetSpecialization()
-    if not idx then return false end
-    local specID = C_SpecializationInfo.GetSpecializationInfo(idx)
-    if specID ~= ARCANE_SPEC_ID then return false end
-    if C_ClassTalents and C_ClassTalents.GetActiveHeroTalentSpec then
-        local ok, tree = pcall(C_ClassTalents.GetActiveHeroTalentSpec)
-        if ok and type(tree) == "number" and tree ~= SUNFURY_TREE_ID then return false end
-    end
-    return true
-end
 
 local function Park()
     HideSample()
@@ -823,33 +939,20 @@ local function Activate(placeOnly)
         S.proxy:Hide()
         return
     end
+    UpdateHosts()
     S.proxy:Show()
-    if not S.built then EnsureBuilt() end
+    EnsureBuilt()
 end
 
 -------------------------------------------------------------------------------
 --  Events -- registered only while the feature is on and the player is a Mage.
---  Seconds mode costs nothing in combat at all; GCD mode adds the one Surge
---  cast, which is where the GCD length is worth re-reading.
+--  Seconds mode costs nothing in combat at all; GCD mode adds the one Surge /
+--  Combustion cast, which is where the GCD length is worth re-reading.
 -------------------------------------------------------------------------------
-
-local applyPending
-local function RunPendingApply()
-    applyPending = nil
-    if ns.AS_Apply then ns.AS_Apply() end
-end
-
--- Talent/loadout changes fire in a burst (a loadout swap applies many nodes at
--- once); coalesce into one gate re-evaluation.
-local function ScheduleApply()
-    if applyPending then return end
-    applyPending = true
-    C_Timer.After(0.1, RunPendingApply)
-end
 
 local function OnGateEvent(_, event, _, _, spellID)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
-        if spellID ~= SURGE_CAST_ID then return end
+        if not CAST_IDS[spellID] then return end
         -- Rebind only on a genuine change: the deadband stops haste jitter from
         -- churning the formatter cache, and a denied rebind leaves the previous
         -- (still ticking) binding in place.
@@ -859,11 +962,10 @@ local function OnGateEvent(_, event, _, _, spellID)
             S.gcdLen = prev
             return
         end
-        BindPhase("surge")
-        BindPhase("soul")
+        BindAllPhases()
         return
     end
-    ScheduleApply()
+    if ns.AS_Apply then ns.AS_Apply() end
 end
 
 local function EnsureGateEvents()
@@ -898,7 +1000,7 @@ end
 --  Options live preview state. The options page header reports whether it
 --  shows (owner: its watcher frame, so a rebuilt header's late hide cannot
 --  switch off the new one). The combat events are registered only while that
---  page shows for a Mage with the helper on.
+--  page shows for a Mage with a helper on.
 -------------------------------------------------------------------------------
 
 local function DemoOnEvent(_, event)
@@ -932,12 +1034,45 @@ end
 --  options change) and from this module's own gate events.
 -------------------------------------------------------------------------------
 
+local function OnUnlock(active)
+    if active then
+        if EnabledForClass() then
+            Activate()
+            ShowSample()
+        end
+    else
+        HideSample()
+        if ns.AS_Apply then ns.AS_Apply() end
+    end
+end
+
+local function OnRestrictionLift()
+    if not EnabledForClass() or not S.dirty then return end
+    S.dirty = nil
+    if ns.AS_Apply then ns.AS_Apply() end
+end
+
 function ns.AS_Apply()
     SyncDemo()
     if not EnabledForClass() then
+        if S.unlockHooked then
+            EllesmereUI:UnregisterUnlockModeListener(UNLOCK_KEY)
+            S.unlockHooked = nil
+        end
+        if S.removeLift then
+            S.removeLift()
+            S.removeLift = nil
+        end
         DropGateEvents()
         Park()
         return
+    end
+    if not S.unlockHooked and EllesmereUI.RegisterUnlockModeListener then
+        S.unlockHooked = true
+        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
+    end
+    if not S.removeLift and EllesmereUI.AuraKit.OnRestrictionLift then
+        S.removeLift = EllesmereUI.AuraKit.OnRestrictionLift(OnRestrictionLift)
     end
     EnsureGateEvents()
     if EllesmereUI and EllesmereUI._unlockActive then
@@ -960,12 +1095,6 @@ function ns.AS_Apply()
     Activate()
 end
 
--- Applied a frame later, once: a rebuild hides and shows the watcher in one pass.
-local function ApplyDemoState()
-    S.demoPending = nil
-    if SyncDemo() and ns.AS_Apply then ns.AS_Apply() end
-end
-
 _G._ERB_ArcaneSoulScreenDemo = function(owner, on)
     if on then
         S.demoOwner = owner
@@ -974,37 +1103,18 @@ _G._ERB_ArcaneSoulScreenDemo = function(owner, on)
     else
         return
     end
-    if not S.demoPending then
-        S.demoPending = true
-        C_Timer.After(0, ApplyDemoState)
-    end
+    if SyncDemo() and ns.AS_Apply then ns.AS_Apply() end
 end
 
 -------------------------------------------------------------------------------
---  Unlock element
+--  Unlock element -- one mover for both variants (they share the position).
 -------------------------------------------------------------------------------
 
 function ns.AS_MakeUnlockElement(MK)
     if not MK or S.class ~= "MAGE" or FOREVER then return nil end
 
-    if not S.unlockHooked and EllesmereUI and EllesmereUI.RegisterUnlockModeListener then
-        S.unlockHooked = true
-        local function OnUnlock(active)
-            if active then
-                if EnabledForClass() then
-                    Activate()
-                    ShowSample()
-                end
-            else
-                HideSample()
-                if ns.AS_Apply then ns.AS_Apply() end
-            end
-        end
-        EllesmereUI:RegisterUnlockModeListener(UNLOCK_KEY, OnUnlock, OnUnlock)
-    end
-
     return MK({
-        key = UNLOCK_KEY, label = "Arcane Soul", group = "Resource Bars", order = 507,
+        key = UNLOCK_KEY, label = "Arcane Soul / Hyperthermia", group = "Resource Bars", order = 507,
         noResize = true,
         noAnchorTarget = true,
         isHidden = function() return not EnabledForClass() end,

@@ -690,7 +690,7 @@ EllesmereUI._ELEMENT_SETTINGS_MAP = {
     ["ERB_SwingTimer"]    = { module = "EllesmereUIResourceBars",       page = "Swing Timer",                  sectionName = "LAYOUT" },
     ["ERB_TotemBar"]      = { module = "EllesmereUIResourceBars",       page = "Totem Bar",                    sectionName = (EllesmereUI.IS_FOREVER == true) and "ACTIVE TOTEM BAR" or "LAYOUT", highlightText = "Icon Size" },
     ["ERB_CallTotemBar"]  = { module = "EllesmereUIResourceBars",       page = "Totem Bar",                    sectionName = "CALL TOTEM BAR",       highlightText = "Icon Size" },
-    ["EUI_ArcaneSoul"]    = { module = "EllesmereUIResourceBars",       page = "Class, Power and Health Bars", sectionName = "ARCANE SOUL (SUNFURY)" },
+    ["EUI_ArcaneSoul"]    = { module = "EllesmereUIResourceBars",       page = "Class, Power and Health Bars", sectionName = "ARCANE SOUL / HYPERTHERMIA (SUNFURY)" },
 
     -- Action Bars (all share "Bar Display" page; dropdown pre-selected to correct bar)
     ["MainBar"]   = { module = "EllesmereUIActionBars",          page = "Bar Display",                  sectionName = "LAYOUT",  preSelectFn = SelectActionBar("MainBar"),   highlightText = "Icon Size" },

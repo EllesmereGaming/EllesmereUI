@@ -1608,6 +1608,14 @@ end
 local liftCallbacks = {}
 function AK.OnRestrictionLift(fn)
     liftCallbacks[#liftCallbacks + 1] = fn
+    return function()
+        for i = #liftCallbacks, 1, -1 do
+            if liftCallbacks[i] == fn then
+                table.remove(liftCallbacks, i)
+                return
+            end
+        end
+    end
 end
 
 local liftWatcher = CreateFrame("Frame")
@@ -1628,8 +1636,10 @@ liftWatcher:SetScript("OnEvent", function(_, event, cvarName)
         restyleQueue[key] = true
         restyler:Show()
     end
-    for i = 1, #liftCallbacks do
-        liftCallbacks[i]()
+    local callbacks = {}
+    for i = 1, #liftCallbacks do callbacks[i] = liftCallbacks[i] end
+    for i = 1, #callbacks do
+        callbacks[i]()
     end
 end)
 

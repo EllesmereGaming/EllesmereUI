@@ -582,8 +582,8 @@ local function RegisterUnlockElements()
         })
     end
 
-    -- Arcane Soul (Sunfury Arcane Mage): returns nil for every other class, so
-    -- the mover only exists where the feature can.
+    -- Arcane Soul / Hyperthermia (Sunfury Mage): one mover for both specs;
+    -- returns nil for every other class, so it only exists where the feature can.
     if ns.AS_MakeUnlockElement then
         elements[#elements + 1] = ns.AS_MakeUnlockElement(MK)
     end
