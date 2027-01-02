@@ -5249,6 +5249,69 @@ local function ShowSpellPicker(anchorFrame, barKey, slotIndex, excludeSet, onSel
                                     end
                                 end } })
 
+                -- 6. Weakened Soul (WoW Forever Priests, Power Word: Shield only), a section of
+                -- its own. Runtime in EUI_CDM_ForeverWeakenedSoul.lua.
+                if ns.CDM_IsWeakenedSoulSpell and ns.CDM_IsWeakenedSoulSpell(spellID) then
+                    AB.SectionDivider = function()
+                        local div = inner:CreateTexture(nil, "ARTWORK")
+                        div:SetHeight(1)
+                        div:SetColorTexture(1, 1, 1, 0.10)
+                        div:SetPoint("TOPLEFT", inner, "TOPLEFT", 1, -mH - 4)
+                        div:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -1, -mH - 4)
+                        mH = mH + 9
+                    end
+                    AB.WeakenedSoulRefresh = function()
+                        if ns.RefreshCDMIconSettings then ns.RefreshCDMIconSettings(barKey) end
+                    end
+                    AB.WeakenedSoulToggle = function(key, v)
+                        EnsureSS()
+                        SetOwn(key, v or nil)
+                        if key == "wsBar" and v then ns._cdmAnyWeakenedSoul = true end
+                        if key == "wsBarColor" and v and not ss.wsBarR then
+                            ss.wsBarR = 0.7; ss.wsBarG = 0.4; ss.wsBarB = 1; ss.wsBarA = 1
+                        end
+                        AB.WeakenedSoulRefresh()
+                    end
+                    AB.SectionDivider()
+                    MakeSubnavRow("Weakened Soul", {
+                            { val = "bar", label = "Weakened Soul Bar",
+                              tooltip = "Darkens the icon and shows how long Weakened Soul lasts on your mouseover, target or yourself.",
+                              toggleGet = function() return ss.wsBar and true or false end,
+                              toggleSet = function(v) AB.WeakenedSoulToggle("wsBar", v) end },
+                            { val = "color", label = "Bar Color",
+                              toggleGet = function() return ss.wsBarColor == true end,
+                              toggleSet = function(v) AB.WeakenedSoulToggle("wsBarColor", v) end },
+                        },
+                        function() return nil end,
+                        function() end,
+                        function() return not ss.wsBar and not ss.wsBarColor end,
+                        function(si, item, sub)
+                            if item.val ~= "color" then return end
+                            si._noCapture = true
+                            local pending
+                            local swatchBtn, refreshSwatch = EllesmereUI.BuildColorSwatch(si, si:GetFrameLevel() + 3,
+                                function()
+                                    return ss.wsBarR or 0.7, ss.wsBarG or 0.4, ss.wsBarB or 1, ss.wsBarA or 1
+                                end,
+                                function(r, g, b, a)
+                                    EnsureSS()
+                                    ss.wsBarR = r; ss.wsBarG = g; ss.wsBarB = b; ss.wsBarA = a
+                                    -- Every new color builds new frames: wait for a picker drag to settle.
+                                    if pending then pending:Cancel() end
+                                    pending = C_Timer.NewTimer(0.2, function()
+                                        pending = nil
+                                        AB.WeakenedSoulRefresh()
+                                    end)
+                                end, true, 14)
+                            swatchBtn:SetPoint("RIGHT", si, "RIGHT", -8, 0); si._refreshSwatch = refreshSwatch
+                            swatchBtn:HookScript("PreClick", function()
+                                AB.WeakenedSoulToggle("wsBarColor", true)
+                                if sub._refreshSelection then sub._refreshSelection() end
+                            end)
+                        end)
+                    AB.SectionDivider()
+                end
+
                 end  -- not isCustomInjected
                 end  -- isBuffBar per-icon rows
 
