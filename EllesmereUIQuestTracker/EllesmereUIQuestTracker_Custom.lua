@@ -65,6 +65,8 @@ do
     -- Quest item buttons beside titles: on by default on retail, where
     -- Blizzard's tracker shows them (owner 2026-12-09); off on WoW Forever.
     qt.customItemButtons       = EllesmereUI.IS_FOREVER ~= true
+    qt.customTargetButtons     = false     -- WoW Forever: a target button on kill objectives
+    qt.customTargetPick        = "first"   -- first (living, then dead) / living / any
     qt.customFlashUpdates      = false     -- flash objectives that just changed
     qt.customQuestIcons        = "blizzard" -- none / blizzard / map / dynamic (the progress ring)
     -- Quest Click Behavior (owner 2026-12-01; a key of its own: the removed
@@ -1050,6 +1052,22 @@ function EQT.CompletesOnClick(questID)
     return info ~= nil and info.isAutoComplete == true and C_QuestLog.IsComplete(questID) == true
 end
 
+-- The mob a kill objective names, read back through the game's own format
+-- ("%2$d/%3$d %1$s slain"), so it works in every language. Nil for a finished
+-- objective, another kind, or a text the quest words its own way.
+do
+    local pattern
+    function EQT.ObjectiveMob(obj)
+        if obj.type ~= "monster" or obj.finished then return end
+        if not pattern then
+            pattern = QUEST_MONSTERS_KILLED:gsub("%%%d?%$?d", "\1"):gsub("%%%d?%$?s", "\2")
+            pattern = pattern:gsub("%p", "%%%0"):gsub("\1", "%%d+"):gsub("\2", "(.+)")
+            pattern = "^" .. pattern .. "$"
+        end
+        return obj.text:match(pattern)
+    end
+end
+
 local function AddObjectives(questID, y, width, x)
     local gap = Cfg("customObjSpacing") or 1
     local w = width - x
@@ -1082,15 +1100,20 @@ local function AddObjectives(questID, y, width, x)
     -- First sight of a quest records its texts without flashing.
     local prev = Cfg("customFlashUpdates") and prevObj[questID]
     if Cfg("customFlashUpdates") and not prev then prev = {}; prevObj[questID] = prev end
+    -- WoW Forever only: retail words most kill objectives freely, with no mob's exact name.
+    local targets = EllesmereUI.IS_FOREVER == true and Cfg("customTargetButtons")
+    local mobSize = (Cfg("objectiveFontSize") or 10) + 2
     for i, obj in ipairs(objectives) do
         local text = obj.text
         if text and text ~= "" then
+            local mob = targets and EQT.ObjectiveMob(obj)
             -- A progress objective names its percent; many of the game's
             -- texts carry it already.
             if obj.type == "progressbar" and not text:find("%", 1, true) then
                 text = text .. " (" .. math.floor(GetQuestProgressBarPercent(questID) or 0) .. "%)"
             end
-            l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, w), questID * 100 + i)
+            l, h = AcquireLine("obj", questID, "- " .. text, x, y, LineW(y, w) - (mob and mobSize + 4 or 0), questID * 100 + i)
+            if mob then EQT.WantMob(questID, mob, mobSize, l) end
             l.text:SetTextColor(ObjectiveRGBA(obj))
             if prev then
                 if prev[i] and prev[i] ~= text then Flash(l) end
@@ -1484,7 +1507,8 @@ end
 -- Right-edge buttons: a quest's item button, then its find-group button, which
 -- stands rightmost as on Blizzard's tracker. One table: the main chunk is at
 -- Lua's 200-local cap. gen counts Blizzard's layouts (an eye re-arms after one).
-local EDGE = { pool = {}, can = {}, gen = 0, modules = { "QuestObjectiveTracker",
+-- mobs: the target buttons beside kill objectives.
+local EDGE = { pool = {}, mobs = {}, can = {}, gen = 0, modules = { "QuestObjectiveTracker",
     "CampaignQuestObjectiveTracker", "WorldQuestObjectiveTracker", "BonusObjectiveTracker" } }
 
 -- Cached as Blizzard caches it: fixed until the quest is done. WoW Forever has
@@ -1556,8 +1580,106 @@ function EDGE.Push(questID, size, offset, group)
     itemN = itemN + 1
     local w = itemWant[itemN]
     if not w then w = {}; itemWant[itemN] = w end
-    w.questID, w.size, w.offset, w.group = questID, size, offset, group
+    w.questID, w.size, w.offset, w.group, w.mob = questID, size, offset, group, nil
     return w
+end
+
+-- Target buttons (customTargetButtons): a click targets the mob the kill
+-- objective on line l names. Placed and deferred as the item buttons are.
+function EQT.WantMob(questID, mob, size, l)
+    local w = EDGE.Push(questID, size, 0, false)
+    w.mob, w.line = mob, l
+end
+
+-- /targetexact takes the nearest one, dead or alive. plate: a living one's
+-- nameplate, for when that is a corpse. Alive Only drops a corpse.
+function EDGE.MobMacro(mob, plate)
+    local macro = "/targetexact " .. mob
+    if plate then
+        macro = macro .. "\n/stopmacro [exists,nodead]\n/target [@" .. plate .. ",exists,nodead] " .. plate
+    end
+    if Cfg("customTargetPick") == "living" then macro = macro .. "\n/cleartarget [dead]" end
+    return macro
+end
+
+function EDGE.LivingPlate(mob)
+    for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
+        local unit = plate.namePlateUnitToken
+        if unit then
+            local name, dead = UnitName(unit), UnitIsDead(unit)
+            if not (IsSecret(name) or IsSecret(dead)) and name == mob and not dead then return unit end
+        end
+    end
+end
+
+function EDGE.MobButton(i)
+    local b = EDGE.mobs[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, itemLayer, "SecureActionButtonTemplate")
+    b:SetFrameLevel(itemLayer:GetFrameLevel() + 2)  -- above the quest overlay
+    b:RegisterForClicks("LeftButtonUp")
+    b:SetAttribute("type1", "macro")
+    b:SetAttribute("useOnKeyDown", false)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetAllPoints()
+    b.icon:SetTexture("Interface\\AddOns\\EllesmereUIQuestTracker\\media\\quest-target.png")
+    b.questItem = true  -- OnLineEnter shows no quest card over it
+    -- Nameplate units change hands, so one is written for this click alone; in
+    -- combat the macro cannot change and the nearest one is taken.
+    b:SetScript("PreClick", function(self)
+        if InCombatLockdown() or Cfg("customTargetPick") == "any" then return end
+        local plate = EDGE.LivingPlate(self.mob)
+        if plate then self:SetAttribute("macrotext1", EDGE.MobMacro(self.mob, plate)) end
+    end)
+    b:SetScript("PostClick", function(self)
+        if not InCombatLockdown() then self:SetAttribute("macrotext1", self.macro) end
+    end)
+    b:SetScript("OnEnter", function(self)
+        UpdateHover()
+        if self:GetAlpha() == 0 then return end  -- left behind (EDGE.StrandMobs)
+        EQT.HideQuestCard(true)
+        self.icon:SetVertexColor(1, 1, 1)
+        EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.Lf("Click to target %s", self.mob))
+    end)
+    b:SetScript("OnLeave", function(self)
+        UpdateHover()
+        EDGE.TintMob(self)
+        EllesmereUI.HideWidgetTooltip()
+    end)
+    EDGE.mobs[i] = b
+    return b
+end
+
+function EDGE.TintMob(b)
+    local c = EllesmereUI.ELLESMERE_GREEN
+    b.icon:SetVertexColor(c.r, c.g, c.b)
+end
+
+-- In combat a target button cannot follow its objective: it is clear while no
+-- line naming its mob stands beside it.
+function EDGE.StrandMobs()
+    for _, b in ipairs(EDGE.mobs) do
+        local on = false
+        for i = 1, itemN do
+            local w = itemWant[i]
+            if w.mob and w.mob == b.mob then
+                local l = w.line
+                local lt, lr = l:GetTop(), l:GetRight()
+                local s = l:GetEffectiveScale() / b:GetEffectiveScale()
+                if lt and math.abs(lt * s - b.lastY) < 0.5 and math.abs((lr + 4) * s - b.lastX) < 0.5 then
+                    on = true
+                    break
+                end
+            end
+        end
+        b:SetAlpha(on and 1 or 0)
+    end
+end
+
+-- True while a target button shows (no fold glides under one).
+function EDGE.MobShown()
+    local b = EDGE.mobs[1]
+    return b ~= nil and b:IsShown()
 end
 
 -- Wants a quest's right-edge buttons: the first want's index (nil for none)
@@ -1597,10 +1719,10 @@ function EDGE.Strand()
     for _, b in ipairs(EDGE.pool) do b:SetAlpha(off and 0 or 1) end
 end
 
--- True while a quest item button (not a find-group one) is wanted.
+-- True while a quest item button (not a find-group or target one) is wanted.
 function EDGE.AnyItem()
     for i = 1, itemN do
-        if not itemWant[i].group then return true end
+        if not (itemWant[i].group or itemWant[i].mob) then return true end
     end
     return false
 end
@@ -1760,13 +1882,14 @@ end
 
 -- Shows each wanted button whose title row is fully in view.
 function SyncItems()
-    if not itemLayer or (#items == 0 and #EDGE.pool == 0 and itemN == 0) then return end
+    if not itemLayer or (#items == 0 and #EDGE.pool == 0 and #EDGE.mobs == 0 and itemN == 0) then return end
     if InCombatLockdown() then
         EDGE.Strand()
+        EDGE.StrandMobs()
         ns.CombatQueue.Defer("EQT_CustomItems", SyncItems)
         return
     end
-    local n, g = 0, 0
+    local n, g, m = 0, 0, 0
     EDGE.right, EDGE.top = frame:GetRight(), frame:GetTop()
     local top, bottom = scroll:GetTop(), scroll:GetBottom()
     if frame:IsVisible() and top then
@@ -1779,12 +1902,16 @@ function SyncItems()
                 if w.group then
                     g = g + 1
                     b = EDGE.Button(g)
+                elseif w.mob then
+                    m = m + 1
+                    b = EDGE.MobButton(m)
                 else
                     n = n + 1
                     b = ItemButton(n)
                 end
                 local s = l:GetEffectiveScale() / b:GetEffectiveScale()
-                local x, y, size = (lr + hookW + 4 + w.offset) * s, lt * s, w.size * s
+                -- Row hooks stand beside titles only, not beside an objective.
+                local x, y, size = (lr + (w.mob and 0 or hookW) + 4 + w.offset) * s, lt * s, w.size * s
                 if b.lastX ~= x or b.lastY ~= y or b.lastSize ~= size then
                     b.lastX, b.lastY, b.lastSize = x, y, size
                     b:SetSize(size, size)
@@ -1796,6 +1923,14 @@ function SyncItems()
                 if w.group then
                     -- Not on every scroll step: PreClick reads the target again anyway.
                     if b.armGen ~= EDGE.gen or b.armQ ~= b.questID then EDGE.Arm(b) end
+                    b:SetAlpha(1)
+                elseif w.mob then
+                    local macro = EDGE.MobMacro(w.mob)
+                    if b.macro ~= macro then
+                        b.mob, b.macro = w.mob, macro
+                        b:SetAttribute("macrotext1", macro)
+                    end
+                    if not b:IsMouseOver() then EDGE.TintMob(b) end
                     b:SetAlpha(1)
                 else
                     if b.itemID ~= w.itemID then
@@ -1812,6 +1947,7 @@ function SyncItems()
     end
     for i = g + 1, #EDGE.pool do EDGE.pool[i]:Hide() end
     for i = n + 1, #items do items[i]:Hide() end
+    for i = m + 1, #EDGE.mobs do EDGE.mobs[i]:Hide() end
 end
 
 -------------------------------------------------------------------------------
@@ -1935,7 +2071,7 @@ end
 local function FoldHeight(h)
     -- held: a quest item button shows or is wanted (secure, placed by screen
     -- position): no glide starts, and one already gliding ends here.
-    local held = itemN > 0 or (items[1] and items[1]:IsShown()) or (EDGE.pool[1] and EDGE.pool[1]:IsShown())
+    local held = itemN > 0 or (items[1] and items[1]:IsShown()) or (EDGE.pool[1] and EDGE.pool[1]:IsShown()) or EDGE.MobShown()
     if not foldAsk and not held then return M.FoldTo(frame, h) end
     foldAsk = false
     local was = M.Folding(frame)
@@ -1985,7 +2121,7 @@ do
     -- Quest Item Buttons on, a button wanted or shown: no objective fold (the
     -- rows under a fold move, and the secure buttons cannot follow them).
     local function Held()
-        return Cfg("customItemButtons") or itemN > 0 or (items[1] and items[1]:IsShown()) or (EDGE.pool[1] and EDGE.pool[1]:IsShown()) and true or false
+        return Cfg("customItemButtons") or itemN > 0 or EDGE.MobShown() or (items[1] and items[1]:IsShown()) or (EDGE.pool[1] and EDGE.pool[1]:IsShown()) and true or false
     end
 
     -- Every row back on the scroll child at its own spot; the clip frame hides.
@@ -3313,6 +3449,7 @@ evt:SetScript("OnEvent", function(_, event, questID, added)
         if CanHideInCombat() then
             for _, b in ipairs(items) do b:Hide() end
             for _, b in ipairs(EDGE.pool) do b:Hide() end
+            for _, b in ipairs(EDGE.mobs) do b:Hide() end
             ns.CombatQueue.Defer("EQT_CustomItems", SyncItems)
         end
         return
