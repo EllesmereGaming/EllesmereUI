@@ -68,6 +68,10 @@ ActionBars_Options\MenuBagsRepPage_Options.lua
 ActionBars_Options\BarSpells_Options.lua
 EUI_ActionBars_Options.lua
 EUI_AuraBuffReminders_Loadouts_Options.lua
+EUI_AuraBuffReminders_LoadoutPages_Options.lua
+EUI_AuraBuffReminders_LoadoutDialog_Options.lua
+EUI_AuraBuffReminders_LoadoutChecklist_Options.lua
+EUI_LoadoutTour_Options.lua
 EUI_AuraBuffReminders_Options.lua
 EUI_Bags_Options.lua
 EUI_BlizzardSkin_Options.lua

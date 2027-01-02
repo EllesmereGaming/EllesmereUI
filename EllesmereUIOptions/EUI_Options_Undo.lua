@@ -588,7 +588,8 @@ do
         bagCategoryTipSeen = true, inlineCogTipSeen = true, cogSeen = true, appearanceNewSeen = true,
         npElementEditorTipSeen = true, compareTourSeen = true, compareMapTourSeen = true,
         sidebarCollapsed = true, searchPicks = true, patchDotPending = true,
-        videoGuidesSeen = true, tutorialTipsSeen = true, profileOrder = true, specProfiles = true }
+        videoGuidesSeen = true, tutorialTipsSeen = true, loadoutChecklistHidden = true, loadoutTourSeen = true,
+        profileOrder = true, specProfiles = true }
     local snap, snapGen, snapProfile, seen, watchFrame
     function Seen() seen = true end
     -- EllesmereUIDB as compared: its own keys, and the active profile under
