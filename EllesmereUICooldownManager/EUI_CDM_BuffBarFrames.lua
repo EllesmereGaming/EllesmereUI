@@ -1120,7 +1120,7 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
             bbg:SetAtlas("UI-HUD-CoolDownManager-Bar-BG")
             -- Anchored once: the fill StatusBar is the bar's for life.
             bbg:SetPoint("TOPLEFT", sb, "TOPLEFT", -2, 2)
-            bbg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 4, -7)
+            bbg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 6, -7)
             bar._blizzBg = bbg
         end
         bbg:Show()
@@ -1452,12 +1452,17 @@ EllesmereUI.OnClassColorChanged(function() RestyleBorderMode("class") end)
 -- The width and height a tracking bar's textured border draws OUTSIDE the bar,
 -- in bar units, for its unlock element's getMatchPad: exactly the arguments
 -- ApplyTrackedBuffBarSettings passes to ApplyBorderStyle (the numeric step as the
--- "resourcebars" size key, alpha 1, no scale normalizing). nil under the stock
--- styles (no EUI border) and for a border that draws nothing outside. `frame` is
+-- "resourcebars" size key, alpha 1, no scale normalizing). Blizzard Style: the
+-- panel's side rims. nil under Classic WoW UI and for a border that draws
+-- nothing outside. `frame` is
 -- the bar: its effective scale (a position scale rides on it) is the grid the
 -- border's anchors snap to.
 function ns.TBBBorderMatchPad(cfg, frame)
-    if not cfg or not EllesmereUI.BorderMatchPad or ns.CdmBlizzBars() then return nil end
+    if not cfg or not EllesmereUI.BorderMatchPad then return nil end
+    if ns.CdmBlizzBars() then
+        local l, r = ns.TBBOutset(cfg)
+        return l and l + r
+    end
     local bSz = cfg.borderSize or 0
     local textureKey = cfg.borderTexture or "solid"
     if textureKey == "solid" then return nil end
@@ -1470,6 +1475,17 @@ function ns.TBBBorderMatchPad(cfg, frame)
         cfg.borderTextureOffset, cfg.borderTextureOffsetY,
         cfg.borderTextureShiftX, cfg.borderTextureShiftY,
         "resourcebars", bSz, EllesmereUI.BorderPx(cfg.borderSizePx, bSz, textureKey), nil, 1, es)
+end
+
+-- Blizzard Style: the panel's rim outside a tracking bar (left, right, top,
+-- bottom) for its unlock outline; none on the end a shown icon covers.
+function ns.TBBOutset(cfg)
+    if not cfg or ns.CdmBarStyle() ~= "blizzard" then return nil end
+    local icon = cfg.iconDisplay or "none"
+    local first = icon == "left" and 0 or 1
+    local last = (icon == "none" or icon == "left") and 1 or 0
+    if cfg.verticalOrientation then return 1, 1, first, last end
+    return first, last, 1, 1
 end
 
 -- "TBB_" .. index and "TBBG_" .. group key, each built once, so the per-build

@@ -264,6 +264,19 @@ function ns.ERB_BlizzMatchPad(vertical)
     if vertical then return 3, 2 end
     return 2, 3
 end
+-- The same rim per side (left, right, top, bottom) for the unlock outline
+-- (getOutset); nil under the other looks.
+function ns.ERB_BlizzOutset(vertical)
+    if ns.ERB_BarsStyle() ~= "blizzard" or not ns.ERB_BlizzMatchPad(vertical) then return nil end
+    if vertical then return 2, 1, 1, 1 end
+    return 1, 1, 2, 1
+end
+-- Health, power and class resource: none under "Border Around All", whose bars
+-- are meant to touch inside the one frame.
+function ns.ERB_BarOutset(vertical)
+    if ns.ERB_GroupSettingOn() then return nil end
+    return ns.ERB_BlizzOutset(vertical)
+end
 -- EllesmereUI look: what a bar's textured border draws OUTSIDE the bar, for
 -- the same size matching, from the exact arguments the bar's renderer hands
 -- ApplyBorderStyle (`c` = the bar's resolved settings). nil for a solid border

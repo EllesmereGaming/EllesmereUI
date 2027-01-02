@@ -1269,6 +1269,11 @@ UM.ApplyAnchorPosition = function(childKey, targetKey, side, noMark, noMove, fro
             cx = tCX
             cy = tCY
         end
+        -- A side picked in unlock mode leaves room for both bars' stock frames.
+        if UM.isUnlocked and not noMove then
+            local gapX, gapY = UM.SideGap(childKey, childBar, targetKey, targetBar, side)
+            cx, cy = cx + gapX, cy + gapY
+        end
         -- Store the computed offset edge-to-edge, pixel-snapped. Skip when valid
         -- offsets exist: recomputing from live bounds accumulates float drift every login.
         if ai and (ai.offsetX == nil or ai.offsetY == nil) then
