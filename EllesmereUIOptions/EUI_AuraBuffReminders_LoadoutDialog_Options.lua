@@ -450,7 +450,7 @@ function ns.ShowLoadoutDialog(id, onSaved)
         state.runes = "keep"
     else
         state.talent = talentPick or NONE
-        state.gear = NEW
+        state.gear = SL.WornSet() or NEW
         state.runes = "use"
     end
     d.title:SetText(lo and EllesmereUI.L("Edit Loadout") or EllesmereUI.L("Add Loadout"))

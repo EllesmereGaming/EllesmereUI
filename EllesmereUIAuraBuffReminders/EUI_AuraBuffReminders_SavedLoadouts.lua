@@ -100,6 +100,17 @@ function SL.SetIDByName(name)
     return nil
 end
 
+-- The name of the saved set you have on, or nil. A set can leave slots out, so
+-- several can be on at once. The one with the most items wins.
+function SL.WornSet()
+    local worn, most = nil, 0
+    for _, setID in ipairs(SL.SetIDs() or {}) do
+        local setName, _, _, isEquipped, numItems = C_EquipmentSet.GetEquipmentSetInfo(setID)
+        if setName and isEquipped and numItems > most then worn, most = setName, numItems end
+    end
+    return worn
+end
+
 -- Names in use, matched in any case.
 local function TakenNames()
     local lower = {}
