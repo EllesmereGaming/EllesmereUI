@@ -427,6 +427,7 @@ function ECME:OnInitialize()
     -- First read of the glow gate: without it the cached value stays nil until
     -- the first PLAYER_ENTERING_WORLD and only works because nil is falsy.
     ns.RefreshGlowCombatGate()
+    ns.RefreshImmuneMarks()
     _G._ECME_Apply = function()
         -- Settings the buff ticker draws (Desaturate Off CD) take one ticker pass
         -- now and one after the placement this apply queues, which can run later
@@ -436,6 +437,7 @@ function ECME:OnInitialize()
         -- Profile switches land here, so the cached glow gate is re-read before
         -- the rebuild restarts any glow under the new profile's setting.
         ns.RefreshGlowCombatGate()
+        ns.RefreshImmuneMarks()
         if ns._specChangeJustRan then
             ns._specChangeJustRan = false
             -- The flag suppresses the profile system's follow-up rebuild right after a spec change

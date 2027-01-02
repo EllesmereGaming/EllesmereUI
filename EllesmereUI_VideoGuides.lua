@@ -943,7 +943,7 @@ end
 --
 --  The in-game Popular Presets browser is retired; presets live on the
 --  EllesmereUI website. Shown EVERY time (plain Show, never FireOnce) from
---  the Profiles page's Popular Presets card and the Presets top tab.
+--  the Presets top tab.
 -------------------------------------------------------------------------------
 -- ONE paste point for the website presets section (popup + any future banner).
 EllesmereUI.PRESETS_URL = "https://ellesmereui.com/presets"

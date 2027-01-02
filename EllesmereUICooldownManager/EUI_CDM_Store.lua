@@ -1012,6 +1012,7 @@ function ns.RearmGateScans()
     ns._stanceBarFlagScanned = nil
     ns._swingSweepFlagScanned = nil
     ns._frigidPowerFlagScanned = nil
+    ns._weakenedSoulFlagScanned = nil
 end
 
 -- Max Stacks Glow gate: set ns._cdmAnyMaxStacksGlow once if any saved spell (any spec) has

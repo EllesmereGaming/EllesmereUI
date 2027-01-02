@@ -469,6 +469,54 @@ local function ShowAlignmentGuides(dragKey)
     end
 end
 
+-- An element's getOutset in whole screen pixels (UIParent units). Above and below
+-- round up, so stacked frames never touch.
+function UM.Outset(key, frame)
+    local elem = registeredElements[key]
+    if not (frame and elem and elem.getOutset) then return 0, 0, 0, 0, 0 end
+    local l, r, t, b = elem.getOutset(key)
+    if not l then return 0, 0, 0, 0, 0 end
+    local k = frame:GetEffectiveScale() / PP.perfect
+    local one = PP.perfect / UIParent:GetEffectiveScale()
+    -- The sides round as one width, the way a width match rounds the bar: the
+    -- outline of a matched bar is then exactly as wide as its target's.
+    local both = math.ceil((l + r) * k - 0.51)
+    local left = math.min(math.floor(l * k + 0.51), both)
+    -- Last return: the outline's center to the bar's (centers snap together).
+    local mid = l == r and 0 or (left * 2 - both) * 0.5
+    return left * one, (both - left) * one, math.ceil(t * k - 0.01) * one,
+        math.ceil(b * k - 0.01) * one, mid * one
+end
+
+-- Left, right, top, bottom insets of a mover's outline from its bar (UIParent
+-- units). _outX / _outY lead from the outline's center back to the bar's.
+function UM.MoverInsets(m, frame)
+    local key = m._barKey
+    local elem = registeredElements[key]
+    local il, ir, it, ib = 0, 0, 0, 0
+    if elem and elem.getInsets and frame then
+        local l, r, t, b = elem.getInsets(key)
+        if l then
+            local k = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            il, ir, it, ib = l * k, (r or 0) * k, (t or 0) * k, (b or 0) * k
+        end
+    end
+    local outL, outR, outT, outB, midX = UM.Outset(key, frame)
+    m._outX, m._outY = midX, (outB - outT) * 0.5
+    return il - outL, ir - outR, it - outT, ib - outB
+end
+
+-- The shift that keeps both stock frames clear when a side is picked.
+function UM.SideGap(childKey, child, targetKey, target, side)
+    local cl, cr, ct, cb = UM.Outset(childKey, child)
+    local tl, tr, tt, tb = UM.Outset(targetKey, target)
+    if side == "TOP" then return 0, cb + tt end
+    if side == "BOTTOM" then return 0, -(ct + tb) end
+    if side == "LEFT" then return -(cr + tl), 0 end
+    if side == "RIGHT" then return cl + tr, 0 end
+    return 0, 0
+end
+
 -------------------------------------------------------------------------------
 --  Snap-to-element helper: 1) find the single closest mover (min edge-to-edge
 --  distance, within SNAP_PROXIMITY px). 2) check 9 X-axis + 9 Y-axis pairs against
@@ -556,11 +604,14 @@ local function SnapPosition(dragKey, cx, cy, halfW, halfH)
         local oR = m:GetRight()  or 0
         local oT = m:GetTop()    or 0
         local oB = m:GetBottom() or 0
-        local oCX = (oL + oR) * 0.5
-        local oCY = (oT + oB) * 0.5
+        -- Centers are the bars' own: an uneven frame must not shift them.
+        local oCX = (oL + oR) * 0.5 + (m._outX or 0)
+        local oCY = (oT + oB) * 0.5 + (m._outY or 0)
+        local dCX = cx + (dragMover and dragMover._outX or 0)
+        local dCY = cy + (dragMover and dragMover._outY or 0)
 
         -- X-axis: dragged {left, center, right} vs target {left, center, right}
-        local dragXEdges = { dL, cx, dR }
+        local dragXEdges = { dL, dCX, dR }
         local targXEdges = { oL, oCX, oR }
         for _, de in ipairs(dragXEdges) do
             for _, te in ipairs(targXEdges) do
@@ -575,7 +626,7 @@ local function SnapPosition(dragKey, cx, cy, halfW, halfH)
         end
 
         -- Y-axis: dragged {top, center, bottom} vs target {top, center, bottom}
-        local dragYEdges = { dT, cy, dB }
+        local dragYEdges = { dT, dCY, dB }
         local targYEdges = { oT, oCY, oB }
         for _, de in ipairs(dragYEdges) do
             for _, te in ipairs(targYEdges) do
@@ -904,14 +955,7 @@ local function NudgeMover(dx, dy, targetMover, skipCollapse)
     UM.hasChanges = true
 
     -- Reanchor mover to bar, inside the element's visual insets (see Sync).
-    local nIL, nIR, nIT, nIB = 0, 0, 0, 0
-    if elem and elem.getInsets then
-        local l, r, t, bt = elem.getInsets(m._barKey)
-        if l then
-            local es = bar:GetEffectiveScale() / UIParent:GetEffectiveScale()
-            nIL, nIR, nIT, nIB = l * es, (r or 0) * es, (t or 0) * es, (bt or 0) * es
-        end
-    end
+    local nIL, nIR, nIT, nIB = UM.MoverInsets(m, bar)
     AttachMoverToBar(m, bar, m._barKey, nIL, nIT)
 
     -- Update stored mover center from bar's new position (the mover wraps a

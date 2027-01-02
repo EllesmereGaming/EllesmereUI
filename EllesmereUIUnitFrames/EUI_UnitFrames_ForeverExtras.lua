@@ -63,7 +63,7 @@ local feedBag, feedSlot, feedCount, feedIcon, feedIndex = {}, {}, {}, {}, {}
 local function ScanPetFood()
     wipe(feedIndex)
     local n = 0
-    for bag = Enum.BagIndex.Backpack, NUM_BAG_SLOTS do
+    for bag = Enum.BagIndex.Backpack, NUM_TOTAL_EQUIPPED_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local id = info and info.itemID

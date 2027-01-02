@@ -204,16 +204,23 @@ local LINKS = {
     { key = "EUI_ArcaneSoul", nav = { module = FOLDER, page = PAGE_BARS } },
 }
 
--- Arcane Soul's proxy while its icon shows (an engine aura button filling
--- the proxy, two levels down; a shown answer the game keeps secret is not
--- taken as shown).
+-- The Arcane Soul / Hyperthermia proxy while its icon shows (an engine aura
+-- button filling the proxy, three levels down: proxy > phase host >
+-- container > button, the host hidden for the phases the gate does not
+-- want; a shown answer the game keeps secret is not taken as shown).
+local HOSTS = {}
 local function SoulShown(frame)
-    local nk = Fill(KIDS, frame:GetChildren())
-    for i = 1, nk do
-        local nr = Fill(REGS, KIDS[i]:GetChildren())
-        for j = 1, nr do
-            local shown = REGS[j]:IsShown()
-            if not IsSecret(shown) and shown == true then return frame end
+    local nh = Fill(HOSTS, frame:GetChildren())
+    for h = 1, nh do
+        if HOSTS[h]:IsShown() then
+            local nk = Fill(KIDS, HOSTS[h]:GetChildren())
+            for i = 1, nk do
+                local nr = Fill(REGS, KIDS[i]:GetChildren())
+                for j = 1, nr do
+                    local shown = REGS[j]:IsShown()
+                    if not IsSecret(shown) and shown == true then return frame end
+                end
+            end
         end
     end
     return nil
@@ -258,9 +265,9 @@ local parts = {
           return host and NthChildText(host, 1) or nil
       end, span = TextSpan,
       nav = Nav(PAGE_BARS, "POWER BAR", "Mana Bar Text") },
-    -- Arcane Soul (Sunfury): its icon while it shows.
-    { id = "rb.arcaneSoul", label = "Arcane Soul", element = "EUI_ArcaneSoul", find = SoulShown,
-      nav = Nav(PAGE_BARS, "ARCANE SOUL (SUNFURY)", "Enable Arcane Soul Helper") },
+    -- Arcane Soul / Hyperthermia (Sunfury): its icon while it shows.
+    { id = "rb.arcaneSoul", label = "Arcane Soul / Hyperthermia", element = "EUI_ArcaneSoul", find = SoulShown,
+      nav = Nav(PAGE_BARS, "ARCANE SOUL / HYPERTHERMIA (SUNFURY)", "Enable Arcane Soul Helper") },
 
     -- Cast Bar page
     { id = "rb.castIcon", label = "Spell Icon", element = "ERB_CastBar",

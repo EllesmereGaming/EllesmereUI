@@ -145,7 +145,7 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         -- empty. ONE global toggle for all main frames (default OFF, not per-unit,
         -- hence db.profile). Gates ns.ResolveUnitNickname: off = raw names, on =
         -- provider nicknames.
-        { type="toggle", text="Show Nicknames",
+        { cmpShared=true, type="toggle", text="Show Nicknames",
           tooltip="Uses nicknames from supported addons on your main frames.",
           getValue=function() return db.profile.showNicknames or false end,
           setValue=function(v)
@@ -1052,15 +1052,15 @@ function ns.UFO_BuildDisplaySection(parent, y, ctx)
         if strataRgn then EllesmereUI.BuildInlineCog(strataRgn, {
             title = "Detached Bar Stratas",
             rows = {
-                { type="toggle", label="Custom Bar Stratas",
+                { cmpShared=true, type="toggle", label="Custom Bar Stratas",
                   get=function() return db.profile.enableCustomBarStratas or false end,
                   set=function(v) db.profile.enableCustomBarStratas = v; ReloadAndUpdate() end },
-                { type="dropdown", label="Detached Power Bar", values=barStrataValues, order=barStrataOrder,
+                { cmpShared=true, type="dropdown", label="Detached Power Bar", values=barStrataValues, order=barStrataOrder,
                   disabled=function() return not db.profile.enableCustomBarStratas end,
                   disabledTooltip="This option requires Custom Bar Stratas.",
                   get=function() return db.profile.detachedPowerStrata or "HIGH" end,
                   set=function(v) db.profile.detachedPowerStrata = v; ReloadAndUpdate() end },
-                { type="dropdown", label="Detached Text Bar", values=barStrataValues, order=barStrataOrder,
+                { cmpShared=true, type="dropdown", label="Detached Text Bar", values=barStrataValues, order=barStrataOrder,
                   disabled=function() return not db.profile.enableCustomBarStratas end,
                   disabledTooltip="This option requires Custom Bar Stratas.",
                   get=function() return db.profile.detachedTextBarStrata or "DIALOG" end,

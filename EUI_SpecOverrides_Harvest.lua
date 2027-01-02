@@ -1028,6 +1028,27 @@ function EllesmereUI.SpecOverrides_EditSessionInfo()
     return nil
 end
 
+--- READ-ONLY: true while the session being edited has another value of fkey live than
+--- the current real spec's own, v (SpecOverrides_PeekEffectiveValues). False for what
+--- the session edits for that spec or for the applied conditional, and for a removal
+--- WriteSpecValues skips.
+function EllesmereUI.SpecOverrides_SessionCovers(fkey, v)
+    if v == NIL_SENT and HasRegisteredDefault(fkey) then return false end
+    local specID = CurrentSpecID()
+    if _editGroup then
+        local e = EntryOwning(fkey)
+        if not e or ConflictSpec(e, _editGroup) then return true end
+        for _, sid in ipairs(_editGroup.specs or {}) do
+            if sid == specID then return false end
+        end
+        return true
+    end
+    local C = EllesmereUI._CondOv
+    local g = C and C._edit
+    if not g then return false end
+    return g.id ~= EllesmereUI.Conditions_AppliedGid() or SpecHolds(fkey, specID)
+end
+
 --- READ-ONLY owning group for a spec's VALUES: first group in creation order
 --- containing the spec. Unlock-layout ownership (OwnerGid) is a different,
 --- layout-carrying rule -- never use it for values.
@@ -1098,7 +1119,7 @@ function EllesmereUI.SpecOverrides_PeekEffectiveValues(folder, root, gid, defaul
                            and m[fkey] ~= nil then
                             local g = EllesmereUI.SpecOverrides_OwningGroupFor(specID)
                             specSrc = (g and (g.name or g.label))
-                                or L("Spec Override")
+                                or EllesmereUI.IS_FOREVER and EllesmereUI.L("Class Override") or L("Spec Override")
                         end
                     end
                 end
@@ -1267,7 +1288,7 @@ do
     --- than the owning one (a custom manager's, SpecOverrides_ManagerGroup).
     function EllesmereUI.SpecOverrides_ImportOverrideBlocked(fkey, section, group)
         local sid = _activeSpec or CurrentSpecID()
-        if not sid then return "nospec", L("No spec known yet") end
+        if not sid then return "nospec", EllesmereUI.IS_FOREVER and EllesmereUI.L("No class known yet") or L("No spec known yet") end
         local g = group or EllesmereUI.SpecOverrides_OwningGroupFor(sid)
         if not g then return "nogroup" end
         fkey = WholeColor(fkey) or fkey

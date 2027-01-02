@@ -226,7 +226,7 @@ function Ghosts.Init()
         end
     end
     local function TbbLinks(t, ownLayout)
-        local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUICooldownManager"]
+        local ns = EllesmereUI._ModuleNS["EllesmereUICooldownManager"]
         local sk = I.SpecKeyB(ns)
         local spec = sk and S.spellB and S.spellB[sk]
         if type(spec) ~= "table" then return end
@@ -291,7 +291,7 @@ function Ghosts.Init()
             local p = axis == "w" and pw or ph
             return ok and Num(p) and p > 0 and p or 0
         end
-        local px = EllesmereUI.PP and EllesmereUI.PP.mult or 1
+        local px = EllesmereUI.PP.mult or 1
         return math.max(1, v + Pad(target) - Pad(key) + (tonumber(t[axis .. "x"][key]) or 0) * px), est
     end
 
@@ -313,7 +313,7 @@ function Ghosts.Init()
             local ok, w = pcall(elem.getSize or tostring, key)
             return not (ok and Num(w) and w > 0) or nil
         end
-        local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS["EllesmereUICooldownManager"]
+        local ns = EllesmereUI._ModuleNS["EllesmereUICooldownManager"]
         local ok, e = pcall(ns and ns.TBBGlobalGroup or type, key:sub(6))
         local shift = ok and type(e) == "table" and e.shiftNoBar
         return hidden and shift ~= "Up" and shift ~= "Down" or nil
@@ -333,7 +333,7 @@ function Ghosts.Init()
     -- profile's copies number it now.
     local function OverAnchors(root, name)
         local out, groups = {}, root and root.specOverrideGroups or {}
-        local id = EllesmereUI.SpecOverrides_CurrentSpecID and EllesmereUI.SpecOverrides_CurrentSpecID()
+        local id = EllesmereUI.SpecOverrides_CurrentSpecID()
         local function In(sid, list)
             for _, g in ipairs(list) do
                 for _, s in ipairs(g.specs or {}) do if s == sid then return g end end
@@ -563,7 +563,7 @@ function Ghosts.Init()
         local t = NewModel(LiveProfileOf("EllesmereUICooldownManager"), LiveProfileOf("EllesmereUIActionBars"))
         t.anchors, t.w, t.h = db.unlockAnchors or {}, db.unlockWidthMatch or {}, db.unlockHeightMatch or {}
         t.wx, t.hx = db.unlockWidthMatchExtra or {}, db.unlockHeightMatchExtra or {}
-        if not (EllesmereUI.SpecOverrides_UnlockActive and EllesmereUI.SpecOverrides_UnlockActive()) then
+        if not (EllesmereUI.SpecOverrides_UnlockActive()) then
             t.over = OverAnchors(EllesmereUI.CompareProfileRoot(), function(key) return key end)
         end
         for key, elem in pairs(t.elems) do
@@ -762,7 +762,7 @@ function Ghosts.Init()
 
     -- One physical pixel in the frame's own units.
     local function Px(f)
-        local mult = EllesmereUI.PP and EllesmereUI.PP.mult or 1
+        local mult = EllesmereUI.PP.mult or 1
         local fs = f:GetEffectiveScale()
         return (fs and fs > 0) and mult * UIParent:GetEffectiveScale() / fs or mult
     end
@@ -1025,7 +1025,7 @@ function Ghosts.Init()
         return false
     end
 
-    -- A name over the arrows: plain, or on a dark plate with a coloured edge.
+    -- A name over the arrows: plain, or on a dark plate with a colored edge.
     function Map.Plate(owner, field, parent)
         local t = owner[field]
         if not t then
@@ -1953,7 +1953,7 @@ function Ghosts.Init()
         local it = view.edit and view.sel and Map.items and Map.items[view.sel]
         local g = Map.goal
         if Map.dim then Map.dim:SetShown(view.edit and view.only and it ~= nil) end
-        -- its name hangs on the Unlock Mode frame, not on g
+        -- its name hangs on Map.host, not on g
         if g then g:Hide(); if g._name then g._name:Hide() end end
         if Map.now then Map.now:Hide() end
         Map.mover = nil
@@ -2269,7 +2269,7 @@ function Ghosts.Init()
     -- Everything around the map: the bars, the thin frame round the screen,
     -- and the hooks (installed on the first use, idle while no map shows).
     function Map.Dress(uf)
-        local top = EllesmereUI.GetUnlockModeTopBarAnchor and EllesmereUI:GetUnlockModeTopBarAnchor()
+        local top = EllesmereUI:GetUnlockModeTopBarAnchor()
         Map.hud = TopBar(uf, top)
         Map.Make(uf)
         Map.Layout()

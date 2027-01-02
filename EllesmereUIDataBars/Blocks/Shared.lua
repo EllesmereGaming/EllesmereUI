@@ -404,6 +404,49 @@ local function ParkSecureFrame(f, key)
     end
 end
 
+-- A secure cover over a block's button whose left click toggles Blizzard's bags untainted
+-- (EllesmereUI.BagClickMacro). Everything else goes to the button's own OnClick.
+local function EnsureBagClick(inst, button)
+    if inst._bagClick or inst._dead or InCombatLockdown() or not EllesmereUI.BagClickMacro() then return end
+    local cover = CreateFrame("Button", "EWB_BAGS_" .. inst.key, button, "SecureActionButtonTemplate")
+    inst._bagClick = cover
+    cover:SetAllPoints(button)
+    cover:SetAttribute("useOnKeyDown", false)
+    cover:EnableMouse(true)
+    cover:RegisterForClicks("AnyUp")
+    local function Arm(live)
+        if InCombatLockdown() then return end
+        local text = EllesmereUI.BagClickMacro(live)
+        cover:SetAttribute("*type1", text and "macro" or nil)
+        cover:SetAttribute("*macrotext1", text)
+    end
+    Arm()
+    local before
+    cover:SetScript("PreClick", function(_, mb)
+        if mb ~= "LeftButton" then return end
+        Arm(true)
+        before = EllesmereUI.BagsShown()
+    end)
+    cover:SetScript("PostClick", function(_, mb)
+        if mb ~= "LeftButton" or before == EllesmereUI.BagsShown() then
+            button:GetScript("OnClick")(button, mb)
+        end
+        -- Back to the text that fits any state: combat can start before the next click.
+        Arm()
+    end)
+    cover:SetScript("OnEnter", button:GetScript("OnEnter"))
+    cover:SetScript("OnLeave", button:GetScript("OnLeave"))
+end
+
+-- True while combat locks the block's geometry (a secure cover protects it); repaints it after the fight.
+local function BagClickLocked(inst)
+    if not (InCombatLockdown() and inst.content:IsProtected()) then return false end
+    ns.DeferUntilOOC("edbbags:" .. inst.key, function()
+        if not inst._dead then inst:Refresh() end
+    end)
+    return true
+end
+
 -------------------------------------------------------------------------------
 --  Relaxed Animations: count-ups (ns._motion, the engine's table, nil while the
 --  feature is off; set by the module's setter in the main file). A block's
@@ -621,3 +664,5 @@ K.BlockColorOf         = BlockColorOf
 K.ZoneReactionColor    = ZoneReactionColor
 K.IconColorOf          = IconColorOf
 K.ParkSecureFrame      = ParkSecureFrame
+K.EnsureBagClick       = EnsureBagClick
+K.BagClickLocked       = BagClickLocked

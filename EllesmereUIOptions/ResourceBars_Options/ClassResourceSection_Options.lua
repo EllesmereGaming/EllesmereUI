@@ -1592,7 +1592,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
         local settingsRgn = classColorRow._rightRegion
         -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
         EllesmereUI.SpecOverrides_AttachEditLock(settingsRgn,
-            "Thresholds have their own per-spec system and can't be edited while editing a spec group")
+            EllesmereUI.IS_FOREVER and "Thresholds have their own per-class system and can't be edited while editing a class group" or "Thresholds have their own per-spec system and can't be edited while editing a spec group")
 
         -- Vengeance soul fragments and the Prot Ignore Pain bar are SECRET values, so recoloring text cannot work there
         local ES_CEILING_TIP = "Brewmaster Monk Extended Stagger Bar is on: its Scale decides how far the bar fills."

@@ -846,6 +846,9 @@ RequestGoldWalk = function(now)
         _goldWalkQueued = false
         local root = _G.EllesmereUIFrame
         if not (root and root:IsShown()) then return end
+        -- An override captured or removed changes no live value, so no refresh runs:
+        -- the raid frames look again at the overrides they hold for the open window.
+        if _G._ERF_HeldSync then _G._ERF_HeldSync() end
         -- Excluded contexts never show slot marks (walk still clears stale ones);
         -- nor does Compare's Hold to Peek: the rows show the other profile's
         -- values, the marks are this profile's. Its release asks for a walk.

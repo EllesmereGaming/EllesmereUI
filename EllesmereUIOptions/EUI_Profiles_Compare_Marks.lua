@@ -25,8 +25,8 @@ local ROOT_MODULES, S = I.ROOT_MODULES, I.S
 -------------------------------------------------------------------------------
 local ShowCard, HideCard   -- forward (the docked card, below)
 local Take = {}            -- take values from B (filled by the later files too)
--- Text for a font string: pipes shown as typed, except a label's own colour
--- pair around plain text (a class name), which keeps its colour.
+-- Text for a font string: pipes shown as typed, except a label's own color
+-- pair around plain text (a class name), which keeps its color.
 function Take.Esc(s)
     s = tostring(s or ""):gsub("|", "||")
     return (s:gsub("||c(%x%x%x%x%x%x%x%x)([^|]*)||r", "|c%1%2|r"))
@@ -71,18 +71,18 @@ do
         Take.heldFrame:Show()
     end
     -- Opaque, so it covers the end of a long label; outline and text in the
-    -- compare colour.
+    -- compare color.
     Take.TINT = { 0.04, 0.08 }   -- a marked slot's tint: at rest, hovered
     Take.PV_ROW = { 0.10, 0.16 } -- the same in a custom manager's preview
     Take.GREY_EDGE = { 0x6f / 255, 0x80 / 255, 0x7a / 255 }
     Take.CMP_RGB = { CMP_R, CMP_G, CMP_B }
     -- also EllesmereUI.COMPARE_BTN (a page's own Import buttons)
-    Take.BTN_COLOURS = {
+    Take.BTN_COLORS = {
         0.05, 0.06, 0.065, 0.96,  0.07, 0.08, 0.085, 0.98,
         CMP_R, CMP_G, CMP_B, 0.55,  CMP_R, CMP_G, CMP_B, 0.95,
         CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     }
-    EllesmereUI.COMPARE_BTN = Take.BTN_COLOURS
+    EllesmereUI.COMPARE_BTN = Take.BTN_COLORS
 end
 -- The tint's place: the whole slot, under its controls. region._cmpBox (a
 -- segmented switch in a host of its own): on that opaque box alone, rounded
@@ -116,7 +116,7 @@ local function EnsureMark(region)
     m:SetAllPoints()
     m:SetFrameLevel(region:GetFrameLevel() + 28)
     -- A marked slot is lightly tinted (Take.TINT: at rest, hovered), in the
-    -- edge's colour (compare, gold, or grey when nothing can be imported): on a
+    -- edge's color (compare, gold, or grey when nothing can be imported): on a
     -- frame of its own at the slot's level (under its controls), since a
     -- texture of the slot itself is the pool's to reset and hand out again.
     local hovHost = CreateFrame("Frame", nil, region)
@@ -131,7 +131,7 @@ local function EnsureMark(region)
         local hov = m._tint
         local c = m._dashed and Take.GREY_EDGE or m._gold and (EllesmereUI._SPECOV_GOLD or Take.GOLD) or Take.CMP_RGB
         local a = (Take.Pv and Take.Pv.mgr and Take.PV_ROW or Take.TINT)[m._hovered and 2 or 1]
-        -- grey or gold runs into the compare colour (left to right): still reads as a difference
+        -- grey or gold runs into the compare color (left to right): still reads as a difference
         if CreateColor and hov.SetGradient then
             local t = (m._dashed or m._gold) and Take.CMP_RGB or c
             hov:SetColorTexture(1, 1, 1, 1)
@@ -159,7 +159,7 @@ local function EnsureMark(region)
     end
     function m._setDashed(on, gold)
         local g = gold and (EllesmereUI._SPECOV_GOLD or { 0.78, 0.65, 0.35 })
-        -- gold (or grey dashes) at the top running into the compare colour at the bottom,
+        -- gold (or grey dashes) at the top running into the compare color at the bottom,
         -- as the tint runs left to right
         if g and CreateColor and bar.SetGradient then
             bar:SetColorTexture(1, 1, 1, 1)
@@ -387,7 +387,7 @@ local function ShowMark(region, title, diffs, own)
     m._struck = want or nil
 end
 
-local SWATCH = 10   -- a colour value's swatch in the docked card
+local SWATCH = 10   -- a color value's swatch in the docked card
 -- The active profile (A) in the live theme accent (ELLESMERE_GREEN is
 -- updated in place on an accent change), read at paint time.
 local function AccentRGB()
@@ -396,14 +396,14 @@ local function AccentRGB()
     return 1, 1, 1
 end
 
--- A swatch rounded like the colour picker's (a rounded outline over the
--- fill): .brd the frame to place and show, .fill the colour.
+-- A swatch rounded like the color picker's (a rounded outline over the
+-- fill): .brd the frame to place and show, .fill the color.
 function Take.Swatch(parent, size)
     local brd = CreateFrame("Frame", nil, parent)
     PP.Size(brd, size, size)
     local fill = brd:CreateTexture(nil, "ARTWORK")
     fill:SetAllPoints()
-    if EllesmereUI.MakeRoundedBorder then EllesmereUI.MakeRoundedBorder(brd, 1, 1, 1, 1, fill) end
+    EllesmereUI.MakeRoundedBorder(brd, 1, 1, 1, 1, fill)
     return { brd = brd, fill = fill }
 end
 
@@ -429,18 +429,18 @@ end
 -- slot (a row's half). A docked card is a frame of its own (Take.ShowDock);
 -- it takes the mouse and stays open while the cursor is on it or on acts.hit.
 Take.BTN_W, Take.BTN_H, Take.cardBtns = 64, 18, {}
--- Import all: dark text on a filled compare colour.
+-- Import all: dark text on a filled compare color.
 Take.BTN_FILLED = {
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     CMP_R, CMP_G, CMP_B, 0.9,  CMP_R, CMP_G, CMP_B, 1,
     4/255, 20/255, 15/255, 1,  4/255, 20/255, 15/255, 1,
 }
 Take.BACK_A = 0.9   -- the docked card's backing under the tooltip look
-function Take.CardButton(text, colours)
+function Take.CardButton(text, colors)
     local b = CreateFrame("Button", nil, Take.dock)
     PP.Size(b, Take.BTN_W, Take.BTN_H)
     b:SetFrameLevel(Take.dock:GetFrameLevel() + 2)
-    local _, _, lbl = EllesmereUI.MakeStyledButton(b, text, 12, colours or Take.BTN_COLOURS, function()
+    local _, _, lbl = EllesmereUI.MakeStyledButton(b, text, 12, colors or Take.BTN_COLORS, function()
         local fn = b._fn
         HideCard()
         if fn then fn() end
@@ -458,7 +458,7 @@ function Take.WithNote(foot, acts)
     return foot
 end
 
--- The docked card: a rounded card (the house tooltip look, a compare-colour
+-- The docked card: a rounded card (the house tooltip look, a compare-color
 -- edge on top) under its slot, one 25px line per difference (setting | A's
 -- value -> B's value | Import), a footer with the reasons on the left and
 -- Import all on the right. It fades in and out over 0.15s, as the Apply to
@@ -531,7 +531,7 @@ do
             EllesmereUI.SetStrike(ln.b, false)
         end
     end
-    -- a further line of an order (aList / bList), in its value's colour
+    -- a further line of an order (aList / bList), in its value's color
     local function Cont(i)
         local fs = conts[i]
         if not fs then
@@ -575,7 +575,7 @@ do
         f:SetFrameStrata("TOOLTIP")
         f:SetFrameLevel(150)   -- under the shared tooltip (200), which its lines show
         f:SetClampedToScreen(true)
-        -- the house tooltip look (skin, outline, radius) plus the compare-colour strip
+        -- the house tooltip look (skin, outline, radius) plus the compare-color strip
         EllesmereUI.MakeTooltipLook(f)
         f._strip = f:CreateTexture(nil, "ARTWORK", nil, 7)
         f._strip:SetColorTexture(CMP_R, CMP_G, CMP_B, 1)
@@ -590,7 +590,7 @@ do
         sep:SetColorTexture(0x17 / 255, 0x30 / 255, 0x2a / 255, 1)
         f:SetScript("OnLeave", function() if Take.cardGate then Take.cardGate() end end)
         -- A click anywhere off the card (a cog, another control) closes it,
-        -- as Blizzard's colour picker does: listened to only while shown.
+        -- as Blizzard's color picker does: listened to only while shown.
         f:SetScript("OnShow", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
         f:SetScript("OnHide", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
         f:SetScript("OnEvent", function(self)
@@ -604,7 +604,7 @@ do
         Take.dock = f
     end
 
-    -- a value cell's own colour (d.aTint / d.bTint with an rgb), or nil
+    -- a value cell's own color (d.aTint / d.bTint with an rgb), or nil
     local function TintOf(d, isB)
         local t = isB and d.bTint or d.aTint
         return t and t[1] and t or nil
@@ -657,7 +657,7 @@ do
                 r[3], r.bOnly, r.bR = esc(EllesmereUI.Lf("Only in '%1$s'", ShortName(S.aName))), true, nil
             elseif d.ovr and d.rm then
                 -- B holds no override: its import leaves A's base value (as the dialog)
-                r[3] = bs and (esc(bs.a) .. " |cff8a8a91" .. esc(EllesmereUI.L("(base)")) .. "|r") or esc(EllesmereUI.L("Base value"))
+                r[3] = bs and (esc(bs.a) .. " " .. EllesmereUI.COLOR_CODES.DIM .. esc(EllesmereUI.L("(base)")) .. "|r") or esc(EllesmereUI.L("Base value"))
                 r.rmB, r.bR, r.bG, r.bB = true, bs and bs.aR, bs and bs.aG, bs and bs.aB
             end
             rows[#rows + 1] = r
@@ -705,7 +705,7 @@ do
         end
         local btnW = anyBtn and (Take.BTN_W + GAP) or anyLock and (LOCK_W + GAP) or 0
         Take.Prefix(rows, function(x) return x[1] end)
-        -- natural widths of the names and of A's and B's cells (a colour's swatch before its text)
+        -- natural widths of the names and of A's and B's cells (a color's swatch before its text)
         local nat, valMax, nameNat = {}, 0, 0
         for i, r in ipairs(rows) do
             local ln = Line(i)
@@ -905,7 +905,7 @@ do
                 ln.hit:SetScript("OnEnter", function(self)
                     if ln._tip and EllesmereUI.ShowWidgetTooltip then EllesmereUI.ShowWidgetTooltip(self, ln._tip, { justify = "LEFT" }) end
                 end)
-                ln.hit:SetScript("OnLeave", function() if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end end)
+                ln.hit:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             end
             if ln.hit then
                 ln._tip = d.tip and (Take.TipLine(Take.TIP_NAME, d.cardPart or d.part) .. "\n" .. d.tip) or nil
@@ -999,7 +999,7 @@ do
         if not f:IsShown() then f:SetAlpha(0); f:Show() end
         -- painted on every show (a settings change shows on the next card);
         -- the strip's mask spans the card, so its ends follow the corners
-        if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(f) end
+        EllesmereUI.PaintTooltipLook(f)
         if EllesmereUI.GetTooltipBg then
             local br, bgc, bb = EllesmereUI.GetTooltipBg()
             f._back:SetColorTexture(br, bgc, bb, Take.BACK_A)
@@ -1157,7 +1157,7 @@ do
             col1 = math.max(col1, math.min(fs:GetStringWidth() or 0, 220) + ind)
             local right
             if row.only then
-                -- the profile's own colour: A the accent, B the compare colour
+                -- the profile's own color: A the accent, B the compare color
                 local r, g, b = CMP_R, CMP_G, CMP_B
                 if row.only == S.aName then r, g, b = AccentRGB() end
                 right = NextCell(EllesmereUI.Lf("Only in '%1$s'", ShortName(row.only)), r, g, b, 1)
@@ -1237,7 +1237,7 @@ do
         else list:SetPoint("TOPLEFT", owner, "TOPRIGHT", 10, 6) end
         list:SetClampedToScreen(true)
         list:Show()
-        if EllesmereUI.PaintTooltipLook then EllesmereUI.PaintTooltipLook(list) end
+        EllesmereUI.PaintTooltipLook(list)
     end
 
     function EllesmereUI.HideCompareList()
@@ -1266,7 +1266,7 @@ local function BannerButton(parent, w, text, onClick)
     return btn
 end
 
--- A Hold to Peek button glows in the compare colour while held (outline and
+-- A Hold to Peek button glows in the compare color while held (outline and
 -- label); release puts back its hover or rest look. btn._brd/_lbl from
 -- MakeStyledButton.
 local function PeekGlow(btn, on)
@@ -1347,13 +1347,13 @@ local function UpdatePreviewHint()
     end
     local onB = S.peeking and PreviewRepaint(EllesmereUI:GetActiveModule()) and true
     previewHint._name = onB and S.bName or S.aName or "?"
-    -- as in the strip: A's name white on the accent, B's in the compare colour
+    -- as in the strip: A's name white on the accent, B's in the compare color
     local r, g, b = AccentRGB()
     if onB then r, g, b = CMP_R, CMP_G, CMP_B end
     previewHint._stroke:SetColorTexture(r, g, b, 1)
-    local hex = onB and string.format("%02x%02x%02x", r * 255 + 0.5, g * 255 + 0.5, b * 255 + 0.5) or "ffffff"
+    local hex = onB and EllesmereUI.HexColor(r, g, b) or EllesmereUI.COLOR_CODES.WHITE
     previewHint._text:SetWidth(0)
-    previewHint._text:SetText(EllesmereUI.Lf("Preview: %1$s", "|cff" .. hex .. previewHint._name:gsub("|", "||") .. "|r"))
+    previewHint._text:SetText(EllesmereUI.Lf("Preview: %1$s", hex .. previewHint._name:gsub("|", "||") .. "|r"))
     local w = math.min(math.ceil(previewHint._text:GetUnboundedStringWidth() or 0), NAME_MAX_W + 50)
     previewHint._text:SetWidth(w)
     previewHint:SetTextWidth(w)
@@ -1364,7 +1364,7 @@ local function UpdatePreviewHint()
 end
 
 -- A profile's name in the strip: a 2px stroke left of it (A in the accent,
--- B in the compare colour, B's text too), cut to NAME_MAX_W, or shorter when
+-- B in the compare color, B's text too), cut to NAME_MAX_W, or shorter when
 -- the strip has no room (FitBox; full name in the tooltip); the profile the page does not show is dimmed.
 local function SetProfilePill(p, name, shown)
     p._name = name or "?"
@@ -1395,7 +1395,7 @@ local function UpdateShows()
 end
 
 -- Only differences: a switch in the house toggle's size (a pill track with a
--- round knob, in the compare colour while on) and its label; the whole width
+-- round knob, in the compare color while on) and its label; the whole width
 -- clicks. Not BuildToggleControl: that one reports a setting write and an
 -- undo step, and this writes no setting.
 local function BannerToggle(parent, text)
@@ -1449,7 +1449,7 @@ local function HoverTip(f, textFn)
         EllesmereUI.ShowWidgetTooltip(self, text, { justify = "LEFT", footer = foot })
     end)
     f:SetScript("OnLeave", function()
-        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        EllesmereUI.HideWidgetTooltip()
     end)
 end
 
@@ -1524,14 +1524,12 @@ local function EnsureBanner()
     end)
     peek:SetScript("OnHide", function() PeekGlow(peek, false); I.StopPeek() end)
     peek:HookScript("OnEnter", function(self)
-        if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, Take.Pv and EllesmereUI.L("Not available during a preview. Click Back first.")
-                or EllesmereUI.L("Shows the other profile's values on this page while held."),
-                { justify = "LEFT", footer = not Take.Pv and EllesmereUI.L("Nothing is changed.") or nil })
-        end
+        EllesmereUI.ShowWidgetTooltip(self, Take.Pv and EllesmereUI.L("Not available during a preview. Click Back first.")
+            or EllesmereUI.L("Shows the other profile's values on this page while held."),
+            { justify = "LEFT", footer = not Take.Pv and EllesmereUI.L("Nothing is changed.") or nil })
     end)
     peek:HookScript("OnLeave", function()
-        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        EllesmereUI.HideWidgetTooltip()
     end)
     banner._peek = peek
 
@@ -1574,7 +1572,7 @@ local function EnsureBanner()
         end
     end)
     take:HookScript("OnLeave", function()
-        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        EllesmereUI.HideWidgetTooltip()
     end)
     banner._take = take
 
@@ -1589,13 +1587,11 @@ local function EnsureBanner()
         I.RequestWalk()
     end)
     only:HookScript("OnEnter", function(self)
-        if EllesmereUI.ShowWidgetTooltip then
-            EllesmereUI.ShowWidgetTooltip(self, Take.FilterIdle() and EllesmereUI.L("Not available on this page")
-                or EllesmereUI.L("Hides every row that is the same in both profiles."), { justify = "LEFT" })
-        end
+        EllesmereUI.ShowWidgetTooltip(self, Take.FilterIdle() and EllesmereUI.L("Not available on this page")
+            or EllesmereUI.L("Hides every row that is the same in both profiles."), { justify = "LEFT" })
     end)
     only:HookScript("OnLeave", function()
-        if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+        EllesmereUI.HideWidgetTooltip()
     end)
     banner._only = only
     UpdateOnlyButton()

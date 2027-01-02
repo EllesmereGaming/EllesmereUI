@@ -1345,7 +1345,7 @@ function EllesmereUI.SpecOverrides_ApplyBm(specID, force, noPageRefresh)
         end
     end
     if EllesmereUI._soBaseManagers then   -- SpecOverrides_BaseManagers
-        EllesmereUI._SO_BaseMoved(want, target, specID)
+        EllesmereUI._SO_BaseMoved(want, target, specID, noPageRefresh)
         want, target = nil, nil
     end
     -- WoW Forever: publish the spec the wanted layer serves before any paint
@@ -1790,7 +1790,7 @@ end
 --- spec: an import or its undo changes the owner too, and paints made inside that
 --- step would be recorded in it. The pointer moves with each paint, as in
 --- SpecOverrides_ApplyBm: cut off between them, live is banked where it belongs.
-function EllesmereUI._SO_BaseMoved(want, layer, specID)
+function EllesmereUI._SO_BaseMoved(want, layer, specID, noPageRefresh)
     local held, Hold, s = EllesmereUI._soBmHeld, _G._ERF_BMHold, GetBmStore()
     if not Hold or specID == EllesmereUI._soBmHeldSpec
        or s.active ~= nil then return end   -- set: the base one is not live yet
@@ -1807,7 +1807,8 @@ function EllesmereUI._SO_BaseMoved(want, layer, specID)
     if BmApplyLayer(layer, true) then s.active = want end
     Hold(true)
     if EllesmereUI.IS_FOREVER then EllesmereUI._SO_SetForkSpec(false, nil) end
-    if BmApplyLayer(s.baselineLayout, true) then s.active = nil end
+    -- (the open page's tiles take the tables this paint makes)
+    if BmApplyLayer(s.baselineLayout, noPageRefresh) then s.active = nil end
 end
 
 --- The same for the Debuff Manager, for a spec, a condition or an import: nothing
@@ -1917,6 +1918,13 @@ function EllesmereUI.SpecOverrides_ManagerChanged(dm, gid)
     EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
 end
 
+-- The raid frames stay on a copy of the manager live now while a session shows another
+-- one, as they do for Compare (_soDmHeld): a pull could not resize their icons.
+local function DmSessionHold(on)
+    EllesmereUI._soDmHeld = on
+    if _G._ERF_DMTipHold then _G._ERF_DMTipHold(nil) end
+end
+
 --- Applies the conditional's fork as the session-live DM layer (mirror of
 --- BmSessionEngage; runtime-only flag, never persisted).
 local function DmSessionEngage(gid)
@@ -1924,8 +1932,11 @@ local function DmSessionEngage(gid)
     local cs = GetCondDmStore()
     local layer = cs and cs.layouts[gid]
     if not layer then return end
+    DmSessionHold(true)
     if DmApplyLayer(layer, true) then   -- flag only on a landed paint
         EllesmereUI._dmSessionGid = gid
+    else
+        DmSessionHold(nil)
     end
 end
 
@@ -1941,6 +1952,7 @@ function EllesmereUI.SpecOverrides_DmSessionRelease()
         if snap then cs.layouts[gid] = snap end
     end
     EllesmereUI._dmSessionGid = nil
+    DmSessionHold(nil)
     EllesmereUI.SpecOverrides_ApplyDm(_activeSpec or CurrentSpecID(), true, true)
 end
 
@@ -2021,6 +2033,7 @@ function EllesmereUI.Conditions_RemoveDmLayout(condGid)
     end
     if EllesmereUI._dmSessionGid == condGid then
         EllesmereUI._dmSessionGid = nil
+        DmSessionHold(nil)
         EllesmereUI.SpecOverrides_ApplyDm(_activeSpec or CurrentSpecID(), true)
     end
     return true
@@ -2109,7 +2122,7 @@ function EllesmereUI.Conditions_EnterUnlockForGroup(g)
     if OwnerGid(cur) then
         EllesmereUI:ShowConfirmPopup({
             title = L("Customize Unlock Mode"),
-            message = L("Your current spec has its own custom unlock mode, so conditional unlock modes never apply to it. Swap to a spec without one to customize this."),
+            message = EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class has its own custom unlock mode, so conditional unlock modes never apply to it. Play a class without one to customize this.") or L("Your current spec has its own custom unlock mode, so conditional unlock modes never apply to it. Swap to a spec without one to customize this."),
             confirmText = L("OK"),
             hideCancel = true,
         })
@@ -2188,7 +2201,7 @@ function EllesmereUI.SpecOverrides_EnterUnlockForGroup(g)
             local og = GroupById(own)
             EllesmereUI:ShowConfirmPopup({
                 title = L("Customize Unlock Mode"),
-                message = string.format(L("The override group '%s' already provides the custom unlock mode for your current spec. Customize it there, or remove this spec from that group."), (og and og.name) or "?"),
+                message = string.format((EllesmereUI.IS_FOREVER and EllesmereUI.L("The override group '%s' already provides the custom unlock mode for your class. Customize it there, or remove your class from that group.") or L("The override group '%s' already provides the custom unlock mode for your current spec. Customize it there, or remove this spec from that group.")), (og and og.name) or "?"),
                 confirmText = L("OK"),
                 hideCancel = true,
             })
@@ -2200,7 +2213,7 @@ function EllesmereUI.SpecOverrides_EnterUnlockForGroup(g)
     if s.layouts[g.id] == nil then
         EllesmereUI:ShowConfirmPopup({
             title = L("Customize Unlock Mode"),
-            message = L("This will create a fully unique unlock mode for this override group. Changes made to your default unlock mode will no longer affect these specs."),
+            message = EllesmereUI.IS_FOREVER and EllesmereUI.L("This will create a fully unique unlock mode for this override group. Changes made to your default unlock mode will no longer affect these classes.") or L("This will create a fully unique unlock mode for this override group. Changes made to your default unlock mode will no longer affect these specs."),
             confirmText = L("Create"),
             cancelText = L("Cancel"),
             onConfirm = function()

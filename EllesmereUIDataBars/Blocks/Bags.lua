@@ -25,6 +25,9 @@ local MaybeRelayout        = K.MaybeRelayout
 local AttachTextOffset     = K.AttachTextOffset
 local BlockColorOf         = K.BlockColorOf
 local IconColorOf          = K.IconColorOf
+local ParkSecureFrame      = K.ParkSecureFrame
+local EnsureBagClick       = K.EnsureBagClick
+local BagClickLocked       = K.BagClickLocked
 
 -- Backpack + four bag slots; the reagent bag is opt-in per block.
 local LAST_BAG    = NUM_BAG_SLOTS or 4
@@ -86,6 +89,7 @@ ns.BlockFactories.bags = function(blockCfg, slot, content, barCtx)
     local lastFree, lastTotal
 
     function inst:Refresh()
+        EnsureBagClick(self, button)
         local s = D()
         K.SetBlockIcon(icon, blockCfg)
         local barCfg = BC()
@@ -130,6 +134,11 @@ ns.BlockFactories.bags = function(blockCfg, slot, content, barCtx)
             end
         else
             bagText:SetTextColor(BlockColorOf(blockCfg))
+        end
+
+        if BagClickLocked(self) then
+            bagText:SetText(text)
+            return
         end
 
         if isSide then
@@ -225,13 +234,13 @@ ns.BlockFactories.bags = function(blockCfg, slot, content, barCtx)
 
     function inst:Enable()
         lastFree, lastTotal = nil, nil
-        content:Show()
+        if not BagClickLocked(self) then content:Show() end
         RegisterInstEvents(self)
     end
 
     function inst:Disable()
         UnregisterInstEvents(self)
-        content:Hide()
+        if not BagClickLocked(self) then content:Hide() end
     end
 
     function inst:GetAutoLength()
@@ -244,7 +253,8 @@ ns.BlockFactories.bags = function(blockCfg, slot, content, barCtx)
     function inst:Destroy()
         self._dead = true
         UnregisterInstEvents(self)
-        content:Hide()
+        ParkSecureFrame(self._bagClick, self.key .. "_bags")
+        if not BagClickLocked(self) then content:Hide() end
     end
 
     return inst

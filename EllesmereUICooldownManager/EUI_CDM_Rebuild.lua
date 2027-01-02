@@ -960,7 +960,7 @@ ns.CDMKeybindCache = _cdmKeybindCache
 
 end -- keybind cache block
 
--- One bar's glow colour modes, from the keys of older builds. Also run by
+-- One bar's glow color modes, from the keys of older builds. Also run by
 -- Compare Profiles on its copy of a profile not in use.
 function ns.MigrateGlowModes(barData)
     -- Live migration: buffGlowMode replaced buffGlowClassColor + "buffGlowR set" nil checks
@@ -1026,6 +1026,7 @@ BuildAllCDMBars = function()
     if ns.RescanSwingSweepFlag then ns.RescanSwingSweepFlag() end
     -- WoW Forever Mages: the Frigid Power Glow gate (EUI_CDM_ForeverFrigidPower.lua).
     if ns.RescanFrigidPowerFlag then ns.RescanFrigidPowerFlag() end
+    if ns.RescanWeakenedSoulFlag then ns.RescanWeakenedSoulFlag() end
 
     local p = ECME.db.profile
 

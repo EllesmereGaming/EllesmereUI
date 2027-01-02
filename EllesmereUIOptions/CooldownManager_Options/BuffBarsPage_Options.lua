@@ -200,7 +200,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         for g, list in pairs(m) do table.sort(list); m[g] = "g:" .. table.concat(list, ",") end
         return m
     end
-    ns._TBBCompareGroupKeys = TBBGroupKeys
     local function TBBBarLabel(b)
         local label = (b.name and EllesmereUI.L(b.name)) or EllesmereUI.L("Bar")
         if not b.popularKey and b.spellID and b.spellID > 0 then
@@ -300,17 +299,39 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
     -- the spec's tracking bar data and the Unlock Mode links a delete re-keys
     -- by bar index; undo and redo rebuild the bars. TbbStep(label, tag, fn)
     -- returns fn wrapped in that step (tag: as EllesmereUI._UndoDo's).
-    local TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end,
-        EllesmereUI._UndoUnlockRoot(function()
-            local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
-            local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
-            return sp and sp[key]
-        end),
-        function()
-            -- Undo and redo skip selecting a bar the page already shows, but its index may have moved.
-            _tbbReselect()
-            ns.BuildTBBOnAnchors()
-        end)
+    local TbbRoot = EllesmereUI._UndoUnlockRoot(function()
+        local key = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
+        local sp = key and ns.GetActiveSpecProfiles and ns.GetActiveSpecProfiles()
+        return sp and sp[key]
+    end)
+    local function TbbAfter()
+        -- Undo and redo skip selecting a bar the page already shows, but its index may have moved.
+        _tbbReselect()
+        ns.BuildTBBOnAnchors()
+    end
+    local TbbStep = EllesmereUI._UndoAction(function() return _tbbDDBtn end, TbbRoot, TbbAfter)
+    -- The bars of a group share these. Undo of a delete gives the bar what its
+    -- group changed since: the delete notes them from a bar that stays, a redo
+    -- notes them anew. Returns the delete step's settle (_UndoDo).
+    local SHARED = { "width", "height", "verticalOrientation", "strata" }
+    local function SharedSettle(b)
+        local gid, from, note = ns.TBBBarGroupID(b), nil, {}
+        for _, c in ipairs(gid ~= 0 and ns.GetTrackedBuffBars().bars or {}) do
+            if c ~= b and ns.TBBBarGroupID(c) == gid then from = c; break end
+        end
+        if not from then return nil end
+        for _, k in ipairs(SHARED) do note[k] = from[k] end
+        return function(side)
+            local same = ns.TBBBarGroupID(b) == ns.TBBBarGroupID(from)
+            for _, k in ipairs(SHARED) do
+                if side == "new" then
+                    note[k] = from[k]
+                elseif same and from[k] ~= note[k] then
+                    b[k] = from[k]
+                end
+            end
+        end
+    end
     -- A preset apply ends its step on what the bars' rebuild and size matches
     -- would write next (a group keeps its first bar's orientation, a match its
     -- width or height): Undo skips a step whose values changed after it.
@@ -2863,18 +2884,20 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             title = "Delete Bar",
                             message = EllesmereUI.Lf("Delete \"%1$s\"?", displayName),
                             confirmText = "Delete", cancelText = "Cancel",
-                            onConfirm = TbbStep("Delete Bar", displayName, function()
-                                -- A profile or spec change while this asks puts another list
-                                -- in place: only the bar named here goes, found by its table.
-                                for j, c in ipairs(ns.GetTrackedBuffBars().bars) do
-                                    if c == b then
-                                        ns.RemoveTrackedBuffBar(j)
-                                        _tbbReselect()
-                                        EllesmereUI:RefreshPage(true)
-                                        break
+                            onConfirm = function()
+                                EllesmereUI._UndoDo(_tbbDDBtn, "Delete Bar", displayName, TbbRoot, TbbAfter, function()
+                                    -- A profile or spec change while this asks puts another list
+                                    -- in place: only the bar named here goes, found by its table.
+                                    for j, c in ipairs(ns.GetTrackedBuffBars().bars) do
+                                        if c == b then
+                                            ns.RemoveTrackedBuffBar(j)
+                                            _tbbReselect()
+                                            EllesmereUI:RefreshPage(true)
+                                            break
+                                        end
                                     end
-                                end
-                            end),
+                                end, nil, SharedSettle(b))
+                            end,
                         })
                     end)
 
@@ -2883,7 +2906,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
                     -- Compare Profiles: the bar's differing rows (or "only in") as a
                     -- pill left of the row buttons; a bar only in the active profile
-                    -- is struck while peeking (kept through the hover colours).
+                    -- is struck while peeking (kept through the hover colors).
                     local cmpKey = ns._TBBCompareKey and ns._TBBCompareKey(idx)
                     local CMP_PAGE = "EllesmereUICooldownManager"
                     local cmpNote = cmpKey and EllesmereUI.CompareMenuNote
@@ -2990,7 +3013,6 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 end
                 -- A click on one of them shows its settings, read only.
                 local function CmpPreview(row, key, text, onImport)
-                    row._cmpPvKey = key
                     row:EnableMouse(true)
                     row:SetScript("OnMouseUp", function(_, button)
                         if button ~= "LeftButton" then return end
@@ -2999,7 +3021,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                     end)
                 end
                 -- One of the other profile's bars: its icon darkened, its name in
-                -- the compare colour, its own import on hover.
+                -- the compare color, its own import on hover.
                 local function CmpDressBar(row, ico, lbl, be, k)
                     ico:SetTexture(be.icon or 134400)
                     ico:SetVertexColor(0.6, 0.6, 0.6)
@@ -3103,7 +3125,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
 
                 -- Compare Profiles: a group only the other profile has is a section
                 -- of its own (head with its name and the whole group's import, its
-                -- bars under it: the other profile's in its colour with their own
+                -- bars under it: the other profile's in its color with their own
                 -- import, this profile's dimmed); its bars are not listed again
                 -- with the other bars below.
                 local cmpNamed = {}

@@ -934,7 +934,7 @@ local function HalfCfg(cfg)
         for i = 1, #cfg.swatches do
             local sc = cfg.swatches[i]
             if type(sc) == "table" and sc.getValue and sc.setValue then
-                -- A gradient swatch's end colour carries its gate, as the live
+                -- A gradient swatch's end color carries its gate, as the live
                 -- slot's entry gets it (EllesmereUI_Widgets_Gradient.lua).
                 local gp = sc.gradientPicker
                 accs[#accs + 1] = { type = "colorpicker", text = sc.tooltip or cfg.text, cmpSwatch = sc,

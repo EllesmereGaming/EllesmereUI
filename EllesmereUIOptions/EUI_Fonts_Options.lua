@@ -776,6 +776,7 @@ local function TileMythicTimer(parent, y, W, tile)
     local function MTApply() if _G._EMT_ApplyTimer then _G._EMT_ApplyTimer() end end
     local function size(label, key, minV, maxV, def, fallbackKey)
         return { type = "slider", text = label, min = minV, max = maxV, step = 1,
+            undoDeep = fallbackKey and db or nil,   -- undo leaves it unset again
             getValue = function()
                 local p = db()
                 if not p then return def end

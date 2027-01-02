@@ -1939,6 +1939,57 @@ do
     EllesmereUI.PadGamepadUI = PadGamepadUI
     EllesmereUI.PadModeOn    = PadModeOn
 
+    -- Opening Blizzard's bags from addon code taints their buttons and blocks item use on retail,
+    -- so a bag click presses Blizzard's own bag buttons. The backpack goes last: closing it closes all.
+    local BAG_BUTTONS = { [0] = "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
+        "CharacterBag2Slot", "CharacterBag3Slot", "CharacterReagentBag0Slot" }
+    local BAGS_COMBINED, BAGS_SEPARATE = { 5, 0 }, { 1, 2, 3, 4, 5, 0 }
+    -- Those buttons ignore a modified click, except the backpack's "open all bags" one (Shift by default).
+    local BAG_MACRO_HEAD = "/click [mod] MainMenuBarBackpackButton\n/stopmacro [mod]"
+
+    -- Not IsBagOpen: called first after a layout change, it builds Blizzard's bag list tainted.
+    local function BagShown(bag)
+        if bag ~= 5 and ContainerFrameCombinedBags:IsShown() then return true end
+        for _, frame in ipairs(ContainerFrameContainer.ContainerFrames) do
+            if frame:IsShown() and frame:GetID() == bag then return true end
+        end
+        return false
+    end
+
+    -- Macro text that toggles every Blizzard bag, nil while those are not in use. live: while
+    -- only some bags are open, press the closed ones alone.
+    function EllesmereUI.BagClickMacro(live)
+        -- EUI Bags takes over ToggleAllBags only after login, too late for the check below.
+        if C_AddOns.IsAddOnLoaded("EllesmereUIBags") then return nil end
+        if IS_FOREVER or InputUtil.IsGamepadUIEnabled() or not issecurevariable("ToggleAllBags")
+            or ContainerFrameCombinedBags:GetParent() ~= UIParent
+            or ContainerFrame1:GetParent() ~= ContainerFrameContainer then
+            return nil
+        end
+        local order = ContainerFrameSettingsManager:IsUsingCombinedBags() and BAGS_COMBINED or BAGS_SEPARATE
+        local someClosed = false
+        if live then
+            for _, bag in ipairs(order) do
+                if not BagShown(bag) and C_Container.GetContainerNumSlots(bag) > 0 then someClosed = true end
+            end
+        end
+        local lines = { BAG_MACRO_HEAD }
+        for _, bag in ipairs(order) do
+            if not (someClosed and BagShown(bag)) then lines[#lines + 1] = "/click " .. BAG_BUTTONS[bag] end
+        end
+        return table.concat(lines, "\n")
+    end
+
+    -- Which Blizzard bags are open, as a string. The same before and after the macro above means it
+    -- did nothing (Ctrl or Alt held, a menu key's too): the caller then toggles the bags itself.
+    function EllesmereUI.BagsShown()
+        local open = ""
+        for bag = 0, 5 do
+            if BagShown(bag) then open = open .. bag end
+        end
+        return open
+    end
+
     -- Following PadModeOn(): one shared watcher for every feature that hides
     -- or shows something with the controller. Its frame is built at the first
     -- WatchPad and holds its events only while at least one watcher exists:

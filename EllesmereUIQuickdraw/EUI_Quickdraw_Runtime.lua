@@ -132,6 +132,8 @@ SetReleaseSecureState(ReleaseSecureState)
 local FlushPendingPush
 -- Defined beside PushCell, whose record of the cells it rewrites it reads.
 local RerollHearth
+-- Beside it, for the same reason.
+local ArmBagCells
 
 -- Is the live view drawing the palette this button pushed? There is one view
 -- for every bound key, and only the button whose palette it is currently laid
@@ -141,6 +143,11 @@ local function OwnsLiveView(self)
 end
 
 local function OnPreClick(self, button, down)
+    -- For the Bags entry: OnPostClick compares it to see whether the macro toggled the bags.
+    if not down then
+        ArmBagCells(self, true)
+        self._bagsBefore = EllesmereUI.BagsShown()
+    end
     -- A latched menu's own two keys open nothing: the menu they answer is
     -- already up. Everything they do happens in the snippet and in OnPostClick.
     if button == CONFIRM_BUTTON or button == CANCEL_BUTTON then return end
@@ -196,6 +203,8 @@ end
 
 local function OnPostClick(self, _, down)
     if down then return end
+    -- Ahead of every return below: combat can start before the next press.
+    ArmBagCells(self)
     -- Some kinds have no secure action type at all and fire from here. WHICH
     -- cell fires is the SNIPPET's answer, read back off the button, not the
     -- selection the live view happens to be drawing: the two part company on
@@ -226,7 +235,7 @@ local function OnPostClick(self, _, down)
     if why == "fire" or why == "emptyslot" then
         local idx = tonumber(self:GetAttribute("eqdIdx"))
         local slot = liveView:CellSlot(idx)
-        FireInsecure(slot)
+        FireInsecure(slot, self._bagsBefore ~= EllesmereUI.BagsShown())
         -- Only "fire" moved a cycle on: "emptyslot" is a kind the sandbox has
         -- no action type for, and it never reached the snippet's step.
         if why == "fire" then CyclePosBack(self, idx, slot) end
@@ -341,6 +350,24 @@ local function PushCell(btn, i, slot, p)
     elseif hearth then
         hearth[i] = nil
     end
+
+    -- Bags cells on Blizzard's bag buttons, recorded the same way for ArmBagCells.
+    local bags = btn._bagCells
+    if aKey == "macrotext" and slot.kind == "panel" and slot.key == "bags" then
+        if not bags then bags = {}; btn._bagCells = bags end
+        bags[i] = true
+    elseif bags then
+        bags[i] = nil
+    end
+end
+
+-- live: the text for the bags open right now, for the release about to fire. Without it, the
+-- text that fits any state, which is also what a release in combat fires.
+ArmBagCells = function(btn, live)
+    local cells = btn._bagCells
+    if not (cells and next(cells)) or InCombatLockdown() then return end
+    local text = EllesmereUI.BagClickMacro(live)
+    for i in pairs(cells) do btn:SetAttribute("eqdV" .. i, text) end
 end
 
 -- A new Random Hearthstone when the menu being opened holds one (a nest's
@@ -1120,6 +1147,8 @@ function SetEventsEnabled(on)
         -- Re-resolve player-facing indexes after outfits change order.
         EQD:RegisterEvent("TRANSMOG_OUTFITS_CHANGED", RequestPush)
         EQD:RegisterEvent("EQUIPMENT_SETS_CHANGED", RequestPush)
+        -- The Bags entry's macro presses different buttons for combined and separate bags.
+        EQD:RegisterEvent("USE_COMBINED_BAGS_CHANGED", RequestPush)
         -- Which world markers are down, for a menu that is open while they
         -- move. That is SOMEBODY ELSE's doing: firing an entry closes the menu,
         -- so the presser never sees their own pip change. It is worth the one
@@ -1190,6 +1219,7 @@ function SetEventsEnabled(on)
         EQD:UnregisterEvent("UNIT_PET")
         EQD:UnregisterEvent("TRANSMOG_OUTFITS_CHANGED")
         EQD:UnregisterEvent("EQUIPMENT_SETS_CHANGED")
+        EQD:UnregisterEvent("USE_COMBINED_BAGS_CHANGED")
         EQD:UnregisterEvent("RAID_TARGET_UPDATE")
         EQD:UnregisterEvent("UNIT_SPELLCAST_SUCCEEDED")
     end

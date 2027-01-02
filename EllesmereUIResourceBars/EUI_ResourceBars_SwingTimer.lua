@@ -2071,6 +2071,7 @@ function ns.ST_MakeUnlockElement(MK, Rebuild)
             end
             return ns.ERB_EuiBorderPad(cfg)
         end,
+        getOutset = function() return ns.ERB_BlizzOutset(false) end,
         -- Rebuild is a full ApplyAll and the settle pass hands the size again
         -- after every resize burst: an unchanged size rebuilds nothing.
         setWidth = function(_, w)

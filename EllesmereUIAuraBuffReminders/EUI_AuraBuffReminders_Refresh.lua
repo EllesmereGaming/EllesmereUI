@@ -425,6 +425,29 @@ function EABR.FvSpellEntry(missing, id, dismissKey, label)
     return e
 end
 
+-- Warrior stance by leading talent tree (Arms, Fury, Protection), as retail
+-- pairs them by spec. The IDs are from the WoW Forever 1.60.1 game data.
+local TREE_STANCES = { 2457, 2458, 71 }
+
+-- Nothing shows without a leading tree, before the stance is learned, or while
+-- the stance bar cannot be read.
+function EABR.CollectStance(missing)
+    local id = TREE_STANCES[EABR.FvLeadTree()]
+    if not id then return end
+    local n = GetNumShapeshiftForms()
+    if isSecret(n) then return end
+    local learned = false
+    for i = 1, n do
+        local _, isActive, _, spellID = GetShapeshiftFormInfo(i)
+        if isSecret(isActive) or isSecret(spellID) then return end
+        if spellID == id then
+            if isActive then return end
+            learned = true
+        end
+    end
+    if learned then EABR.FvSpellEntry(missing, id, "forever:stance") end
+end
+
 -- Hunter's Mark, before combat (its caller runs it out of combat only): a
 -- living attackable target that is no critter and carries no Hunter's Mark
 -- (any caster's, by name) shows a reminder whose click casts the highest
@@ -617,7 +640,7 @@ do
     -- The bags' food into found, [itemID] = count. An item whose data has not
     -- loaded is asked for and left out until its answer.
     local function Scan(found, name, drink)
-        for bag = 0, NUM_BAG_SLOTS do
+        for bag = 0, Enum.BagIndex.ReagentBag do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local id = C_Container.GetContainerItemID(bag, slot)
                 if id and not pending[id] then
@@ -1906,8 +1929,9 @@ end
 -- Arcane Censer, the two trackers, the mage armors, the class buffs, the weapon buffs, the spell
 -- groups and the custom spells the character knows, whose click casts the spell
 -- or uses the item; presence goes through PlayerHasAuraByID. Hunter target
--- tracking is a visual-only combat reminder; every other reminder here is
--- out of combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
+-- tracking is a visual-only combat reminder, a Warrior's stance shows in and
+-- out of combat (EABR.CollectStance); every other reminder here is out of
+-- combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
 -- the class buffs, the trackers, Weapon Stones and Oils and the custom
 -- consumables nothing in PvP either. The one-slot id
 -- table, the cached families, the kept minimap answer and the dismiss-key memo
@@ -1936,6 +1960,10 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     EABR.FvSyncHunterTargetEvents(hunterTracking, huntersMark)
     if hunterTracking then EABR.CollectHunterTracking(missing) end
     if huntersMark then EABR.CollectHuntersMark(missing) end
+    -- Shows in combat too, so like Target Tracking it reads its locations only
+    local stance = fo and fo.stance == true and GetPlayerClass() == "WARRIOR"
+        and EABR.SectionShows(fo.selfWhereToShow, inInstance, true) or false
+    EABR.FvSyncStanceEvents(stance)
     -- Class trackers and Find Treasure are read from the minimap, whose event
     -- is listened to only while a reminder that reads it can show.
     EABR.FvSyncTrackingEvent(hunterTracking or (selfShows and not inPvP
@@ -2046,7 +2074,8 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     if watchSpellbook ~= (EABR._fvSpellbookEvents or false) then
         EABR.FvSyncSpellbookEvents(watchSpellbook)
     end
-    EABR.FvSyncTalentEvents(selfShows and EABR.FvTreeWatchWanted(fo, GetPlayerClass()) or false)
+    EABR.FvSyncTalentEvents(stance or selfShows and EABR.FvTreeWatchWanted(fo, GetPlayerClass()) or false)
+    if stance then EABR.CollectStance(missing) end
     local wellFedAllowed = itemShows and not inPvP and fo.wellFed
         and EABR.FvCustomConditionMet(wellFedCond, inInstance) or false
     local watchFood = wellFedAllowed
@@ -2490,6 +2519,7 @@ function EABR.FvStandDown(keepSleepProgress)
     EABR.FvSyncGroupWatch(nil, false)
     EABR.FvSyncTrackingEvent(false)
     EABR.FvSyncHunterTargetEvents(false, false)
+    EABR.FvSyncStanceEvents(false)
     EABR.FvSyncWeaponEvents(false)
     EABR.FvSyncPetEvent(false)
     EABR.FvSyncConsumableItemEvents(false, false)

@@ -3176,6 +3176,8 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --    getInsets  (function(key) -> l, r, t, b)  visual insets from the frame's
 --               box to the rect the mover outlines (Blizzard Style unit frames;
 --               negative reaches outside it: the minimap's square frame)
+--    getOutset  (function(key) -> l, r, t, b)  how far a stock frame draws past
+--               the rect; for the outline, snapping and new side picks only
 --    detachedMover (boolean) the frame refuses dependents (it carries a
 --               forbidden layout aspect), so the mover takes its screen spot by
 --               absolute anchor instead of anchoring to it
@@ -3246,6 +3248,7 @@ function EllesmereUI.MakeUnlockElement(opts)
         subtitle          = opts.subtitle,
         getBottomExtra    = opts.getBottomExtra,
         getInsets         = opts.getInsets,
+        getOutset         = opts.getOutset,
         -- getMatchPad: function(key) -> padW, padH the element draws OUTSIDE its
         -- own rect (chrome such as a classic resource bar's frame); width/height
         -- matching adds it on the target side and takes it off the source side so
@@ -3702,7 +3705,7 @@ end
 -------------------------------------------------------------------------------
 --  Slash commands
 -------------------------------------------------------------------------------
-EllesmereUI.VERSION = "10.2.8"
+EllesmereUI.VERSION = "10.2.9"
 
 -- Register this addon's version into a shared global table (taint-free at load time)
 if not _G._EUI_AddonVersions then _G._EUI_AddonVersions = {} end
@@ -3782,9 +3785,11 @@ EllesmereUI._RunConflictCheck = function()
         local IsLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
         if not IsLoaded then return end
 
-        -- conflict list: { addon, label, targets, message, moduleCheck }
+        -- conflict list: { addon, label, targets, message, moduleCheck, choice }
         --   targets = "all" or a table of Ellesmere folder names
         --   message = optional custom popup message override
+        --   choice = optional { confirmText, cancelText, reload, onConfirm, onCancel }: the popup's
+        --     buttons settle the conflict, so it has no "Don't show again"
         --   moduleCheck = optional function returning true while the conflict applies: an
         --     EllesmereUI sub-feature is on (HoverCast, the Mythic+ Timer, the Character Sheet
         --     skin), or a clashing option is on in the other addon
@@ -3832,13 +3837,22 @@ EllesmereUI._RunConflictCheck = function()
             { addon = "DandersFrames",            label = "Danders Frames",             targets = { "EllesmereUIRaidFrames" } },
             { addon = "HarreksAdvancedRaidFrames", label = "Harreks Advanced Raid Frames", targets = { "EllesmereUIRaidFrames" } },
             { addon = "Grid2",                    label = "Grid2",                      targets = { "EllesmereUIRaidFrames" } },
-            -- Clique is special: it only conflicts when Raid Frames is enabled AND
-            -- HoverCast (click-casting) is turned on -- with HoverCast off, Clique
-            -- coexists fine (it owns the frames). targets handles the RF-enabled
-            -- check; moduleCheck adds the HoverCast-enabled check.
+            -- Only conflicts while HoverCast is wanted too: the player picks one
+            -- and the other is turned off for every character.
             { addon = "Clique",                   label = "Clique",                     targets = { "EllesmereUIRaidFrames" },
-              moduleCheck = function() return _G._ERF_IsHoverCastEnabled and _G._ERF_IsHoverCastEnabled() end,
-              message = "Clique controls click-casting on the same Raid & Party Frames as EllesmereUI's HoverCast, so they conflict. Disable the Clique addon to use HoverCast." },
+              moduleCheck = function() return _G._ERF_ClickCastChoicePending and _G._ERF_ClickCastChoicePending() end,
+              message = "Clique and EllesmereUI's HoverCast both control clicks on your Raid & Party Frames, so only one can be used. The one you don't choose is disabled on all your characters. Choosing HoverCast reloads the UI.",
+              choice = {
+                  confirmText = "Use HoverCast",
+                  cancelText  = "Use Clique",
+                  reload      = true,
+                  onConfirm   = function()
+                      _G._ERF_ChooseClickCast(true)
+                      C_AddOns.DisableAddOn("Clique")
+                      C_AddOns.SaveAddOns()
+                  end,
+                  onCancel    = function() _G._ERF_ChooseClickCast(false) end,
+              } },
             { addon = "TellMeWhen",               label = "TellMeWhen",                 targets = "all",                              message = "TellMeWhen overlaps with EllesmereUI's core positional architecture. If you ONLY use for sound alerts it should be okay but may still cause issues." },
             { addon = "Bartender4",               label = "Bartender4",                 targets = { "EllesmereUIActionBars" } },
             { addon = "Dominos",                  label = "Dominos",                    targets = { "EllesmereUIActionBars" } },
@@ -3952,7 +3966,8 @@ EllesmereUI._RunConflictCheck = function()
             if not item then return end
             local entry, affected = item.entry, item.affected
             -- Skip any conflict the user permanently dismissed previously.
-            if dismissed[entry.addon] then
+            local choice = entry.choice
+            if dismissed[entry.addon] and not choice then
                 ShowNextConflict()
                 return
             end
@@ -3972,11 +3987,12 @@ EllesmereUI._RunConflictCheck = function()
                 EllesmereUI:ShowConfirmPopup({
                     title       = "Incompatible Addon Detected",
                     message     = msg,
-                    confirmText = "Okay",
-                    cancelText  = "Don't show again",
-                    onConfirm   = function() ShowNextConflict() end,
+                    confirmText = choice and choice.confirmText or "Okay",
+                    cancelText  = choice and choice.cancelText or "Don't show again",
+                    reload      = choice and choice.reload,
+                    onConfirm   = choice and choice.onConfirm or function() ShowNextConflict() end,
                     onCancel    = function()
-                        dismissed[entry.addon] = true
+                        if choice then choice.onCancel() else dismissed[entry.addon] = true end
                         ShowNextConflict()
                     end,
                     modal       = true,

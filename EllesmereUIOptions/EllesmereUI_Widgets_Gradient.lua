@@ -961,7 +961,7 @@ local function BuildGradientSwatch(parentFrame, baseLevel, sc, overrideSize)
                 EllesmereUI._settingsChanged = true
             end
         end
-        -- A multiSwatch half listed the end colour before this swatch was
+        -- A multiSwatch half listed the end color before this swatch was
         -- built; that entry wins the dedupe below, so it gets the gate.
         local cc = parentFrame._captureCfg
         for _, a in ipairs(cc and (cc.accessors or { cc }) or {}) do
