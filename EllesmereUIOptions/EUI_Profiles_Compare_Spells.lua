@@ -86,6 +86,8 @@ do
         chargeHideUntilSpent = "Stay Hidden While Charges Remain",
         cdReadySoundKey = "Audio Effect on CD Ready", buffActiveSoundKey = "Audio on Buff Gain",
         buffLostSoundKey = "Audio on Buff Loss", talentConditions = "Talent Conditions",
+        buffSoundOnlyInCombat = { "Buff Audio Conditions", "Only In Combat" },
+        buffSoundInstanceType = { "Buff Audio Conditions", "Instance Type" },
         customIcon = "Custom Icon", showSpecGroup = "Talent Spec",
         replaceBuffID = "Replace with Buff", replaceBuffCdID = "Replace with Buff",
     }
@@ -127,7 +129,7 @@ do
     for k in ("procGlow activeGlow buffGlow frigidGlow activeSwipeMode activeSwipeClassColor alwaysShow"
         .. " reverseSwipe hideCDSwipe showSwingTimer stanceBarHide cdStateGlowStyle"
         .. " frigidGlowStyle glowColor buffGlowColor cdSwipeColor cdReadySoundKey buffActiveSoundKey"
-        .. " buffLostSoundKey frigidSoundKey desatInactive desatNotActive noDesatOnCD noResourceTint"
+        .. " buffLostSoundKey buffSoundOnlyInCombat buffSoundInstanceType frigidSoundKey desatInactive desatNotActive noDesatOnCD noResourceTint"
         .. " glowWhenVisible maxStacksGlow missingShowBelow suppressGCD hideChargeText chargeHideSwipe"
         .. " hideRechargeEdge chargeHideCdText chargeHideUntilSpent outOfRangeColoring hostedMissingVis activeBorderEnabled"):gmatch("%S+") do
         CLEAR[k] = true
@@ -373,7 +375,13 @@ do
             al = g and t.cdStateGlowAlpha or nil,
             la = h == "lowerAlphaOnCD" and (t.cdStateLowerAlpha or 0.5) or nil }
     end
+    local function InstanceText(v)
+        local labels = CDM() and CDM().CDMInstanceLabels
+        return labels and labels[v or "any"] or v or EllesmereUI.L("Any")
+    end
     local function Text(k, v)
+        if k == "buffSoundInstanceType" then return InstanceText(v) end
+        if k == "buffSoundOnlyInCombat" and not v then return EllesmereUI.L("Off") end
         if k == "replaceBuffID" or k == "replaceBuffCdID" then
             return not v and EllesmereUI.L("None") or k == "replaceBuffID" and Spells.Name(v, true) or Spells.BuffName("c" .. tostring(v), true)
         end
@@ -2608,6 +2616,7 @@ do
                 return math.floor((e.glowAlpha or 1) * 100 + 0.5) .. "%"
             end },
             { { "onlyInCombat" }, "Only In Combat", function(e) return Off(e.onlyInCombat and EllesmereUI.L("On")) end },
+            { { "instanceType" }, "Instance Type", function(e) return InstanceText(e.instanceType) end },
             { { "heroTree" }, "Hero Talent", function(e, x)
                 if EllesmereUI.IS_FOREVER then return nil end
                 local t = tonumber(e.heroTree)

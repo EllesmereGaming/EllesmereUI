@@ -503,6 +503,7 @@ local powerFlush, powerEvents  -- built on the first Require Resource entry
 local powerBound = {}   -- [key] = overlay of a Usable entry with Require Resource (last BindOverlays)
 local powerUsable = {}  -- [key] = whether its ability was usable at the last power re-check
 local combatBound = {}  -- [key] = overlay of an Only In Combat entry (last BindOverlays)
+local instanceBound, instanceType
 local entering = false  -- true during the pass ns.BarGlowCombatEdge runs as combat starts
 local healthEventsOn = false
 local healthFlush, healthEvents
@@ -839,6 +840,8 @@ local function BindOverlays(bg)
     wipe(powerBound)
     wipe(powerUsable)
     wipe(combatBound)
+    if instanceBound then wipe(instanceBound) end
+    instanceType = nil
     wipe(stackWants)
 
     local activeKeys = {}
@@ -933,6 +936,11 @@ local function BindOverlays(bg)
                             if entry.requirePower then powerBound[key] = overlay end
                         end
                         if entry.onlyInCombat == true then combatBound[key] = overlay end
+                        if entry.instanceType then
+                            instanceBound = instanceBound or {}
+                            instanceBound[key] = overlay
+                            instanceType = instanceType or select(2, IsInInstance()) or "none"
+                        end
                         local sid = entry.stackEnabled and entry.spellID
                         local counts = false
                         if sid and sid > 0 then
@@ -1072,6 +1080,7 @@ local function SetupOverlays()
         end
         ns._barGlowStackSids = nil
         ns._barGlowAnyHero = nil
+        instanceType = nil
         if ns.BarGlowStackGate_Set then ns.BarGlowStackGate_Set(nil) end
         SyncUsableEvents(false)
         SyncPowerEvents(false)
@@ -1167,6 +1176,7 @@ UpdateOverlayVisuals = function(only)
                 shouldGlow = ns.BarGlowSwingPass(entry, overlay, UsableSpellOf)
             end
 
+            if entry.instanceType and entry.instanceType ~= instanceType then shouldGlow = false end
             if shouldGlow and onlyInCombat then
                 shouldGlow = entering or InCombatLockdown() or UnitAffectingCombat("player") or false
             end
@@ -1323,6 +1333,15 @@ UpdateOverlayVisuals = function(only)
     end
 end
 ns.UpdateOverlayVisuals = UpdateOverlayVisuals
+
+-- Use the instance we are inside, even when solo or in an outdoor raid group.
+function ns.BarGlowZoneChanged()
+    if not instanceType then return end
+    local current = select(2, IsInInstance()) or "none"
+    if current == instanceType then return end
+    instanceType = current
+    UpdateOverlayVisuals(instanceBound)
+end
 
 -- A combat edge, or the state at world entry (EUI_CDM_Events.lua): the bound Only
 -- In Combat glows are decided again. A start is handed in, as InCombatLockdown() can

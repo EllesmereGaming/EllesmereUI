@@ -1780,10 +1780,7 @@ initFrame:SetScript("OnEvent", function(self)
                             end
                         end
 
-                        -- Retail: Only In Combat | Hero Talent, then Glow Color (swatches) |
-                        -- (icon) [Duplicate] [Remove]. WoW Forever has no Hero Talent half,
-                        -- so the slots re-pair there: Only In Combat | Glow Color, then the
-                        -- buttons in the left half of the last row.
+                        y = ns.BuildBarGlowCombatRow(W, parent, y, entry, Refresh)
                         local glowColorCfg = { type = "label", text = "Glow Color" }
                         local removeCfg = { type = "labeledButton", text = "", buttonText = "Remove", width = 150,
                             onClick = function()
@@ -1798,16 +1795,17 @@ initFrame:SetScript("OnEvent", function(self)
                             end,
                         }
                         local colorRow, colorRgn, removeRgn
-                        if EllesmereUI.IS_FOREVER then
-                            colorRow, h = W:DualRow(parent, y, ns.BarGlowCombatCfg(entry, Refresh), glowColorCfg);  y = y - h
+                        local extra
+                        if EllesmereUI.IS_FOREVER then extra = ns.BarGlowStanceCfg(entry)
+                        else extra = ns.BarGlowHeroCfg(entry, Refresh) end
+                        if extra then
+                            colorRow, h = W:DualRow(parent, y, extra, glowColorCfg);  y = y - h
                             colorRgn = colorRow._rightRegion
-                            ns.BarGlowCompareRow("Only In Combat", colorRow._leftRegion)
+                            ns.BarGlowCompareRow(extra.text, colorRow._leftRegion)
                             local removeRow
-                            removeRow, h = W:DualRow(parent, y, removeCfg, ns.BarGlowStanceCfg(entry) or EllesmereUI.BlankRowCfg());  y = y - h
+                            removeRow, h = W:DualRow(parent, y, removeCfg, EllesmereUI.BlankRowCfg());  y = y - h
                             removeRgn = removeRow._leftRegion
-                            ns.BarGlowCompareRow("Show Regardless of Form/Stance", removeRow._rightRegion)
                         else
-                            y = ns.BuildBarGlowCombatRow(W, parent, y, entry, Refresh)
                             colorRow, h = W:DualRow(parent, y, glowColorCfg, removeCfg);  y = y - h
                             colorRgn, removeRgn = colorRow._leftRegion, colorRow._rightRegion
                         end

@@ -1084,12 +1084,28 @@ function ns.RescanBuffSoundFlag()
     end
 end
 
+-- A hosted buff may inherit a cue from the Buffs bar. Keep its own filters
+-- even then. Before decoration, mirror the slot and variant lookup without
+-- changing which sound wins or chaining settings to a different bar.
+local function BuffSoundFilters(ss, st, sid, cdID)
+    if ss or not st then return ss end
+    if type(cdID) == "number" then
+        if ns.BuffFamHasCdKey and ns.BuffFamHasCdKey(st) then
+            local slot = st["c" .. cdID]
+            if slot then return slot end
+        end
+        local clean = ns._cdmCleanSidByCDID and ns._cdmCleanSidByCDID[cdID]
+        if clean and st[clean] then return st[clean] end
+    end
+    return st[sid] or (ns.ResolveVariantValue and ns.ResolveVariantValue(st, sid))
+end
+
 -- Resolve the configured buff gain/loss sound key for a spell id in the CURRENT
 -- spec by SEARCHING saved bar spellSettings -- independent of per-frame
 -- decoration state (_ecmeFC): the first buff gain after login fires its aura
 -- alert BEFORE DecorateFrame populates that state, so this must resolve purely
 -- from the id. O(bars): spellSettings is keyed by id.
-function ns.FindBuffSoundKey(sid, field)
+function ns.FindBuffSoundKey(sid, field, ss, cdID)
     if not sid then return nil end
     local specKey = ns.GetActiveSpecKey and ns.GetActiveSpecKey()
     if not specKey or specKey == "0" then return nil end
@@ -1104,7 +1120,7 @@ function ns.FindBuffSoundKey(sid, field)
         if ns._cdmAnyShowSpec and ns.SpecShowHidden(own) then return nil end
         local v = rawget(own, field)
         if v ~= nil then
-            if v and v ~= "none" then return v end
+            if v and v ~= "none" then return v, BuffSoundFilters(ss, st, sid, cdID) end
             return nil
         end
     end
@@ -1125,7 +1141,7 @@ function ns.FindBuffSoundKey(sid, field)
     local bsHome = barSpells and barSpells[homeKey]
     local tier = ns.GetBarTierSettings(bsHome, homeKey)
     local key = tier and tier[field]
-    if key and key ~= "none" then return key end
+    if key and key ~= "none" then return key, BuffSoundFilters(ss, st, sid, cdID) end
     return nil
 end
 

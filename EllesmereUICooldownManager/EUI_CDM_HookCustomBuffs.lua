@@ -55,7 +55,7 @@ local function PlayPresetBuffGainSound(sd, barKey, sid, now)
     local ss = ResolveSpellSettings(nil, sid, sd, barKey)
     if ns._cdmAnyShowSpec and ns.SpecShowHidden(ss) then return end
     local key = ss and ss.buffActiveSoundKey
-    if not key or key == "none" then return end
+    if not key or key == "none" or not ns.BuffSoundAllowed(ss) then return end
     local last = _presetGainSoundAt[sid]
     if last and (now - last) < PRESET_GAIN_SOUND_GAP then return end
     _presetGainSoundAt[sid] = now
@@ -72,7 +72,7 @@ local function PlayPresetBuffLossSound(sd, barKey, sid, now)
     local ss = ResolveSpellSettings(nil, sid, sd, barKey)
     if ns._cdmAnyShowSpec and ns.SpecShowHidden(ss) then return end
     local key = ss and ss.buffLostSoundKey
-    if not key or key == "none" then return end
+    if not key or key == "none" or not ns.BuffSoundAllowed(ss) then return end
     local last = _presetLossSoundAt[sid]
     if last and (now - last) < PRESET_GAIN_SOUND_GAP then return end
     _presetLossSoundAt[sid] = now
