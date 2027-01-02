@@ -249,6 +249,8 @@ local DEFAULTS = {
             fillR       = 0.95, fillG = 0.90, fillB = 0.60, fillA = 1,
             fillOpacity = 100,  -- 0-100; below 100 the world shows through the fill
             darkenPartialPips = true,  -- fractional Soul Shards/Essence use a darker fill while incomplete
+            customPartialPips = false,
+            partialR = 1, partialG = 1, partialB = 1,
             bgR         = 1, bgG = 1, bgB = 1, bgA = 0.1,
             showText    = true,
             showTextOnlyIfNoPower = false,  -- only show the resource text while the power bar is hidden (see IsPowerBarHidden)

@@ -1150,7 +1150,7 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
               c.fillOpacity = v; RebuildClass(); SmoothRefresh()
           end }
     );  y = y - h
-    -- Fill Color inline cog: Charged Combo Point color
+    -- Fill Color inline cog: fractional resources and charged combo points
     do
         local rgn = classBorderRow._rightRegion
         EllesmereUI.BuildInlineCog(rgn, {
@@ -1158,15 +1158,33 @@ function ns.ERB_BuildClassResourceSection(parent, y, ctx)
             disabledTooltip = "Class Resource",
             title = "Fill Settings",
             rows = {
-                { type = "toggle", label = "Darken Partially Filled Resources",
+                { type = "dropdown", label = "Partially Filled Resources",
                   tooltip = "Applies to Soul Shards and Essence only.",
+                  values = { off = "Off", darken = "Darken", color = "Color" },
+                  order = { "off", "darken", "color" },
                   get = function()
                       local c = cfg()
-                      return c and c.darkenPartialPips ~= false
+                      if c and c.customPartialPips then return "color" end
+                      return c and c.darkenPartialPips ~= false and "darken" or "off"
                   end,
                   set = function(v)
                       local c = cfg(); if not c then return end
-                      c.darkenPartialPips = v; RefreshClass()
+                      c.customPartialPips = v == "color"
+                      c.darkenPartialPips = v == "darken"
+                      RefreshClass()
+                  end },
+                { type = "colorpicker", label = "Partially Filled", hasAlpha = false,
+                  disabled = function() local c = cfg(); return not (c and c.customPartialPips) end,
+                  disabledTooltip = "Partially Filled Resources: Color",
+                  get = function()
+                      local c = cfg()
+                      if not c then return 1, 1, 1, 1 end
+                      return c.partialR or 1, c.partialG or 1, c.partialB or 1, 1
+                  end,
+                  set = function(cr, cg, cb)
+                      local c = cfg(); if not c then return end
+                      c.partialR, c.partialG, c.partialB = cr, cg, cb
+                      RefreshClass()
                   end },
                 { type = "colorpicker", label = "Charged Color", hasAlpha = false,
                   get = function()

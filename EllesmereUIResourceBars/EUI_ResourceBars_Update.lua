@@ -2989,13 +2989,12 @@ local function UpdateSecondaryResource()
                 nextPip._rechargeOri = pipOri
             end
             nextPip._rechargeBar:SetValue(frac)
-            -- Partial generator (Evoker/Lock): color the filling pip like the full
-            -- ones -- the threshold/band color when it applies to this slot (index
-            -- cur+1), else the base color. Optionally dimmed so it still reads
-            -- as "recharging" rather than a completed pip.
+            -- A custom partial color overrides the slot's threshold or gradient.
             local fr, fg, fb = r, g, b
             local fi = cur + 1
-            if useThresh and not (not _tsBandOn and _tsPartialOnly and fi < _tsThreshCount) then
+            if sp.customPartialPips then
+                fr, fg, fb = sp.partialR or 1, sp.partialG or 1, sp.partialB or 1
+            elseif useThresh and not (not _tsBandOn and _tsPartialOnly and fi < _tsThreshCount) then
                 fr, fg, fb = tr, tg, tb
             elseif _pg and not _pgEach then
                 -- The base color at its slot (the fill Gradient along the row; across
@@ -3003,7 +3002,7 @@ local function UpdateSecondaryResource()
                 -- copies this bar's color).
                 fr, fg, fb = ns.ERB_PipRamp(_pg, fi, maxPts, r, g, b, a)
             end
-            local shade = sp.darkenPartialPips == false and 1 or 0.75
+            local shade = (sp.customPartialPips or sp.darkenPartialPips == false) and 1 or 0.75
             nextPip._rechargeBar:SetStatusBarColor(fr * shade, fg * shade, fb * shade, a)
             nextPip._rechargeBar:Show()
             if sp.useContinuousTexture then PipTextureHelpers.DrawFill(nextPip, nextPip._rechargeBar) end
