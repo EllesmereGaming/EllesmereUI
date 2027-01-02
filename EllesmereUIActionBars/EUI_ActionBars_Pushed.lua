@@ -33,6 +33,19 @@ local PUSHED_TYPES = {
     [6] = "none",    -- No pushed effect
 }
 
+<<<<<<< HEAD
+-- Proc glows render on a separate frame at button level +10. A texture's
+-- OVERLAY sublevel cannot draw above that frame, so presses need their own
+-- host above the glow. Keep it parented to the button for visibility/alpha.
+local function PressHost(btn)
+    local fd = EFD(btn)
+    if not fd.pressHost then
+        fd.pressHost = CreateFrame("Frame", nil, btn)
+        fd.pressHost:SetAllPoints(btn)
+    end
+    fd.pressHost:SetFrameLevel(btn:GetFrameLevel() + 12)
+    return fd.pressHost
+=======
 -- The mouse half of a press: the engine draws it with no Lua call, so the
 -- button's own mouse scripts drive it (press / release). OnHide drops a press a
 -- hidden bar would strand. A drag off the button may never deliver OnMouseUp:
@@ -48,6 +61,7 @@ ns._hookMousePress = function(btn, press, release)
     btn:HookScript(_controllerButtons[btn] and "OnDragStart" or "OnLeave", release)
     if btn:IsMouseClickEnabled() ~= clicks then btn:SetMouseClickEnabled(clicks) end
     if btn:IsMouseMotionEnabled() ~= motion then btn:SetMouseMotionEnabled(motion) end
+>>>>>>> main
 end
 
 do
@@ -61,8 +75,13 @@ local function _setupBorderEdges(btn, storeKey, driverTex)
     if not edges then
         edges = {}
         for j = 1, 4 do
+<<<<<<< HEAD
+            local host = storeKey == "_pushedBorder" and PressHost(btn) or btn
+            local t = host:CreateTexture(nil, "OVERLAY", nil, 2)
+=======
             -- Pressed over hovered: a mouse press is always both.
             local t = btn:CreateTexture(nil, "OVERLAY", nil, driverTex and 3 or 2)
+>>>>>>> main
             t:SetColorTexture(1, 1, 1, 1)
             t:Hide()
             edges[j] = t
@@ -95,7 +114,16 @@ local function _applyBorderEdges(edges, btn, brdSize, cr, cg, cb)
     edges._active = true
     local anchor = btn.icon or btn.Icon or btn
     local PP = EllesmereUI.PP
-    for j = 1, 4 do edges[j]:SetVertexColor(cr, cg, cb, 1) end
+    local fd = EFD(btn)
+    local mask = fd.masqueOwned and (fd.masquePushedTextureMask or fd.masqueHighlightTextureMask)
+    for j = 1, 4 do
+        edges[j]:SetVertexColor(cr, cg, cb, 1)
+        if edges._masqueMask ~= mask then
+            if edges._masqueMask then edges[j]:RemoveMaskTexture(edges._masqueMask) end
+            if mask then edges[j]:AddMaskTexture(mask) end
+        end
+    end
+    edges._masqueMask = mask
     edges[1]:ClearAllPoints(); edges[1]:SetPoint("TOPLEFT", anchor); edges[1]:SetPoint("TOPRIGHT", anchor)
     if PP then PP.Height(edges[1], brdSize) else edges[1]:SetHeight(brdSize) end
     edges[2]:ClearAllPoints(); edges[2]:SetPoint("BOTTOMLEFT", anchor); edges[2]:SetPoint("BOTTOMRIGHT", anchor)
@@ -158,7 +186,7 @@ ns._ixBarEligible = function(barKey)
     local p = EAB.db.profile
     local s = p.bars[barKey]
     local ok = false
-    if s and p.squareIcons and ns.AB_Style() == "eui" then
+    if s and not ns.MasqueOwnsBar(barKey) and p.squareIcons and ns.AB_Style() == "eui" then
         local shape = s.buttonShape or "none"
         local tex = s.borderTexture or "solid"
         if (shape == "none" or shape == "cropped") and tex ~= "" and tex ~= "solid"
@@ -184,7 +212,11 @@ ns._ixStyle = function(btn, fd, s)
         s.borderTextureShiftX, s.borderTextureShiftY, "actionbars",
         s.borderThickness or "thin", nil, px)
     local bd = EllesmereUI._bdBorderData[host]
-    if bd then bd:SetFrameLevel(ns._eabBorderLevel(btn, s.borderBehind, s.borderAboveEffects)) end
+    fd.ixBaseLevel = ns._eabBorderLevel(btn, s.borderBehind, s.borderAboveEffects)
+    if bd then
+        bd:SetFrameLevel(fd.ixPressed and fd.ixPush and math.max(fd.ixBaseLevel, btn:GetFrameLevel() + 12)
+            or fd.ixBaseLevel)
+    end
     fd.ixStyled = true
 end
 
@@ -198,6 +230,8 @@ ns._ixPaint = function(btn, fd)
     local bd = bdData[fd.ixHost]
     local c
     if bd then
+        bd:SetFrameLevel(fd.ixPressed and fd.ixPush and math.max(fd.ixBaseLevel or btn:GetFrameLevel(), btn:GetFrameLevel() + 12)
+            or (fd.ixBaseLevel or btn:GetFrameLevel()))
         if fd.ixPressed and fd.ixPush then
             c = ns._ixPushC
         elseif (fd.ixChecked and fd.ixCast) or (fd.ixOver and fd.ixHover) then
@@ -254,7 +288,23 @@ ns._ixHookPress = function(btn, fd)
         hooksecurefunc(pt, "Show", function() ns._ixPressOn(btn) end)
         hooksecurefunc(pt, "Hide", function() ns._ixPressOff(btn) end)
     end
+<<<<<<< HEAD
+    btn:HookScript("OnMouseDown", ns._ixPressOn)
+    btn:HookScript("OnMouseUp", ns._ixPressOff)
+    btn:HookScript("OnHide", ns._ixPressOff)
+    if _controllerButtons[btn] then
+        btn:HookScript("OnDragStart", function(self)
+            ns._ixPressOff(self)
+            local fd = EFD(self)
+            if fd and fd.ixOver then
+                fd.ixOver = nil
+                ns._ixPaint(self, fd)
+            end
+        end)
+    end
+=======
     ns._hookMousePress(btn, ns._ixPressOn, ns._ixPressOff)
+>>>>>>> main
 end
 
 -- Reads the checked state and paints only when it really changed. A secret
@@ -364,45 +414,54 @@ function EAB:ApplyPushedTextures()
             for i = 1, #buttons do
                 local btn = buttons[i]
                 if btn and btn.PushedTexture then
-                    if abStyle ~= "eui" then
+                    local pushed = btn.PushedTexture
+                    if ns.MasqueOwnsBar(info.key) then
+                        -- Masque owns the pressed region and draws the skin-specific effect.
+                        ns._hideBorderEdges(btn, "_pushedBorder")
+                    elseif abStyle ~= "eui" then
                         if abStyle == "classic" then
                             -- Classic WoW UI: the vanilla depress art over the button.
-                            btn.PushedTexture:SetAtlas(nil)
-                            btn.PushedTexture:SetTexture(ns.AB_CLASSIC.pushed)
-                            btn.PushedTexture:SetTexCoord(0, 1, 0, 1)
+                            pushed:SetAtlas(nil)
+                            pushed:SetTexture(ns.AB_CLASSIC.pushed)
+                            pushed:SetTexCoord(0, 1, 0, 1)
                         elseif info.isStance or info.isPetBar then
                             -- Blizzard's buttons: its own art pass re-atlases them.
-                            btn.PushedTexture:SetAtlas("UI-HUD-ActionBar-IconFrame-Down", true)
+                            pushed:SetAtlas("UI-HUD-ActionBar-IconFrame-Down", true)
                         else
                             ns.AB_StockAtlas(btn.PushedTexture, "UI-HUD-ActionBar-IconFrame-Down", true)
                         end
-                        btn.PushedTexture:SetDrawLayer("OVERLAY", 7)
-                        btn.PushedTexture:ClearAllPoints()
-                        btn.PushedTexture:SetAllPoints(btn)
-                        btn.PushedTexture:SetVertexColor(1, 1, 1, 1)
-                        btn.PushedTexture:SetAlpha(1)
+                        pushed:SetDrawLayer("OVERLAY", 7)
+                        pushed:ClearAllPoints()
+                        pushed:SetAllPoints(btn)
+                        pushed:SetVertexColor(1, 1, 1, 1)
+                        pushed:SetAlpha(1)
                         ns._hideBorderEdges(btn, "_pushedBorder")
                     elseif pType == 6 then
-                        btn.PushedTexture:SetAlpha(0)
+                        pushed:SetAlpha(0)
                         ns._hideBorderEdges(btn, "_pushedBorder")
                     elseif pType == 5 then
-                        btn.PushedTexture:SetAlpha(0)
+                        pushed:SetAlpha(0)
                         if ixBar and ns._ixRole(btn, s, "ixPush", true) then
                             ns._hideBorderEdges(btn, "_pushedBorder")
                         else
-                            local edges = ns._setupBorderEdges(btn, "_pushedBorder", btn.PushedTexture)
+                            local edges = ns._setupBorderEdges(btn, "_pushedBorder", pushed)
                             ns._applyBorderEdges(edges, btn, brdSize, cr, cg, cb)
                         end
                     else
-                        btn.PushedTexture:SetAlpha(1)
+                        pushed:SetAlpha(1)
                         ns._hideBorderEdges(btn, "_pushedBorder")
                         if pType <= 3 then
-                            SetSquareTexture(btn.PushedTexture, HIGHLIGHT_TEXTURES[pType] or HIGHLIGHT_TEXTURES[2])
-                            btn.PushedTexture:SetVertexColor(cr, cg, cb, 1)
+                            SetSquareTexture(pushed, HIGHLIGHT_TEXTURES[pType] or HIGHLIGHT_TEXTURES[2])
+                            pushed:SetVertexColor(cr, cg, cb, 1)
                         elseif pType == 4 then
+<<<<<<< HEAD
+                            pushed:SetVertexColor(1, 1, 1, 1)
+                            pushed:SetColorTexture(cr, cg, cb, 0.35)
+=======
                             -- SetColorTexture keeps the tint another look left.
                             btn.PushedTexture:SetVertexColor(1, 1, 1, 1)
                             btn.PushedTexture:SetColorTexture(cr, cg, cb, 0.35)
+>>>>>>> main
                         end
                     end
                     -- Stock styles, other pushed types, the option off and
@@ -570,11 +629,15 @@ function EAB:ApplyHighlightTextures()
             for i = 1, #buttons do
                 local btn = buttons[i]
                 if btn and btn.HighlightTexture then
-                    if hType == 6 then
-                        btn.HighlightTexture:SetAlpha(0)
+                    local highlight = btn.HighlightTexture
+                    if ns.MasqueOwnsBar(info.key) then
+                        -- Masque owns the hover region and draws the skin-specific effect.
+                        ns._hideBorderEdges(btn, "_highlightBorder")
+                    elseif hType == 6 then
+                        highlight:SetAlpha(0)
                         ns._hideBorderEdges(btn, "_highlightBorder")
                     elseif hType == 5 then
-                        btn.HighlightTexture:SetAlpha(0)
+                        highlight:SetAlpha(0)
                         if ixBar and ns._ixRole(btn, s, "ixHover", true) then
                             ns._hideBorderEdges(btn, "_highlightBorder")
                         else
@@ -606,14 +669,19 @@ function EAB:ApplyHighlightTextures()
                             end)
                         end
                     else
-                        btn.HighlightTexture:SetAlpha(1)
+                        highlight:SetAlpha(1)
                         ns._hideBorderEdges(btn, "_highlightBorder")
                         if hType <= 3 then
-                            SetSquareTexture(btn.HighlightTexture, HIGHLIGHT_TEXTURES[hType] or HIGHLIGHT_TEXTURES[1])
-                            btn.HighlightTexture:SetVertexColor(cr, cg, cb, 1)
+                            SetSquareTexture(highlight, HIGHLIGHT_TEXTURES[hType] or HIGHLIGHT_TEXTURES[1])
+                            highlight:SetVertexColor(cr, cg, cb, 1)
                         elseif hType == 4 then
+<<<<<<< HEAD
+                            highlight:SetVertexColor(1, 1, 1, 1)
+                            highlight:SetColorTexture(cr, cg, cb, 0.35)
+=======
                             btn.HighlightTexture:SetVertexColor(1, 1, 1, 1)
                             btn.HighlightTexture:SetColorTexture(cr, cg, cb, 0.35)
+>>>>>>> main
                         end
                     end
                     if ixEver and not ixBar then ns._ixRole(btn, s, "ixHover", false) end
@@ -633,6 +701,8 @@ function EAB:ApplyHighlightTextures()
     -- Keep their QuickKeybind highlight aligned with the EUI button art too.
     _quickKeybindState.art.ForEachSpecialButton(_quickKeybindState.art.InitializeButton)
 end
+<<<<<<< HEAD
+=======
 
 -- Class Colored Bar Interactions and cooldown edge follow a new class color (the
 -- button borders re-apply from ApplyColorsToOUF itself).
@@ -647,3 +717,4 @@ EllesmereUI.OnClassColorChanged(function()
     if p.cooldownEdgeUseClassColor then EAB:ApplyCooldownEdge() end
 end)
 
+>>>>>>> main
