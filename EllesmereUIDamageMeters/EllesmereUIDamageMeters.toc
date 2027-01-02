@@ -1,6 +1,6 @@
 ## Interface: 120000, 120001, 120005, 120007, 120100, 120105, 120107, 120200, 16001
 ## Title: |cff0cd29fEllesmereUI|r Damage Meters
-## Category: |cff0cd29fEllesmere|rUI
+## Category: |cff0cd29fEllesmereUI|r
 ## Group: EllesmereUI
 ## Notes: Lightweight damage meters with simple but powerful customization.
 ## Author: Ellesmere
