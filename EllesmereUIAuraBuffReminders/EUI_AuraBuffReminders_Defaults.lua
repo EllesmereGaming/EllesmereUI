@@ -245,6 +245,7 @@ if EABR.FOREVER then
         hunterTracking = false, -- Hunter: match creature tracking to the current hostile target in combat
         huntersMark = false, -- Hunter: mark the current hostile target before combat
         treasure = false,   -- Find Treasure reminder (Dwarf); opt-in, it shows while it is off
+        stance = false,     -- Stance reminder (Warrior); opt-in, in and out of combat, the stance of the leading talent tree
         wellFed = false,    -- Well Fed reminder; opt-in, matched by aura name (every food has its own spell ID)
         wellFedShowBelow = 0, -- minutes before the food buff runs out at which it also shows; 0 = off
         wellFedHideNoItem = false, -- Hide Well Fed when you carry no usable food

@@ -1053,6 +1053,17 @@ if EABR.FOREVER then
             end
         end
     end
+    function EABR.FvSyncStanceEvents(want)
+        if want == (EABR._fvStanceEv or false) then return end
+        EABR._fvStanceEv = want
+        if want then
+            mainFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+            mainFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
+        else
+            mainFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
+            mainFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORMS")
+        end
+    end
     -- Picker choices and stat consumable locks can change when a spell is unlearned.
     function EABR.FvSyncSpellbookEvents(want)
         EABR._fvSpellbookEvents = want

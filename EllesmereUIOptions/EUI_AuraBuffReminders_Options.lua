@@ -2695,6 +2695,15 @@ initFrame:SetScript("OnEvent", function(self)
                     local f = FDB(); if not f then return end; f.treasure = v
                     RefreshAll()
                 end }
+            if class == "WARRIOR" then
+                selfSlots[#selfSlots + 1] = { type="toggle", text="Stance",
+                    tooltip="Arms: Battle, Fury: Berserker, Protection: Defensive. Also shows in combat.",
+                    getValue=function() local f = FDB(); return f and f.stance == true end,
+                    setValue=function(v)
+                        local f = FDB(); if not f then return end; f.stance = v
+                        RefreshAll()
+                    end }
+            end
             local selfRegions = {}
             for i = 1, #selfSlots, 2 do
                 local row
