@@ -1414,6 +1414,13 @@ local function BuildXPBarPage(pageName, parent, yOffset)
                       S().questOverlayZone = v or nil
                       ns.ApplyDataBarLayout(XP)
                   end },
+                { type="toggle", label="Tracked Quests Only",
+                  tooltip="Counts only the quests ticked in your quest log.",
+                  get=function() return S().questOverlayTracked end,
+                  set=function(v)
+                      S().questOverlayTracked = v or nil
+                      ns.ApplyDataBarLayout(XP)
+                  end },
             },
         })
         EllesmereUI.BuildInlineSwatches(rgn, {
