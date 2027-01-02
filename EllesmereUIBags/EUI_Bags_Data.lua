@@ -806,8 +806,26 @@ local function SaveCategoryOrder(key, items)
     if virtual then _virtualOrder[virtual] = list else EUI_CategoryManager:SetItemOrder(key, list) end
 end
 
+-- Whether a category, or any category of a group, has a Sort By (key as above)
+local function HasSortBy(key)
+    local sortMap = BP().bagCategorySort
+    if not sortMap then return false end
+    local cats = EUI_CategoryManager:GetCategories()
+    if type(key) == "number" then return sortMap[cats[key]._defaultName] ~= nil end
+    for _, mi in ipairs(EUI_CategoryManager:GetGroupMembers(key)) do
+        if sortMap[cats[mi]._defaultName] then return true end
+    end
+    return false
+end
+
 local function ApplySavedOrder(key, items)
     if _inBank then return end
+    -- A Sort By sorts every pass: the saved order lacks new items and other characters'
+    if HasSortBy(key) then
+        PreCacheSortFields(items)
+        table.sort(items, VisualSortCompare)
+        return
+    end
     local virtual = VirtualKey(key)
     local saved
     if virtual then saved = _virtualOrder[virtual] else saved = EUI_CategoryManager:ItemOrder(key) end
