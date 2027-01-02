@@ -247,6 +247,7 @@ local function HasUsableSelfRes()
     end
     return false
 end
+ns.HasUsableSelfRes = HasUsableSelfRes  -- Auto Release in Battlegrounds (EllesmereUIQoL.lua)
 
 local function PopupButton(d)
     if not d then return nil end

@@ -308,6 +308,7 @@ initFrame:SetScript("OnEvent", function(self)
     end
 
     local _eabrHeaderBaseH = 0
+    local _nameRow = {}  -- UpdatePreviewHeader's scratch list, reused
 
     local function UpdatePreviewHeader()
         if not _previewIcons or #_previewIcons == 0 then return end
@@ -371,6 +372,13 @@ initFrame:SetScript("OnEvent", function(self)
             end
 
             btn:Show()
+        end
+
+        -- Long names wrap as on the live row.
+        if _G._EABR_FitRowNames then
+            wipe(_nameRow)
+            for i, pIcon in ipairs(_previewIcons) do _nameRow[i] = pIcon.frame end
+            _G._EABR_FitRowNames(_nameRow, sz + spacing, d)
         end
 
         -- Recalculate total preview height: hardcoded 80px
@@ -2687,6 +2695,15 @@ initFrame:SetScript("OnEvent", function(self)
                     local f = FDB(); if not f then return end; f.treasure = v
                     RefreshAll()
                 end }
+            if class == "WARRIOR" then
+                selfSlots[#selfSlots + 1] = { type="toggle", text="Stance",
+                    tooltip="Arms: Battle, Fury: Berserker, Protection: Defensive. Also shows in combat.",
+                    getValue=function() local f = FDB(); return f and f.stance == true end,
+                    setValue=function(v)
+                        local f = FDB(); if not f then return end; f.stance = v
+                        RefreshAll()
+                    end }
+            end
             local selfRegions = {}
             for i = 1, #selfSlots, 2 do
                 local row

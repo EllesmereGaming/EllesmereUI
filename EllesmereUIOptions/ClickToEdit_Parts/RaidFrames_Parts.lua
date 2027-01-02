@@ -9,7 +9,11 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --  pets and the Friendly Boss group, each linked to its frame size row on its
 --  own tab; the party portraits and the party target frames as holders (they
 --  sit beside the party frames, so the hover reaches them there); and the
---  links of the four Unlock Mode elements.
+--  links of the four Unlock Mode elements. While the options show a preview of
+--  the raid or party (drawn in place of the real frames, which are then at
+--  alpha 0, or docked beside the panel), its frames are offered as those
+--  elements too, with the parts they draw (not the group numbers and
+--  debuff icons).
 --  Parts: the texts of the text engine, the indicators, the Top Name Bar and
 --  its name, the power bar, the absorb strips and fills on the health bar,
 --  the raid's group numbers, the portrait, the party targets and the Player
@@ -67,9 +71,40 @@ local function TextSpan(fs) return CTE.TextExtent(fs) end
 -------------------------------------------------------------------------------
 --  A button's state and its settings view
 -------------------------------------------------------------------------------
+-- Frame data of a raid or party preview frame: it keeps the fields a real
+-- button has in its frame data on itself, most with a leading underscore
+-- (_power for power). One read-through table per preview frame, made as the
+-- frame is first gathered.
+local pvData = {}
+local function PreviewData(f)
+    local d = pvData[f]
+    if not d then
+        d = setmetatable({}, { __index = function(_, k)
+            local v = rawget(f, k)
+            if v == nil then v = rawget(f, "_" .. k) end
+            return v
+        end })
+        pvData[f] = d
+    end
+    return d
+end
+local function FrameData(f) return pvData[f] or NS.GetFFD(f) end
+
 -- Boss and pet buttons keep their texts in a state of the boss frames file;
 -- every other button's state is its frame data.
 local FB_KEYS = { ["rf.pet"] = true, ["rf.petOwner"] = true, ["rf.boss"] = true }
+
+-- Whether f is a preview pet (one pool for the raid and the party preview).
+local function PreviewPet(f)
+    local PF = NS._PF
+    local pv = PF and PF.pv
+    if pv then
+        for i = 1, #pv do
+            if pv[i] == f then return true end
+        end
+    end
+    return false
+end
 
 -- The text state and the settings view the button is drawn from.
 local function TextState(ctx)
@@ -77,15 +112,18 @@ local function TextState(ctx)
     if FB_KEYS[ctx.key] then
         local FB = NS._FB
         local st = FB and FB.txs and FB.txs[f]
+        if st and PreviewPet(f) then
+            return st, NS._partyPvActive and NS._scaledPartyProxy or NS._scaledProfile
+        end
         return st, st and st._txS
     end
-    local d = NS.GetFFD(f)
+    local d = FrameData(f)
     return d, d._isParty and NS._scaledPartyProxy or (d._isExtra and NS._scaledExtraProxy) or NS._scaledProfile
 end
 
 -- The frame data and view of a raid, extra or party button (the indicators' LiveS).
 local function UnitState(ctx)
-    local d = NS.GetFFD(ctx.frame)
+    local d = FrameData(ctx.frame)
     return d, d._isParty and NS._scaledPartyProxy or (d._isExtra and NS._scaledExtraProxy) or NS._scaledProfile
 end
 
@@ -123,7 +161,17 @@ local function RaidSizeRow()
     end
     return "20 Man Frame Width"
 end
-local function RaidSizeNav() return FOLDER, PAGE_RAID, "FRAME SIZES", RaidSizeRow() end
+-- A preview frame: the row of the size its Preview Size shows. The container's
+-- link asks with its own frame, never a preview's.
+local function RaidSizeNav(ctx)
+    local row
+    if ctx and pvData[ctx.frame] then
+        row = TIER_ROWS[NS._pvTierKey] or "20 Man Frame Width"
+    else
+        row = RaidSizeRow()
+    end
+    return FOLDER, PAGE_RAID, "FRAME SIZES", row
+end
 
 -- The party frames' size: Frame Scale under the Party Frames style, else Frame Width.
 local function PartySizeNav(kit)
@@ -131,26 +179,79 @@ local function PartySizeNav(kit)
     return FOLDER, PAGE_PARTY, "FRAMES", "Frame Width"
 end
 
+-- The frames of a preview that is up, added to out after its n entries.
+local function AddPreview(out, n, list, on)
+    if on and list then
+        for i = 1, #list do
+            n = n + 1
+            out[n] = list[i]
+            PreviewData(list[i])
+        end
+    end
+    return n
+end
+local function Trim(out, n)
+    for i = #out, n + 1, -1 do out[i] = nil end
+    return out
+end
+local function Append(out, n, list)
+    if list then
+        for i = 1, #list do
+            n = n + 1
+            out[n] = list[i]
+        end
+    end
+    return n
+end
+
 -- The raid's own buttons (the Extra Frames copies are an element of their own),
--- the party portraits: lists refilled in place on every gather.
-local raidList, portraitList = {}, {}
+-- the party buttons, pets, party targets and portraits, each with the preview's
+-- while one is up: lists refilled in place on every gather. The preview comes
+-- first (the engine reads a capped number of frames per element).
+local raidList, partyList, petList, targetList, portraitList = {}, {}, {}, {}, {}
 local function RaidButtons()
-    local all, n = NS._allButtons, 0
+    local all = NS._allButtons
+    local n = AddPreview(raidList, 0, NS.previewFrames, NS.previewActive and NS.previewActive())
+    local pv = n > 0
     if all then
         local GetFFD = NS.GetFFD
         for i = 1, #all do
             local b = all[i]
-            if not GetFFD(b)._isExtra then
+            -- Beside a preview only the buttons on screen: the grouped and the
+            -- merged header's together would run past the engine's cap.
+            if not GetFFD(b)._isExtra and not (pv and not b:IsVisible()) then
                 n = n + 1
                 raidList[n] = b
             end
         end
     end
-    for i = #raidList, n + 1, -1 do raidList[i] = nil end
-    return raidList
+    return Trim(raidList, n)
+end
+local function PartyButtons()
+    local n = AddPreview(partyList, 0, NS._partyPvFrames, NS._partyPvActive)
+    return Trim(partyList, Append(partyList, n, NS._partyAllButtons))
+end
+-- The preview pets and targets are hidden while no preview shows them.
+local function PetButtons()
+    local PF = NS._PF
+    if not PF then return EMPTY end
+    return Trim(petList, Append(petList, Append(petList, 0, PF.pv), PF.buttons))
+end
+local function PartyTargets()
+    return Trim(targetList, Append(targetList, Append(targetList, 0, NS._PT_pvFrames), NS._partyTargetFrames))
 end
 local function Portraits()
     local all, n = NS._partyAllButtons, 0
+    local pv = NS._partyPvActive and NS._partyPvFrames
+    if pv then
+        for i = 1, #pv do
+            local bd = pv[i].pt
+            if bd then
+                n = n + 1
+                portraitList[n] = bd
+            end
+        end
+    end
     if all then
         local GetFFD = NS.GetFFD
         for i = 1, #all do
@@ -161,15 +262,19 @@ local function Portraits()
             end
         end
     end
-    for i = #portraitList, n + 1, -1 do portraitList[i] = nil end
-    return portraitList
+    return Trim(portraitList, n)
 end
 
 -- Pets: the pet group shows for the party or the raid on screen; Beside Owner
--- pets are the Party tab's.
-local function PetNav()
+-- pets are the Party tab's, a preview pet the previewed tab's.
+local function PetNav(ctx)
     local PF = NS._PF
-    local party = PF and PF.Ctx and PF.Ctx() == "party"
+    local party
+    if PreviewPet(ctx.frame) then
+        party = NS._partyPvActive
+    else
+        party = PF and PF.Ctx and PF.Ctx() == "party"
+    end
     return FOLDER, PageOf(party, "PET FRAMES"), "PET FRAMES", "Extra Width"
 end
 
@@ -185,10 +290,10 @@ local elements = {
       frames = function() local XF = NS._XF; return XF and XF.buttons or EMPTY end,
       nav = { module = FOLDER, page = PAGE_RAID, section = "EXTRA FRAMES", highlight = "Extra Width" } },
     { id = "rf.party", label = "Party Frames", secretAlpha = true,
-      frames = function() return NS._partyAllButtons or EMPTY end,
-      nav = function(ctx) return PartySizeNav(NS.GetFFD(ctx.frame).kit and true or false) end },
+      frames = PartyButtons,
+      nav = function(ctx) return PartySizeNav(FrameData(ctx.frame).kit and true or false) end },
     { id = "rf.pet", label = "Pet Frames", secretAlpha = true,
-      frames = function() local PF = NS._PF; return PF and PF.buttons or EMPTY end, nav = PetNav },
+      frames = PetButtons, nav = PetNav },
     { id = "rf.petOwner", label = "Pet Frames", secretAlpha = true,
       frames = function() local PF = NS._PF; return PF and PF.ownerButtons or EMPTY end,
       nav = { module = FOLDER, page = PAGE_PARTY, section = "PET FRAMES", highlight = "Extra Width" } },
@@ -200,7 +305,8 @@ local elements = {
       secretAlpha = function(bd) return bd:GetParent() end,  -- the party button fades
       nav = { module = FOLDER, page = PAGE_PARTY, section = "PORTRAIT", highlight = "Size" } },
     { id = "rf.partyTarget", label = "Party Frames", holder = true,
-      frames = function() return NS._partyTargetFrames or EMPTY end,
+      frames = PartyTargets,
+      secretAlpha = function(f) return f:GetParent() end,  -- the party button fades
       nav = { module = FOLDER, page = PAGE_PARTY, section = "PARTY TARGETS", highlight = "Width" } },
 }
 
@@ -274,13 +380,13 @@ end
 -- The role icon, or its text while Role Text shows the role in words.
 parts[#parts + 1] = {
     id = "rf.role", label = "Role Icons", element = UNIT_ELS,
-    find = function(frame) return NS.GetFFD(frame).roleIcon end,
+    find = function(frame) return FrameData(frame).roleIcon end,
     nav = RoleNav,
 }
 parts[#parts + 1] = {
     id = "rf.roleText", label = "Role Icons", element = UNIT_ELS, span = TextSpan,
     find = function(frame)
-        local icon = NS.GetFFD(frame).roleIcon
+        local icon = FrameData(frame).roleIcon
         return icon and rawget(icon, "_roleText")
     end,
     nav = RoleNav,
@@ -302,7 +408,7 @@ local function IndicatorPart(e)
     local id, label, field, row, text = e[1], e[2], e[3], e[4], e[5]
     return {
         id = id, label = label, element = UNIT_ELS, span = text and TextSpan or nil,
-        find = function(frame) return NS.GetFFD(frame)[field] end,
+        find = function(frame) return FrameData(frame)[field] end,
         nav = UnitNav("INDICATORS", row),
     }
 end
@@ -315,7 +421,7 @@ for i = 1, #IND do parts[#parts + 1] = IndicatorPart(IND[i]) end
 -------------------------------------------------------------------------------
 local function OwnBar(field)
     return function(frame)
-        local d = NS.GetFFD(frame)
+        local d = FrameData(frame)
         if d.kit then return nil end
         return d[field]
     end
@@ -360,21 +466,23 @@ local function FillOf(bar) return bar and bar:GetStatusBarTexture() end
 
 -- field: the bar's key on the absorb bar's own table; onHealth: the fill must
 -- lie on the health bar (a fill in the health bar's clip), else on its strip.
-local function AbsorbFill(field, onHealth)
+-- pvField: the bar's key on a preview frame, which keeps it on itself.
+local function AbsorbFill(field, onHealth, pvField)
     return function(frame)
-        local ab = NS.GetFFD(frame).absorbBar
-        local bar = ab and ab[field]
+        local d = FrameData(frame)
+        local ab = d.absorbBar
+        local bar = ab and (ab[field] or (pvField and d[pvField]))
         if not bar then return nil end
-        return OnBar(FillOf(bar), onHealth and ab._hpBar or bar)
+        return OnBar(FillOf(bar), onHealth and d.health or bar)
     end
 end
 
 local ABSORBS = {
     { "rf.absorb", "Absorbs", "_forward", true, "ABSORBS", "Absorb Style" },
     { "rf.absorbOver", "Absorbs", nil, true, "ABSORBS", "Absorb Style" },
-    { "rf.healAbsorb", "Healing Absorbs", "_healAbsorb", true, "ABSORBS", "Heal Absorb Style" },
-    { "rf.maxHealth", "Reduced Max Health", "_reducedMax", true, "ABSORBS", "Max Health Style" },
-    { "rf.healPred", "Heal Prediction", "_healPred", true, "HEALTH BAR", "Heal Prediction" },
+    { "rf.healAbsorb", "Healing Absorbs", "_healAbsorb", true, "ABSORBS", "Heal Absorb Style", "healAbsorbBar" },
+    { "rf.maxHealth", "Reduced Max Health", "_reducedMax", true, "ABSORBS", "Max Health Style", "reducedMaxHealthBar" },
+    { "rf.healPred", "Heal Prediction", "_healPred", true, "HEALTH BAR", "Heal Prediction", "healPredBar" },
     { "rf.absorbBar", "Absorb Bar", "_topBar", false, "ABSORBS", "Bar Height" },
     { "rf.healAbsorbBar", "Heal Absorb Bar", "_healTopBar", false, "ABSORBS", "Heal Absorb Bar" },
 }
@@ -382,15 +490,16 @@ local ABSORBS = {
 -- forward bar is off (the edge and reverse placements); beside the forward
 -- bar its box can lie over missing health, where its mask draws nothing.
 local function Backfill(frame)
-    local ab = NS.GetFFD(frame).absorbBar
+    local d = FrameData(frame)
+    local ab = d.absorbBar
     if not ab then return nil end
     local fw = ab._forward
     if fw and fw:IsShown() then return nil end
-    return OnBar(FillOf(ab), ab._hpBar)
+    return OnBar(FillOf(ab), d.health)
 end
 for i = 1, #ABSORBS do
     local e = ABSORBS[i]
-    local find = e[3] and AbsorbFill(e[3], e[4]) or Backfill
+    local find = e[3] and AbsorbFill(e[3], e[4], e[7]) or Backfill
     parts[#parts + 1] = { id = e[1], label = e[2], element = UNIT_ELS, find = find,
         nav = UnitNav(e[5], e[6]) }
 end

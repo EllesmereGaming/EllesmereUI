@@ -843,7 +843,9 @@ initFrame:SetScript("OnEvent", function(self)
         elseif key == "health" then
             if not p.health.enabled then return EllesmereUI.DisabledTooltip("Health Bar") end
         elseif key == "arcaneSoul" then
-            if not (p.arcaneSoul and p.arcaneSoul.enabled) then return EllesmereUI.DisabledTooltip("Arcane Soul Helper") end
+            if not (p.arcaneSoul and (p.arcaneSoul.enabled or p.arcaneSoul.fireEnabled)) then
+                return EllesmereUI.DisabledTooltip("Arcane Soul or Hyperthermia Helper")
+            end
         end
         return nil
     end
@@ -1759,12 +1761,19 @@ initFrame:SetScript("OnEvent", function(self)
             local asf = _previewFrames.arcaneSoul
             local styleAS = _G._ERB_StyleArcaneSoulSample
             local showAS = asf and styleAS and not pvHidden.arcaneSoul and not PreviewBar.Avail(p, "arcaneSoul")
+            local asWatch = _previewFrames.asWatch
+            if asWatch then
+                asWatch:SetShown(p.arcaneSoul and (p.arcaneSoul.enabled or p.arcaneSoul.fireEnabled) and true or false)
+            end
+            local asTitle
             if showAS then
                 -- Sized from the static sample when its font changed (a font not
                 -- loaded yet measures 0: the text size stands in, and deferred
                 -- updates measure again, 0.2s doubling up to about 6s in all),
-                -- then straight back to the replay.
-                local size, changed = styleAS(asf._fs)
+                -- then straight back to the replay. The title names the
+                -- variant shown (Arcane Soul or Hyperthermia).
+                local size, changed, title = styleAS(asf._fs)
+                asTitle = title
                 if changed then asf._asTries = 0 end
                 if changed or asf._asEstimated then
                     local w, h = asf._fs:GetStringWidth(), asf._fs:GetStringHeight()
@@ -1785,6 +1794,7 @@ initFrame:SetScript("OnEvent", function(self)
             if asf then asf:SetShown(showAS and true or false) end
 
             local labels = _previewFrames.labels or {}
+            if asTitle and labels.arcaneSoul then labels.arcaneSoul:SetText(asTitle) end
             local stack, stackLbl = {}, {}
             if pc and pc:IsShown() then stack[#stack + 1] = pc; stackLbl[#stack] = labels.classResource end
             if showPower then stack[#stack + 1] = pb; stackLbl[#stack] = labels.power end
@@ -1965,11 +1975,9 @@ initFrame:SetScript("OnEvent", function(self)
         -- Built for every spec (cheap, pooled); UpdatePreviewHeader shows what applies.
         _previewFrames.powerBar = PreviewBar.Build(container)
         _previewFrames.healthBar = PreviewBar.Build(container)
-        -- Arcane Soul: its section exists for retail Mages only, so does its
-        -- element. The element replays the live sequence (the eye hides only
-        -- it); the watcher keeps the on-screen sample running while this
-        -- header shows.
-        _previewFrames.arcaneSoul, _previewFrames.asDivider = nil, nil
+        -- The helper's section and replay exist for retail Mages only. The
+        -- watcher keeps the on-screen preview running while this header shows.
+        _previewFrames.arcaneSoul, _previewFrames.asDivider, _previewFrames.asWatch = nil, nil, nil
         if classFile == "MAGE" and not EllesmereUI.IS_FOREVER then
             local asf = CreateFrame("Frame", nil, container)
             asf._fs = asf:CreateFontString(nil, "OVERLAY")
@@ -1990,9 +1998,10 @@ initFrame:SetScript("OnEvent", function(self)
                 local watch = CreateFrame("Frame", nil, container)
                 watch:SetSize(1, 1)
                 watch:SetPoint("CENTER")
+                watch:Hide()
                 watch:SetScript("OnShow", function(self) screenDemo(self, true) end)
                 watch:SetScript("OnHide", function(self) screenDemo(self, false) end)
-                if watch:IsVisible() then screenDemo(watch, true) end
+                _previewFrames.asWatch = watch
             end
         end
         -- Element titles at header scale (the hint's size), on a child frame so

@@ -1150,7 +1150,7 @@ local function PaintTwin(rec, cfg, bar)
         bbg:SetAtlas("UI-HUD-CoolDownManager-Bar-BG")
         bbg:ClearAllPoints()
         bbg:SetPoint("TOPLEFT", sb, "TOPLEFT", -2, 2)
-        bbg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 4, -7)
+        bbg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 6, -7)
         bbg:Show()
     else
         bbg:Hide()

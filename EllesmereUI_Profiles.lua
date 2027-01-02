@@ -2556,7 +2556,7 @@ do
     -- Tooltips, Menus & Popups tab
     add({
         "customTooltips", "tooltipFontScale", "tooltipPlayerTitles",
-        "tooltipItemLevel", "tooltipItemLevelItems", "tooltipMythicScore", "tooltipShowMount",
+        "tooltipItemLevel", "tooltipGearScore", "tooltipItemLevelItems", "tooltipMythicScore", "tooltipShowMount",
         "tooltipShowGuildRank", "tooltipShowTarget", "tooltipShowMode",
         "tooltipShowModifier", "tooltipGrowthDirection",
         "tooltipLevelColor", "tooltipClassLineColor", "tooltipFactionColor",
@@ -2662,7 +2662,7 @@ do
         "flyoutItemStatsTertiary", "charSheetItemStatsTertiary", "charSheetSocketPanelStats",
         "showCharSheetDurability", "charSheetDurabilityLocation",
         "charSheetDurabilityShowLabel", "charSheetItemLevelPos", "charSheetShowItemStats",
-        "charSheetShowAvgIlvl",
+        "charSheetShowAvgIlvl", "charSheetGearScore",
         "showSecondaryRaw", "showSecondaryBoth",
         "showTertiaryRaw", "showTertiaryBoth", "showAdjustedStats",
         "showManaStat", "highlightSecondaryItems", "highlightTertiaryItems",
@@ -3420,7 +3420,7 @@ do
         "fpsToggleKey", "envPingKey", "disableRightClickTarget", "disableRightClickTargetAllyCombat",
         "guildChatPrivacy", "mapCoords", "mapCoordsTextSize",
         "mapSidebarsClear", "mapSidebarsOpacity", "mapSidebarsClickThrough",
-        "autoAcceptRes", "autoAcceptResCombat", "hideTransforms", "hideTransformItems",
+        "autoAcceptRes", "autoAcceptResCombat", "autoReleaseBG", "hideTransforms", "hideTransformItems",
         "keystonePopup", "teleportPrompt", "waypointCmd", "pasteCommands", "autoLogging",
         "hideErrorMessages", "hideTutorials", "hideLootHistory", "lootHistoryMode", "lootHistoryDelay",
         "hideBanners", "hideAlertToasts", "hideAlertToastsLoot", "hideAlertToastsAchievements",

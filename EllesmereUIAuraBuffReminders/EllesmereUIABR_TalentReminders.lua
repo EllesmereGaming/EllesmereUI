@@ -295,6 +295,8 @@ local function ShowIcon(iconIdx, entry)
     talentActiveIcons[#talentActiveIcons + 1] = btn
 end
 
+local NAME_DISPLAY = { showText = true }  -- the names always show, below the icon
+
 local function LayoutIcons()
     local count = #talentActiveIcons
     if count == 0 then return end
@@ -308,6 +310,8 @@ local function LayoutIcons()
         btn:ClearAllPoints()
         btn:SetPoint("TOPLEFT", talentIconAnchor, "TOP", startX + (i - 1) * (sz + spacing), 0)
     end
+    -- Three lines: the full talent name and its (N/N) mark.
+    if _G._EABR_FitRowNames then _G._EABR_FitRowNames(talentActiveIcons, sz + spacing, NAME_DISPLAY, 3) end
 end
 
 local function HideIcons()

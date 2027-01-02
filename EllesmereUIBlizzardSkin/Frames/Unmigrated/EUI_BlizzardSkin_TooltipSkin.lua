@@ -312,8 +312,8 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         return _elementColorMode() ~= "native"
     end
 
-    -- Unified inspect system: while Show Item Level is active, one INSPECT_READY handler fills the tooltip ilvl cache from every inspect, whoever requested it; the tooltip's own requests are paced below.
-    local _ilvlCache = {}       -- guid -> { ilvl = number, time = GetTime() }
+    -- Unified inspect system: while Item Level or Gear Score is on, one INSPECT_READY handler fills the tooltip ilvl cache from every inspect, whoever requested it; the tooltip's own requests are paced below.
+    local _ilvlCache = {}       -- guid -> { ilvl = number, gs = number|false|nil, gsAt = GetTime() of gs, time = GetTime() }
     local _ilvlCacheTTL = 120
     -- Mount-name cache: short TTL, just enough to survive one hover's refresh ticks so an unmounted player is scanned once, not per tick. name=false means "scanned, none".
     local _mountCache = {}      -- guid -> { name = string|false, collected = bool|nil, time = GetTime() }
@@ -325,7 +325,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
     -- stays shut. Hovering across raid frames used to fire one request per frame.
     -- Timings are tuned from one in-game log; the server's real limits are undocumented.
     local _insp = {
-        active = false,         -- Show Item Level live: event registered, hooks doing work
+        active = false,         -- Item Level or Gear Score on: event registered, hooks doing work
         pruneAt = 0,            -- next time expired _ilvlCache entries are swept
         lastAny = 0,            -- last NotifyInspect from ANY source (ours, Blizzard, other addons)
         lastForeign = 0,        -- last NotifyInspect that was not ours
@@ -405,6 +405,65 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
         return nil
     end
+
+    _insp.GearScoreOn = function()
+        return EllesmereUI.IS_FOREVER == true and EllesmereUIDB and EllesmereUIDB.tooltipGearScore and true or false
+    end
+
+    _insp.Wanted = function()
+        return not EllesmereUIDB or EllesmereUIDB.tooltipItemLevel ~= false or _insp.GearScoreOn()
+    end
+
+    _insp.Cached = function(guid)
+        local e = _ilvlCache[guid]
+        if e and (GetTime() - e.time) < _ilvlCacheTTL then return e end
+    end
+
+    -- gs: nil = not read yet, false = could not be read (no new request until the entry expires).
+    _insp.Complete = function(guid)
+        local e = _insp.Cached(guid)
+        return e and (e.gs ~= nil or not _insp.GearScoreOn()) or false
+    end
+
+    _insp.AddLines = function(tt, ilvl, gs)
+        local ttd, added = GetFFD(tt), false
+        if ilvl and EllesmereUIDB.tooltipItemLevel ~= false and not ttd.ilvlShown
+            and not _tipHasLine(tt, EllesmereUI.L("Item Level")) then
+            tt:AddDoubleLine(EllesmereUI.L("Item Level:"), ilvl, 1, 1, 1, 1, 1, 1)
+            ttd.ilvlShown, added = true, true
+        end
+        if gs and _insp.GearScoreOn() and not ttd.gsShown
+            and not _tipHasLine(tt, EllesmereUI.L("Gear Score:")) then
+            tt:AddDoubleLine(EllesmereUI.L("Gear Score:"), gs, 1, 1, 1, 1, 1, 1)
+            ttd.gsShown, added = true, true
+        end
+        return added
+    end
+
+    -- The items can arrive after INSPECT_READY, so an incomplete read is tried again.
+    _insp.ReadGearScore = function(guid, try)
+        local entry = _ilvlCache[guid]
+        if not (entry and _insp.GearScoreOn() and _G.UnitTokenFromGUID) then return end
+        -- One inspect fires 10+ events: no second scan right after a score or while a retry is due.
+        if try == 0 and (entry.gsTry or (entry.gsAt and GetTime() - entry.gsAt < 1)) then return end
+        local u = _G.UnitTokenFromGUID(guid)
+        if not u or (_isSecret and _isSecret(u)) or not UnitExists(u) then return end
+        local gs = ns.GearScore(u)
+        if gs then
+            entry.gs, entry.gsAt = gs, GetTime()
+        elseif try >= 3 then
+            entry.gs = entry.gs or false
+        else
+            entry.gsTry = true
+            C_Timer.After(0.5, function()
+                entry.gsTry = nil
+                if _ilvlCache[guid] ~= entry then return end
+                _insp.ReadGearScore(guid, try + 1)
+                _insp.Append(guid)
+            end)
+        end
+    end
+
     -- InspectFrame_Show's NotifyInspect ran just before this post-hook, in the same frame,
     -- and was counted as foreign. It is the user's own inspect, not another addon
     -- polling, so it must not switch the tooltip to passive mode.
@@ -420,7 +479,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- Option turned off this session: stop listening; the next unit tooltip with it
         -- on re-activates. Same test as the tooltip pass, so the two never flip-flop
         -- (the reskin master only takes effect on /reload, when nothing is activated).
-        if EllesmereUIDB and EllesmereUIDB.tooltipItemLevel == false then
+        if not _insp.Wanted() then
             self:UnregisterEvent("INSPECT_READY")
             _insp.active = false
             return
@@ -453,24 +512,26 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                 end
             end
         end
-        -- Append only while the tooltip still shows this GUID and the line is not already present.
-        -- No primary info means a world-unit tooltip is fading out; re-Showing it would cancel the fade.
+        _insp.ReadGearScore(guid, 0)
+        _insp.Append(guid)
+    end
+
+    -- Append only while the tooltip still shows this GUID and the line is not already present.
+    -- No primary info means a world-unit tooltip is fading out; re-Showing it would cancel the fade.
+    _insp.Append = function(guid)
         local cached = _ilvlCache[guid]
-        local ttd = GetFFD(_GameTooltip)
-        if cached and _GameTooltip:IsShown() and _tipShownGUID == guid
-            and _GameTooltip:GetPrimaryTooltipInfo()
-            and not ttd.ilvlShown
-            and not _tipHasLine(_GameTooltip, EllesmereUI.L("Item Level")) then
-            local nBefore = _GameTooltip:NumLines() or 0
-            _GameTooltip:AddDoubleLine(EllesmereUI.L("Item Level:"), cached.ilvl, 1, 1, 1, 1, 1, 1)
+        if not (cached and _GameTooltip:IsShown() and _tipShownGUID == guid
+            and _GameTooltip:GetPrimaryTooltipInfo()) then return end
+        local nBefore = _GameTooltip:NumLines() or 0
+        if _insp.AddLines(_GameTooltip, cached.ilvl, cached.gs) then
             _ttFonts(_GameTooltip, nBefore + 1)
             -- Runs for every source's result, also in combat; pcall'd like the re-Show in
             -- _ttOnShow, since a tainted re-Show can be denied as forbidden access.
             pcall(_GameTooltip.Show, _GameTooltip)
-            ttd.ilvlShown = true
         end
     end
-    -- Built and registered only while Show Item Level is on (from _ttInitData at login,
+
+    -- Built and registered only while Item Level or Gear Score is on (from _ttInitData at login,
     -- or from the first unit tooltip after it is turned back on), so with it or the
     -- tooltip reskin off after a /reload nothing is registered, hooked or created.
     -- hooksecurefunc cannot be undone: after a mid-session toggle-off the hook returns
@@ -560,13 +621,12 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         local db = EllesmereUIDB
         -- Cursor moved on, option turned off, or combat started: drop it; the next tooltip pass re-arms.
         if _tipShownGUID ~= guid or not _GameTooltip:IsShown()
-            or not (db and db.tooltipItemLevel ~= false) or InCombatLockdown() then
+            or not (db and _insp.Wanted()) or InCombatLockdown() then
             _insp.dwellGUID = nil
             return
         end
         local now = GetTime()
-        local cached = _ilvlCache[guid]
-        if cached and (now - cached.time) < _ilvlCacheTTL then
+        if _insp.Complete(guid) then
             _insp.dwellGUID = nil
             return
         end
@@ -975,7 +1035,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         -- Record who this render is for (so a late INSPECT_READY can confirm the tooltip still shows this person) and reset the ilvl marker, before any early return.
         _tipShownGUID = guid
         local ttd = GetFFD(tt)
-        ttd.ilvlShown = false
+        ttd.ilvlShown, ttd.gsShown = false, false
         if not guid then return end
         -- Class and plain name from the authoritative GUID, with a live-token fallback. Non-players get no additions (GetPlayerInfoByGUID returns no class for non-player GUIDs, matching stock hover).
         local classFile, pname, prealm
@@ -1113,18 +1173,19 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         _ttShowBuffs(guid, unit)
         -- Who the hovered player currently targets (opt-in, default off).
         _ttTargetLine(tt, unit)
-        -- Item Level. Cache keyed strictly by the authoritative GUID so reads/writes can never land under a different person.
-        if db and db.tooltipItemLevel ~= false then
+        -- Item Level and Gear Score. Cache keyed strictly by the authoritative GUID so reads/writes can never land under a different person.
+        if db and _insp.Wanted() then
             -- Re-activates after a mid-session toggle back on (login activation is in _ttInitData).
             if not _insp.active then _insp.Activate() end
-            local ilvl
+            local ilvl, gs
             if unit and guid == UnitGUID("player") then
                 local _, equipped = GetAverageItemLevel()
                 if equipped and equipped > 0 then ilvl = math.floor(equipped) end
+                if _insp.GearScoreOn() then gs = ns.GearScore("player") end
             else
-                local cached = _ilvlCache[guid]
-                if cached and (GetTime() - cached.time) < _ilvlCacheTTL then
-                    ilvl = cached.ilvl
+                local cached = _insp.Cached(guid)
+                if cached then
+                    ilvl, gs = cached.ilvl, cached.gs
                 elseif unit then
                     if C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel then
                         local val = C_PaperDollInfo.GetInspectItemLevel(unit)
@@ -1133,18 +1194,15 @@ local FFD, GetFFD = I.FFD, I.GetFFD
                             _ilvlCache[guid] = { ilvl = ilvl, time = GetTime() }
                         end
                     end
-                    local inspOpen = InspectFrame and InspectFrame:IsShown()
-                    if not ilvl and not inspOpen
-                        and CanInspect(unit) and not InCombatLockdown() then
-                        -- Paced and re-checked there; timed gaps are waited out, not dropped.
-                        _requestTooltipInspect(guid)
-                    end
+                end
+                local inspOpen = InspectFrame and InspectFrame:IsShown()
+                if unit and not _insp.Complete(guid) and not inspOpen
+                    and CanInspect(unit) and not InCombatLockdown() then
+                    -- Paced and re-checked there; timed gaps are waited out, not dropped.
+                    _requestTooltipInspect(guid)
                 end
             end
-            if ilvl and not _tipHasLine(tt, EllesmereUI.L("Item Level")) then
-                tt:AddDoubleLine(EllesmereUI.L("Item Level:"), ilvl, 1, 1, 1, 1, 1, 1)
-                ttd.ilvlShown = true
-            end
+            _insp.AddLines(tt, ilvl, gs)
         end
         -- Re-apply our font to lines added after OnShow.
         _ttFonts(tt, nLinesBefore)
@@ -1231,7 +1289,7 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         end
         -- Item level inspect pacing starts at login, so the request history from other
         -- addons is already being tracked before the first hover.
-        if not EllesmereUIDB or EllesmereUIDB.tooltipItemLevel ~= false then _insp.Activate() end
+        if _insp.Wanted() then _insp.Activate() end
         -- Accent-color the title line for spells/macros (not items or units)
         local function _ttAccentTitle(tt)
             if tt ~= _GameTooltip or tt:IsForbidden() or not _accentEnabled() then return end
@@ -1832,11 +1890,12 @@ local FFD, GetFFD = I.FFD, I.GetFFD
         if x.tooltipShowTarget then
             tt:AddDoubleLine(L("Targeting:"), L("You"), 1, 1, 1, 0.1, 1, 0.1)
         end
-        if on and db.tooltipItemLevel ~= false then
+        if on then
             local _, equipped = GetAverageItemLevel()
-            if equipped and equipped > 0 then
-                tt:AddDoubleLine(L("Item Level:"), math.floor(equipped), 1, 1, 1, 1, 1, 1)
-            end
+            local ttd = GetFFD(tt)
+            ttd.ilvlShown, ttd.gsShown = false, false
+            _insp.AddLines(tt, equipped and equipped > 0 and math.floor(equipped) or nil,
+                _insp.GearScoreOn() and ns.GearScore("player"))
         end
 
         -- The look: the live skin and fonts, or Blizzard's own frame and fonts

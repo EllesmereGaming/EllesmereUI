@@ -181,6 +181,7 @@ function EABR:OnEnable()
     _G._EABR_RequestRefresh = RequestRefresh
     _G._EABR_OnTaxi = I.OnTaxi
     _G._EABR_ApplyIconBorder = EABR.ApplyIconBorder
+    _G._EABR_FitRowNames = EABR.FitRowNames
     _G._EABR_ApplyAllIconBorders = EABR.ApplyAllIconBorders
     _G._EABR_HideAllIcons = HideAllIcons
     _G._EABR_GLOW_VIEW = GLOW_VIEW
@@ -1050,6 +1051,17 @@ if EABR.FOREVER then
                 mainFrame:RegisterUnitEvent("UNIT_AURA", "player")
                 EABR._fvMarkSeen = false
             end
+        end
+    end
+    function EABR.FvSyncStanceEvents(want)
+        if want == (EABR._fvStanceEv or false) then return end
+        EABR._fvStanceEv = want
+        if want then
+            mainFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+            mainFrame:RegisterEvent("UPDATE_SHAPESHIFT_FORMS")
+        else
+            mainFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
+            mainFrame:UnregisterEvent("UPDATE_SHAPESHIFT_FORMS")
         end
     end
     -- Picker choices and stat consumable locks can change when a spell is unlearned.

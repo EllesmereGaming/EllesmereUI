@@ -243,7 +243,10 @@ do
 
     local menuItems = {
         { text = "Character",       microButton = "CharacterMicroButton" },
-        { text = "Talents",         microButton = "PlayerSpellsMicroButton" },
+        -- Forever splits these in two; the routes open our Classic windows while those are on.
+        { text = "Spellbook",       microButton = "SpellbookMicroButton", route = "EUI_SpellbookRoute", foreverOnly = true },
+        { text = "Talents",         microButton = "PlayerSpellsMicroButton",
+          forever = { text = "Talents", microButton = "TalentMicroButton", route = "EUI_TalentsRoute" } },
         { text = "Professions",     microButton = "ProfessionMicroButton" },
         { divider = true },
         { text = "Group Finder",    microButton = "LFDMicroButton" },
@@ -310,7 +313,7 @@ do
         local fv = EllesmereUI.IS_FOREVER == true
         for _, item in ipairs(menuItems) do
             if fv and item.forever then item = item.forever end
-            if fv and item.noForever then
+            if (fv and item.noForever) or (item.foreverOnly and not fv) then
                 -- not on this client
             elseif item.divider then
                 local div = menuFrame:CreateTexture(nil, "ARTWORK")
@@ -347,7 +350,7 @@ do
                 y = y - BUTTON_H
             else
                 -- Secure click passthrough to a Blizzard MicroButton
-                local microRef = item.microButton and _G[item.microButton]
+                local target = item.route and _G[item.route] and item.route or item.microButton
                 local btnName = "EUI_MicroMenu_" .. item.text:gsub("%s", "")
                 local btn = CreateFrame("Button", btnName, menuFrame, "SecureActionButtonTemplate,SecureHandlerStateTemplate")
                 btn:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, y)
@@ -357,8 +360,8 @@ do
                 -- "/click <name>" macro transport: the 12.1 "click" secure action
                 -- crashes on a Blizzard typo (SecureTemplates:564); MicroButtons are globally named so the macro reaches them directly.
                 local secureType = "macro"
-                if microRef then
-                    btn:SetAttribute("*macrotext1", "/click " .. item.microButton)
+                if _G[target] then
+                    btn:SetAttribute("*macrotext1", "/click " .. target)
                 end
                 btn:SetAttribute("useOnKeyDown", false)
                 btn:SetAttribute("*type1", secureType)

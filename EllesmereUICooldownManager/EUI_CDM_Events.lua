@@ -235,6 +235,7 @@ eventFrame:SetScript("OnEvent", function(_, event, unit, updateInfo, arg3)
         -- is armed on the base id and never re-polls for the override.
         -- Payload here is (baseSpellID, overrideSpellID).
         ns.ResyncCdmRange(unit, updateInfo)
+        ns.CDM_ImmuneMarksPlaced()
         return
     end
     if event == "COMBAT_LOG_EVENT_UNFILTERED" then

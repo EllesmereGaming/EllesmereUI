@@ -3745,8 +3745,8 @@ end
 --  equipped average on a line of its own above the player's stats list. A
 --  child of that list, so it shows only with it (never over the equipment
 --  manager, the titles or the pet stats), and the list's rows start under it
---  while it shows. Both looks, behind Show Average Item Level. Its two events
---  are registered only while the sheet is shown and the option is on; nothing
+--  while it shows. Both looks, behind Show Average Item Level and Gear Score. Its
+--  events are registered only while the sheet is shown and one is on; nothing
 --  is built while it is off or when the client has no average item level.
 --------------------------------------------------------------------------------
 local AVG_H = 24               -- the line's room above the rows (Blizz Default)
@@ -3754,32 +3754,60 @@ local STYLED_AVG_H = 18        -- the EllesmereUI look's, nearer its first secti
 -- The line's room starts this far above the list's own top: 2 under Blizz
 -- Default, 4 on the EllesmereUI look (owner 2026-11-29).
 local AVG_LIFT, STYLED_AVG_LIFT = 2, 4
+local SCORE_H = 14             -- Gear Score's own line under it
 local avg
+
+local function AverageWanted()
+    return ns.CharSheetShowAvgIlvl() or ns.CharSheetGearScoreMode() ~= nil
+end
 
 local function UpdateAverage()
     local a = avg
-    local shown = false
+    local level, score
+    local mode = ns.CharSheetGearScoreMode()
     if ns.CharSheetShowAvgIlvl() then
         local _, equipped = _G.GetAverageItemLevel()
-        shown = type(equipped) == "number" and not (issecretvalue and issecretvalue(equipped)) and equipped > 0
-        if shown then a.text:SetFormattedText("%.2f", equipped) end
+        if type(equipped) == "number" and not (issecretvalue and issecretvalue(equipped)) and equipped > 0 then
+            level = equipped
+        end
     end
-    if a.shown ~= shown then
+    if mode then score = ns.GearScore("player") end
+    if a.watching then
+        -- Item data still loading: read the score again as it arrives.
+        if mode and not score then
+            a.events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        else
+            a.events:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+        end
+    end
+    local main, second = ns.GearScoreSheetTexts(level, score, mode)
+    local height = main and (a.room + (second and SCORE_H or 0)) or 0
+    if a.height ~= height then
         if InCombatLockdown() then
             ns.CombatQueue.Defer("ForeverSheetAverage", UpdateAverage)
             return
         end
-        a.shown = shown
-        a.host:SetShown(shown)
-        -- The rows make room for the line, and take it back with no level to show.
+        a.height = height
+        a.host:SetShown(height > 0)
+        if height > 0 then a.host:SetHeight(height) end
+        -- The rows make room for the line, and take it back with nothing to show.
         local box = a.host:GetParent()
-        box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", a.inset, shown and (a.top - a.room) or a.top)
+        box.ScrollBox:SetPoint("TOPLEFT", box, "TOPLEFT", a.inset, a.top - height)
+    end
+    a.text:SetText(main or "")
+    a.second:SetText(second or "")
+    a.tip = "Equipped Item Level"
+    if score and (not level or mode == "replace") then
+        a.tip = "Gear Score"
+    elseif score and mode == "brackets" then
+        a.tip = "Equipped Item Level (Gear Score)"
     end
 end
 
 local function WatchAverage()
     local a = avg
-    if _G.CharacterFrame:IsShown() and ns.CharSheetShowAvgIlvl() then
+    a.watching = _G.CharacterFrame:IsShown() and AverageWanted()
+    if a.watching then
         a.events:RegisterEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE")
         a.events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
     else
@@ -3788,10 +3816,10 @@ local function WatchAverage()
     UpdateAverage()
 end
 
--- Both looks; built on first use while Show Average Item Level is on.
+-- Both looks; built on first use while Show Average Item Level or Gear Score is on.
 local function BuildAverage()
     local frame, box = _G.CharacterFrame, _G.CharacterStatsPaneScrollBox
-    if avg or not ns.CharSheetShowAvgIlvl() then return end
+    if avg or not AverageWanted() then return end
     if not (frame and box and box.ScrollBox and _G.GetAverageItemLevel) then return end
     local styled = Enabled()
     if styled and not GetFFD(frame).done then return end
@@ -3805,12 +3833,18 @@ local function BuildAverage()
     host:Hide()
     local text = host:CreateFontString(nil, "OVERLAY")
     EllesmereUI.ApplyModuleFont(text, nil, 18, "blizzardSkin")
-    text:SetPoint("CENTER", host, "CENTER", 0, 0)
+    text:SetPoint("CENTER", host, "TOP", 0, -room / 2)
+    local second = host:CreateFontString(nil, "OVERLAY")
+    EllesmereUI.ApplyModuleFont(second, nil, 12, "blizzardSkin")
+    second:SetPoint("CENTER", host, "TOP", 0, -room - SCORE_H / 2)
     -- Blizz Default's Blizzard UI Color: Blizzard's yellow, else the retail sheet's purple.
     local blz = ns.CharSheetBlizzColor()
-    if blz then text:SetTextColor(blz.r, blz.g, blz.b, 1) else text:SetTextColor(0.6, 0.2, 1, 1) end
+    local r, g, b = 0.6, 0.2, 1
+    if blz then r, g, b = blz.r, blz.g, blz.b end
+    text:SetTextColor(r, g, b, 1)
+    second:SetTextColor(r, g, b, 1)
     host:EnableMouse(true)
-    host:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, "Equipped Item Level") end)
+    host:SetScript("OnEnter", function(self) EllesmereUI.ShowWidgetTooltip(self, avg.tip) end)
     host:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
     local hover = GetFFD(box).statsHover
     if hover then
@@ -3819,7 +3853,7 @@ local function BuildAverage()
     end
     local events = CreateFrame("Frame")
     events:SetScript("OnEvent", UpdateAverage)
-    avg = { host = host, text = text, events = events, shown = false, inset = inset, top = top, room = room }
+    avg = { host = host, text = text, second = second, events = events, height = 0, inset = inset, top = top, room = room }
     frame:HookScript("OnShow", WatchAverage)
     frame:HookScript("OnHide", WatchAverage)
     WatchAverage()

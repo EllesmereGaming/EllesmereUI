@@ -1098,7 +1098,8 @@ initFrame:SetScript("OnEvent", function(self)
         y = y - h
 
         row, h = W:DualRow(parent, y,
-            { type="dropdown", text="Enemy Text Format",
+            -- undoDeep: the cog's Text Size is unset until picked and follows Objectives Size.
+            { type="dropdown", text="Enemy Text Format", undoDeep=true,
               disabled=_forcesOff,
               disabledTooltip=ModuleOr("Show Enemy Forces"),
               values=forcesTextValues,

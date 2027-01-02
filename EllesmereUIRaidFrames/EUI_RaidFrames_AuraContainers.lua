@@ -2418,16 +2418,31 @@ local function AnchorBmChainContainer(container, health, members, iscale)
     local posB = pos:find("BOTTOM", 1, true) ~= nil
 
     local per = tonumber(ind.iconsPerRow) or 0
+    -- Max Icons with Custom Order: a line holds exactly maxN icons and the next one
+    -- lands off screen, so the first maxN ACTIVE buffs show (which are active is secret).
+    local maxN = tonumber(ind.maxIcons) or 0
+    local firstN = false
+    if maxN > 0 and #members > 1 and members[#members].memberIndex == 1
+        and (per <= 0 or per >= maxN) then
+        local total = 0
+        for j = 1, #members do total = total + (members[j].count or 0) end
+        firstN = maxN < total
+    end
 
     container:ClearAllPoints()
     local gH, gV
     if grow == "CENTER" then
         local point = (posT and "TOP") or (posB and "BOTTOM") or "CENTER"
-        container:SetPoint(point, health, pos, ox, oy)
+        if firstN and point == "CENTER" then
+            -- The off-screen line makes the height useless for centering.
+            container:SetPoint("TOP", health, pos, ox, oy + sizeH / 2)
+        else
+            container:SetPoint(point, health, pos, ox, oy)
+        end
         -- Wrapped rows stack away from the anchored edge (simple-grid
         -- convention); the flow origin corner follows the stack direction.
         gH = "RIGHT"
-        gV = (per > 0 and posB) and "UP" or "DOWN"
+        gV = ((per > 0 or firstN) and posB) and "UP" or "DOWN"
         AK.SetContainerAnchor(container, (gV == "UP") and "BOTTOMLEFT" or "TOPLEFT")
     else
         gH = (grow == "LEFT") and "LEFT" or "RIGHT"
@@ -2465,15 +2480,16 @@ local function AnchorBmChainContainer(container, health, members, iscale)
     local vertical = (grow == "UP" or grow == "DOWN")
     -- Grid wrap (12.1 feature -- live indicators were always linear runs): Icons Per
     -- Row > 0 caps each line at n cells; vertical orientations flip the flow axis so
-    -- lines are COLUMNS (n tall, wrapping sideways). 0/nil = one unbounded line (exact
-    -- pre-grid behavior; explicit axis reset keeps pooled containers clean across retargets).
+    -- lines are COLUMNS (n tall, wrapping sideways). 0/nil = one unbounded line along
+    -- the run (axis and width are always set: pooled containers retarget).
+    if firstN then per = maxN end
     if per > 0 then
         AK.SetContainerAxis(container, vertical)
         -- A vertical line is a column: n icons' heights long.
         AK.SetContainerRowWidth(container, per * (vertical and sizeH or size) + (per - 1) * spacing + 0.4)
     else
-        AK.SetContainerAxis(container, false)
-        AK.SetContainerRowWidth(container, vertical and (size + 0.4) or nil)
+        AK.SetContainerAxis(container, vertical)
+        AK.SetContainerRowWidth(container, nil)
     end
 
     -- Element size/spacing feed the FLOW math (button SetSize is only physical size),
@@ -2481,8 +2497,9 @@ local function AnchorBmChainContainer(container, health, members, iscale)
     -- Order member contributes one group per SEGMENT -- see BmSegments; entries then
     -- carry memberIndex/segIndex, plain arrays behave as one segment per member):
     -- anchored members keep their own element size; layoutIndex pins flow order (root
-    -- first) so lazily re-declared groups never reorder. Inter-group gap matches the
-    -- root's icon spacing so the seam reads as one continuous run.
+    -- first) so lazily re-declared groups never reorder. The engine adds elementSpacing
+    -- after a group's last icon too, so groupSpacing holds only an Anchor To offset.
+    local lineGap = firstN and 10000 or spacing -- 10000: the next line is off screen
     local budgets = {}
     for j = 1, #members do
         local mm = members[j]
@@ -2495,7 +2512,7 @@ local function AnchorBmChainContainer(container, health, members, iscale)
         -- direction, so positive always pushes the member further along the run.
         -- Applies only at a MEMBER boundary; a member's own later segments keep the
         -- plain icon spacing so its run stays continuous.
-        local mGap = spacing
+        local mGap = 0
         if j > 1 and (mm.segIndex or 1) <= 1 and mi > 1 then
             local off
             if vertical then
@@ -2505,27 +2522,28 @@ local function AnchorBmChainContainer(container, health, members, iscale)
                 off = (mm.ind.offsetX or 0)
                 if gH == "LEFT" then off = -off end
             end
-            -- Negative values pull the member back along the run (overlap
-            -- is legitimate -- parity with what a free offset could do).
-            mGap = spacing + off * iscale
+            -- The engine ignores a negative groupSpacing: an offset can only
+            -- move the member further away.
+            mGap = off * iscale
         end
         container:SetAuraGroupLayout(gk, {
             elementWidth = msize, elementHeight = ns.RFC_BmIconH(kind, msize),
-            elementSpacing = spacing, lineSpacing = spacing,
-            groupSpacing = mGap,
+            elementSpacing = spacing, lineSpacing = lineGap,
+            groupSpacing = mGap, groupLineSpacing = lineGap,
             layoutIndex = j,
         })
         -- Max Icons: cap each member's groups below its own spell count.
         -- Runs here so both the acquire path and the geometry pass re-drive
         -- it live (the setter is dirty-mark cheap on unchanged values).
-        -- Segmented members spend ONE member-wide budget along the arranged
-        -- order, so Max Icons means "first N configured" there (which groups
-        -- are ACTIVE is secret in combat -- a live first-N-active cap is
-        -- inexpressible); trailing segments zero out.
+        -- Segmented members outside firstN (Icons Per Row below Max Icons, or
+        -- Anchor To) spend ONE budget along the arranged order: "first N
+        -- configured", trailing segments zero out.
         local cap = mm.count or 0
         if cap > 0 then
             local maxI = tonumber(mm.ind.maxIcons) or 0
-            if maxI > 0 then
+            if firstN then
+                if cap > maxN then cap = maxN end
+            elseif maxI > 0 then
                 local rem = budgets[mi]
                 if rem == nil then rem = maxI end
                 if cap > rem then cap = rem end

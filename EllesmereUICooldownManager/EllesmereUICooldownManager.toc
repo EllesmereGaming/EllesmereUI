@@ -63,9 +63,12 @@ EUI_CDM_AuraIcons.lua
 EUI_CDM_ForeverSwingSweep.lua
 EUI_CDM_ForeverLinkedAura.lua
 EUI_CDM_ForeverFrigidPower.lua
+EUI_CDM_ForeverWeakenedSoul.lua
 EUI_CDM_ForeverFireNova.lua
 EUI_CDM_ForeverBandage.lua
 EUI_CDM_CdBuffStacks.lua
 EUI_CDM_TotemSlots.lua
+EUI_CDM_ImmuneRules.lua
+EUI_CDM_ImmuneMarks.lua
 
 # Options

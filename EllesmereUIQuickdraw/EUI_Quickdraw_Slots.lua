@@ -386,6 +386,8 @@ do
           exists = function() return ToggleWorldMap ~= nil end,
           label = { "WORLD_MAP", "WORLDMAP_BUTTON" }, default = "Map" },
         { key = "bags",        icon = ART .. "menu-bags.png",
+          -- Blizzard's own bag buttons, so the bags open untainted; fire covers what they cannot.
+          macro = EllesmereUI.BagClickMacro,
           fire = function() if ToggleAllBags then ToggleAllBags() end end,
           exists = function() return ToggleAllBags ~= nil end,
           label = { "BAGSLOTTEXT", "INVENTORY_TOOLTIP" }, default = "Bags" },
@@ -497,6 +499,7 @@ do
 
     -- The macro a panel entry fires, or nil for the ones FireInsecure takes.
     ns.PanelMacro = function(def)
+        if def and def.macro then return def.macro() end
         local name = PanelButton(def)
         return name and ("/click " .. name) or nil
     end

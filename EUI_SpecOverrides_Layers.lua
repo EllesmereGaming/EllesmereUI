@@ -1918,6 +1918,13 @@ function EllesmereUI.SpecOverrides_ManagerChanged(dm, gid)
     EllesmereUI:InvalidateModulePageCache(I.PROFILES_MODULE)
 end
 
+-- The raid frames stay on a copy of the manager live now while a session shows another
+-- one, as they do for Compare (_soDmHeld): a pull could not resize their icons.
+local function DmSessionHold(on)
+    EllesmereUI._soDmHeld = on
+    if _G._ERF_DMTipHold then _G._ERF_DMTipHold(nil) end
+end
+
 --- Applies the conditional's fork as the session-live DM layer (mirror of
 --- BmSessionEngage; runtime-only flag, never persisted).
 local function DmSessionEngage(gid)
@@ -1925,8 +1932,11 @@ local function DmSessionEngage(gid)
     local cs = GetCondDmStore()
     local layer = cs and cs.layouts[gid]
     if not layer then return end
+    DmSessionHold(true)
     if DmApplyLayer(layer, true) then   -- flag only on a landed paint
         EllesmereUI._dmSessionGid = gid
+    else
+        DmSessionHold(nil)
     end
 end
 
@@ -1942,6 +1952,7 @@ function EllesmereUI.SpecOverrides_DmSessionRelease()
         if snap then cs.layouts[gid] = snap end
     end
     EllesmereUI._dmSessionGid = nil
+    DmSessionHold(nil)
     EllesmereUI.SpecOverrides_ApplyDm(_activeSpec or CurrentSpecID(), true, true)
 end
 
@@ -2022,6 +2033,7 @@ function EllesmereUI.Conditions_RemoveDmLayout(condGid)
     end
     if EllesmereUI._dmSessionGid == condGid then
         EllesmereUI._dmSessionGid = nil
+        DmSessionHold(nil)
         EllesmereUI.SpecOverrides_ApplyDm(_activeSpec or CurrentSpecID(), true)
     end
     return true
