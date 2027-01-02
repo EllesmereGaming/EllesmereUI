@@ -34,7 +34,7 @@ local function DB() return LM.DB() end
 -- Every edit here ends in a refresh: the Talents window panel re-reads with this page.
 local function Refresh(force)
     EllesmereUI:RefreshPage(force and true or nil)
-    if EventRegistry then EventRegistry:TriggerEvent("EllesmereUI.TalentBuilds.Changed") end
+    if TB then EventRegistry:TriggerEvent("EllesmereUI.TalentBuilds.Changed") end
 end
 local function NotEnabled() return not DB().enabled end
 
@@ -730,7 +730,7 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
         local acts = {}
         for k in pairs(pend.acts) do acts[k] = true end
         -- A spec change since the Edit: the loadout stays in its own spec's card.
-        if pend.edit and not FOREVER and pend.edit.bucket ~= LM.BucketKey() then
+        if pend.edit and pend.edit.bucket ~= LM.BucketKey() then
             EllesmereUI.ShowWidgetTooltip(addBtn, EllesmereUI.L("Your spec changed since you clicked Edit. Switch back to save this loadout."))
             return
         end
@@ -843,8 +843,8 @@ function ns._BuildLoadoutPage(_, parent, yOffset)
             if LM.DeleteLoadout(bucket, index) then StopUndo() end
             Refresh(true)
         end, { width = 70, tip = "Delete this loadout." })
-        -- Your spec's loadouts only: the talent picker lists this spec's talents.
-        if bucket == LM.BucketKey() then
+        -- Retail only, and your spec's loadouts only: the talent picker lists this spec's talents.
+        if not FOREVER and bucket == LM.BucketKey() then
             EllesmereUI.BuildInlineButton(row, "Edit", function()
                 wipe(pend.acts)
                 for act in pairs(type(lo.acts) == "table" and lo.acts or {}) do pend.acts[act] = true end

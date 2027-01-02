@@ -579,8 +579,8 @@ CancelRequests = function()
         local request = requests[kind]
         if request then DropRequest(request) end
     end
-    -- New intent can be a new place or spec: the boss events follow it.
-    UpdateRequestEvents()
+    -- New intent can be a new place or spec: the boss events (retail) follow it.
+    if ns.LoadoutBosses then UpdateRequestEvents() end
 end
 
 local function BeginRequest(kind, value, reason)
@@ -2372,14 +2372,11 @@ function API.AddLoadout(gear, talent, acts)
     if ok then Edited() end
     return ok, why, key
 end
--- An Edit's Save: the loadout lo of bucket key gives way to the new picks,
--- added as any loadout is. Refused picks put it back where it was, and so is
--- a spec (WoW Forever: spec group) changed since the Edit, unless its talent
--- pick names the bucket: the loadout stays in its own card.
+-- An Edit's Save (retail): the loadout lo of bucket key gives way to the new
+-- picks, added as any loadout is. Refused picks put it back where it was. A
+-- spec changed since the Edit is refused: the loadout stays in its own card.
 function API.ReplaceLoadout(key, lo, gear, talent, acts)
-    if key ~= SHARED_BUCKET and not TalentBucket(talent) and key ~= BucketKey() then
-        return false, "specchanged"
-    end
+    if key ~= BucketKey() then return false, "specchanged" end
     local store = Store(false)
     local list = store and store[key]
     local index
