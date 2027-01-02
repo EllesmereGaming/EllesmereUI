@@ -1739,7 +1739,7 @@ local function BuildMiniAuraSection(W, parent, y, unitKey)
     -- The two stacks never share a spot (SwapAuraSlot). Copy Auras From shows only
     -- while one is on, so turning the first on or the last off rebuilds the page.
     -- Both rows take undoDeep (the frame's own settings): a pick can move the
-    -- other stack.
+    -- other stack, and the cogs' Max Per Row is unset until picked and follows Max Count.
     local function UnitTable() return db.profile[unitKey] end
     local function PlaceAuras(key)
         return EllesmereUI.DependentSetValue(anyOn, function(v)
@@ -1754,7 +1754,7 @@ local function BuildMiniAuraSection(W, parent, y, unitKey)
     -- settings cog on each Location, the position cog on each Size.
     buffRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Buffs Location",
-          undoDeep=UnitTable, undoCogShallow=true, undoAfter=ReloadAndUpdate,
+          undoDeep=UnitTable, undoAfter=ReloadAndUpdate,
           values=env.buffAnchorValues, order=env.buffAnchorOrder,
           getValue=function()
               local s = db.profile[unitKey]
@@ -1768,7 +1768,7 @@ local function BuildMiniAuraSection(W, parent, y, unitKey)
           setValue=function(v) PSet("buffSize", v) end });  y = y - h
     debuffRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Debuffs Location",
-          undoDeep=UnitTable, undoCogShallow=true, undoAfter=ReloadAndUpdate,
+          undoDeep=UnitTable, undoAfter=ReloadAndUpdate,
           values=env.buffAnchorValues, order=env.buffAnchorOrder,
           getValue=function() return PGet("debuffAnchor", "none") end,
           setValue=PlaceAuras("debuffAnchor") },
