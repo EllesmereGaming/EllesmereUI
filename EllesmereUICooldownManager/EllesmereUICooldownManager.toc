@@ -67,5 +67,7 @@ EUI_CDM_ForeverFireNova.lua
 EUI_CDM_ForeverBandage.lua
 EUI_CDM_CdBuffStacks.lua
 EUI_CDM_TotemSlots.lua
+EUI_CDM_ImmuneRules.lua
+EUI_CDM_ImmuneMarks.lua
 
 # Options
