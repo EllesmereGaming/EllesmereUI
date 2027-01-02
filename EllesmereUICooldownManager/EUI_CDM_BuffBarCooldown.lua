@@ -80,13 +80,19 @@ local function _ensureTBBChargeHashFill(bar)
     fill:SetTexelSnappingBias(0)
     bar._chargeHashFillTexture = fill
 
-    -- Partial-charge shade: darkens the segment still recharging (the region between the
+    -- Partial-charge shade: covers the segment still recharging (the region between the
     -- full-charge edge and the live progress edge). Its anchors ride the two invisible
     -- status textures, so the region tracks secret-driven geometry with no Lua computation.
     -- The hash tick lines center on divider bars whose texture edges come from the same
     -- engine math as countTexture's edge, so the shade's leading edge always lands under
     -- its divider line -- no sub-pixel sliver can open beside it at any bar width.
-    local shade = clip:CreateTexture(nil, "ARTWORK", nil, 2)
+    -- On a frame of its own: under a chosen color the clip ends at the full charges.
+    local shadeHost = CreateFrame("Frame", nil, sb)
+    shadeHost:SetAllPoints(sb)
+    shadeHost:SetFrameLevel(sb:GetFrameLevel() + 2)
+    shadeHost:Hide()
+    bar._chargeHashShadeHost = shadeHost
+    local shade = shadeHost:CreateTexture(nil, "ARTWORK", nil, 2)
     shade:SetColorTexture(0, 0, 0, 0.5)
     shade:SetSnapToPixelGrid(false)
     shade:SetTexelSnappingBias(0)
@@ -152,6 +158,7 @@ end
 _restoreTBBNormalFill = function(bar, cfg)
     if not bar._chargeHashFillActive then return end
     if bar._chargeHashFillClip then bar._chargeHashFillClip:Hide() end
+    if bar._chargeHashShadeHost then bar._chargeHashShadeHost:Hide() end
     if bar._chargeHashCountBar then bar._chargeHashCountBar:Hide() end
     if bar._chargeHashProgressBar then bar._chargeHashProgressBar:Hide() end
 
@@ -203,6 +210,17 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
     local reverse = cfg.reverseFill and true or false
     local orientation = isVert and "VERTICAL" or "HORIZONTAL"
     local barW, barH = sb:GetWidth(), sb:GetHeight()
+    local shadeA = cfg.chargeHashShade == true
+        and (tonumber(cfg.chargeHashShadeAlpha) or 0.5) or 0
+    if shadeA > 1 then shadeA = 1 end
+    local shadeR = cfg.chargeHashShadeR or 0
+    local shadeG = cfg.chargeHashShadeG or 0
+    local shadeB = cfg.chargeHashShadeB or 0
+    -- Black, the default, keeps darkening the fill under it: the shade was black
+    -- only before it had a color, so bars already using it look the same. Any other
+    -- color replaces the fill, which then ends at the full charges, so the color
+    -- picked is the color shown.
+    local shadeReplaces = shadeA > 0 and (shadeR > 0 or shadeG > 0 or shadeB > 0)
     -- The divider boundary bars the hash ticks anchor to are built and cache-gated
     -- by ApplyTBBChargeHashLines, which runs earlier on the same tick; nothing here
     -- reads them, so this per-tick path never touches them.
@@ -212,6 +230,7 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
        or bar._chargeHashFillMaxCharges ~= maxCharges
        or bar._chargeHashFillVertical ~= isVert
        or bar._chargeHashFillReverse ~= reverse
+       or bar._chargeHashFillShadeReplaces ~= shadeReplaces
        or bar._chargeHashFillBarW ~= barW
        or bar._chargeHashFillBarH ~= barH then
         countBar:SetOrientation(orientation)
@@ -243,26 +262,27 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
         end
 
         clip:ClearAllPoints()
+        local clipEdge = shadeReplaces and countTexture or progressTexture
         if isVert then
             if reverse then
                 clip:SetPoint("TOPRIGHT", sb, "TOPRIGHT", 0, 0)
-                clip:SetPoint("BOTTOMLEFT", progressTexture, "BOTTOMLEFT", 0, 0)
+                clip:SetPoint("BOTTOMLEFT", clipEdge, "BOTTOMLEFT", 0, 0)
             else
                 clip:SetPoint("BOTTOMLEFT", sb, "BOTTOMLEFT", 0, 0)
-                clip:SetPoint("TOPRIGHT", progressTexture, "TOPRIGHT", 0, 0)
+                clip:SetPoint("TOPRIGHT", clipEdge, "TOPRIGHT", 0, 0)
             end
         else
             if reverse then
-                clip:SetPoint("TOPLEFT", progressTexture, "TOPLEFT", 0, 0)
+                clip:SetPoint("TOPLEFT", clipEdge, "TOPLEFT", 0, 0)
                 clip:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 0, 0)
             else
                 clip:SetPoint("TOPLEFT", sb, "TOPLEFT", 0, 0)
-                clip:SetPoint("BOTTOMRIGHT", progressTexture, "BOTTOMRIGHT", 0, 0)
+                clip:SetPoint("BOTTOMRIGHT", clipEdge, "BOTTOMRIGHT", 0, 0)
             end
         end
 
         -- The shade spans from the full-charge boundary to the moving progress edge,
-        -- mirroring the clip's orientation/reverse geometry.
+        -- in the fill's orientation/reverse geometry.
         local shade = bar._chargeHashShadeTexture
         if shade then
             shade:ClearAllPoints()
@@ -289,6 +309,7 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
         bar._chargeHashFillMaxCharges = maxCharges
         bar._chargeHashFillVertical = isVert
         bar._chargeHashFillReverse = reverse
+        bar._chargeHashFillShadeReplaces = shadeReplaces
         bar._chargeHashFillBarW = barW
         bar._chargeHashFillBarH = barH
     end
@@ -316,13 +337,16 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
     -- Partial-charge shade state: scalar-cached so the steady-state tick is a no-op.
     local shade = bar._chargeHashShadeTexture
     if shade then
-        local shadeA = cfg.chargeHashShade == true
-            and (tonumber(cfg.chargeHashShadeAlpha) or 0.5) or 0
-        if shadeA > 1 then shadeA = 1 end
         if shadeA > 0 then
-            if bar._chargeHashShadeAlpha ~= shadeA then
-                shade:SetColorTexture(0, 0, 0, shadeA)
+            if bar._chargeHashShadeAlpha ~= shadeA
+               or bar._chargeHashShadeR ~= shadeR
+               or bar._chargeHashShadeG ~= shadeG
+               or bar._chargeHashShadeB ~= shadeB then
+                shade:SetColorTexture(shadeR, shadeG, shadeB, shadeA)
                 bar._chargeHashShadeAlpha = shadeA
+                bar._chargeHashShadeR = shadeR
+                bar._chargeHashShadeG = shadeG
+                bar._chargeHashShadeB = shadeB
             end
             if not shade:IsShown() then shade:Show() end
         elseif shade:IsShown() then
@@ -342,6 +366,7 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
         if fillTex then fillTex:SetAlpha(0) end
         if bar._gradClip then bar._gradClip:Hide() end
         clip:Show()
+        bar._chargeHashShadeHost:Show()
     end
     if cfg.showSpark and bar._spark then
         -- Anchor to the native progress TEXTURE, not the intermediate clip frame: its moving
@@ -354,6 +379,17 @@ local function _updateTBBChargeHashFill(bar, cfg, maxCharges, currentCharges,
     if activating then AnchorTBBThresholdOverlays(bar) end
     bar._cdNeedSet = nil
     return true
+end
+
+-- Options popout preview: the same fill with every charge but one ready and that
+-- one 65% recharged. Returns the sample count, or nil when the bar has no hash fill.
+function ns.PreviewTBBChargeHashFill(bar, cfg)
+    -- A restyle repaints the normal fill, so start from it every time.
+    _restoreTBBNormalFill(bar, cfg)
+    local maxCharges = ns.GetTBBMaxCharges(cfg)
+    if maxCharges and _updateTBBChargeHashFill(bar, cfg, maxCharges, maxCharges - 1, nil, 0.35, 1) then
+        return maxCharges - 1
+    end
 end
 
 -------------------------------------------------------------------------------

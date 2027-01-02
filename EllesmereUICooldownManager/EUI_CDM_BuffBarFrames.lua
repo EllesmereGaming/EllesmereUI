@@ -1035,6 +1035,7 @@ local function ApplyTrackedBuffBarSettings(bar, cfg)
         sb:SetFrameLevel(base + 1)
         if bar._gradClip then bar._gradClip:SetFrameLevel(sb:GetFrameLevel() + 1) end
         if bar._chargeHashFillClip then bar._chargeHashFillClip:SetFrameLevel(sb:GetFrameLevel() + 1) end
+        if bar._chargeHashShadeHost then bar._chargeHashShadeHost:SetFrameLevel(sb:GetFrameLevel() + 2) end
         if bar._threshOverlays then
             for i = 1, #bar._threshOverlays do
                 local ov = bar._threshOverlays[i]

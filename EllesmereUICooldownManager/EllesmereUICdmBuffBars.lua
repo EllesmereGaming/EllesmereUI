@@ -240,8 +240,9 @@ local TBB_DEFAULT_BAR = {
     chargeHashLineWidth = 2,
     chargeHashLineR = 0, chargeHashLineG = 0,
     chargeHashLineB = 0, chargeHashLineA = 1,
-    chargeHashShade = false,      -- darken the partially recharged charge segment
-    chargeHashShadeAlpha = 0.5,   -- darkness of the partial-charge shade (0-1)
+    chargeHashShade = false,      -- shade the partially recharged charge segment
+    chargeHashShadeR = 0, chargeHashShadeG = 0, chargeHashShadeB = 0,
+    chargeHashShadeAlpha = 0.5,   -- opacity of the partial-charge shade (0-1)
     texture   = "none",
     fillR = _classR, fillG = _classG, fillB = _classB, fillA = 1,
     bgR = 0, bgG = 0, bgB = 0, bgA = 0.4,

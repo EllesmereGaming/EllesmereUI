@@ -461,13 +461,14 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
         local sb = wrap._bar
         sb:SetMinMaxValues(0, 1)
         sb:SetValue(0.65)
+        local charges = ns.PreviewTBBChargeHashFill and ns.PreviewTBBChargeHashFill(wrap, cfg)
         if wrap._timerText and wrap._timerText:IsShown() then
             wrap._timerText:SetText("3.2")
         end
         -- Stacks visibility is tick-driven on live bars; drive it from cfg here
         if wrap._stacksText then
             if (cfg.stacksPosition or "center") ~= "none" then
-                wrap._stacksText:SetText("3")
+                wrap._stacksText:SetText(charges or "3")
                 wrap._stacksText:Show()
             else
                 wrap._stacksText:Hide()
@@ -605,6 +606,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                             local mc = ns.GetTBBMaxCharges and ns.GetTBBMaxCharges(cfg)
                             ns.ApplyTBBChargeHashLines(wrap, cfg, mc)
                         end
+                        if ns.PreviewTBBChargeHashFill then ns.PreviewTBBChargeHashFill(wrap, cfg) end
                         if ns.ApplyTBBTickMarks then
                             ns.ApplyTBBTickMarks(sbSelf, cfg, wrap._threshTicks,
                                 cfg.verticalOrientation, wrap._tickOverlay)
@@ -629,6 +631,7 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                 if sb then sb:SetFrameLevel(base + 1) end
                 if wrap._gradClip and sb then wrap._gradClip:SetFrameLevel(sb:GetFrameLevel() + 1) end
                 if wrap._chargeHashFillClip and sb then wrap._chargeHashFillClip:SetFrameLevel(sb:GetFrameLevel() + 1) end
+                if wrap._chargeHashShadeHost and sb then wrap._chargeHashShadeHost:SetFrameLevel(sb:GetFrameLevel() + 2) end
                 if wrap._threshOverlays and sb then
                     for i = 1, #wrap._threshOverlays do
                         local ov = wrap._threshOverlays[i]
@@ -4914,7 +4917,24 @@ local function InitBuffBarsPage(PP, DB, Refresh, FONT_PATH, GetCDMOptOutline, Ga
                           bd.chargeHashShade = v and true or nil
                           RefreshTBB()
                       end },
-                    { type = "slider", label = "Shade Darkness", min = 5, max = 95, step = 5,
+                    { type = "colorpicker", label = "Shade Color",
+                      tooltip = "Black darkens the fill color. Any other color replaces it.",
+                      disabled = function()
+                          local bd = SelectedTBB()
+                          return not bd or bd.chargeHashShade ~= true
+                      end,
+                      get = function()
+                          local bd = SelectedTBB()
+                          if not bd then return 0, 0, 0 end
+                          return bd.chargeHashShadeR or 0, bd.chargeHashShadeG or 0,
+                              bd.chargeHashShadeB or 0
+                      end,
+                      set = function(r, g, b)
+                          local bd = SelectedTBB(); if not bd then return end
+                          bd.chargeHashShadeR, bd.chargeHashShadeG, bd.chargeHashShadeB = r, g, b
+                          RefreshTBB()
+                      end },
+                    { type = "slider", label = "Shade Opacity", min = 5, max = 100, step = 5,
                       disabled = function()
                           local bd = SelectedTBB()
                           return not bd or bd.chargeHashShade ~= true
