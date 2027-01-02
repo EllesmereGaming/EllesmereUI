@@ -836,6 +836,56 @@ function EBS._FvHeaderIndicator(btn, key, s)
     hl:SetAtlas(atlas)
 end
 
+-- Wrap Buttons: a straight button row longer than the map edge it runs along
+-- starts a new row further out, back at the row's corner. The edge comes from the
+-- settings (Map Size less the crop; Forever Square: its frame's outer edge).
+-- Returns (x, y, adv, gap, c) -> x, y, the next button's place: adv its advance
+-- along the row, gap the spacing in adv, c its size across the row.
+local function BtnRowWrapper(p, rowMode, rowX, rowY, es)
+    local mapSize = p.mapSize or 140
+    local w, h = mapSize, mapSize - 2 * EBS._MapCrop(p, mapSize)
+    if EBS._fvSquare then
+        local o = EBS._SqOut()
+        w = w + 2 * o
+        h = h + o + (EBS._fvTitleOn and EBS._SqTitle() or o)
+    end
+    local span = (rowMode.dirX ~= 0) and w or h
+    local px = PP.perfect / es
+    local laneX, laneY, cross = rowX, rowY, 0
+    return function(x, y, adv, gap, c)
+        local run = (x - laneX) * rowMode.dirX + (y - laneY) * rowMode.dirY
+        if run > 0.001 and run + adv - gap > span + 0.01 then
+            local step = math.max(cross + gap, px)
+            laneX = laneX + step * rowMode.awayX
+            laneY = laneY + step * rowMode.awayY
+            x, y, cross = laneX, laneY, 0
+        end
+        if c > cross then cross = c end
+        return x, y
+    end
+end
+
+-- Wrap Buttons places by drawn size, so a row button another addon rescales
+-- lays the row out again, once per frame however many change. Hooked from the
+-- layout, only while the setting is on. rowScale = the scale last placed at.
+function EBS._RowButtonScaled(btn)
+    local now = EBS.db and EBS.db.profile.minimap
+    if not now or not now.enabled or not now.btnRowWrap then return end
+    local ffd, s = GetFFD(btn), btn:GetScale()
+    if s == ffd.rowScale then return end
+    ffd.rowScale = s
+    if EBS._rowScalePending then return end
+    EBS._rowScalePending = true
+    C_Timer.After(0, function()
+        EBS._rowScalePending = nil
+        local mp = EBS.db and EBS.db.profile.minimap
+        if not mp or not mp.enabled or not mp.btnRowWrap then return end
+        if InCombatLockdown() then I.QueueApplyAll(); return end
+        local shape = EBS._MapShape(mp)
+        I.LayoutIndicatorFrames(Minimap, mp, shape == "circle" or shape == "textured_circle")
+    end)
+end
+
 local function LayoutIndicatorFrames(minimap, p, circleMode)
     local flvl = minimap:GetFrameLevel() + 10
     local mapAnchor = GetFFD(minimap).layoutFrame or minimap
@@ -1178,12 +1228,27 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
         local ringGap = fvRings and PP.SnapForES(EBS.FV_RING_GAP, rowES) or 0
         local ptRight = rowMode.point:find("RIGHT") ~= nil
         local ptTop = rowMode.point:find("TOP") ~= nil
+        local rowWrap = p.btnRowWrap and not arcR and BtnRowWrapper(p, rowMode, rowX, rowY, rowES)
         local function PlaceRowButton(btn)
-            local adv = (rowMode.dirX ~= 0) and btn:GetWidth() or btn:GetHeight()
+            -- Sizes and offsets are in the button's own scale, the row in the map's.
+            local s = 1
+            if rowWrap then
+                local ffd = GetFFD(btn)
+                s = btn:GetScale()
+                ffd.rowScale = s
+                if not ffd.rowScaleHooked then
+                    ffd.rowScaleHooked = true
+                    hooksecurefunc(btn, "SetScale", EBS._RowButtonScaled)
+                end
+            end
+            local adv = ((rowMode.dirX ~= 0) and btn:GetWidth() or btn:GetHeight()) * s
+            local cross = ((rowMode.dirX ~= 0) and btn:GetHeight() or btn:GetWidth()) * s
             local ox, oy = 0, 0
             if fvRings then
                 local l, t, r, b = EBS._RingInsets(btn)
+                l, t, r, b = l * s, t * s, r * s, b * s
                 adv = adv - ((rowMode.dirX ~= 0) and (l + r) or (t + b)) + ringGap
+                cross = cross - ((rowMode.dirX ~= 0) and (t + b) or (l + r))
                 ox = PP.SnapForES(ptRight and r or -l, rowES)
                 oy = PP.SnapForES(ptTop and t or -b, rowES)
             end
@@ -1192,7 +1257,11 @@ local function LayoutIndicatorFrames(minimap, p, circleMode)
                 EBS._ArcPoint(btn, minimap, arcR, arcT, rowES)
                 arcT = arcT + arcDir * (adv + arcGap) / arcR
             else
-                btn:SetPoint(rowMode.point, rowAnchor, rowMode.rel, rowX + ox, rowY + oy)
+                if rowWrap then
+                    rowX, rowY = rowWrap(rowX, rowY, adv, ringGap + rowGap,
+                        math.floor(cross / rowPx + 0.001) * rowPx)
+                end
+                btn:SetPoint(rowMode.point, rowAnchor, rowMode.rel, (rowX + ox) / s, (rowY + oy) / s)
                 rowX = rowX + adv * rowMode.dirX
                 rowY = rowY + adv * rowMode.dirY
             end

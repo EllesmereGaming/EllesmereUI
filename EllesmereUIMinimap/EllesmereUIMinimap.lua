@@ -136,6 +136,7 @@ local defaults = {
             btnRowPosition       = "blUp",   -- blUp = original corner + direction
             btnRowSpacing        = 0,
             btnRowDistance       = 0,
+            btnRowWrap           = false,    -- Wrap Buttons: a row longer than the map's edge starts a new row
             flyoutGrowDir        = "auto",   -- Grow Tooltip/Popup: auto/up/down/left/right
             flyoutAsList         = false,    -- flyout as a one-column list with button names
             elementRowPosition   = "tlDown", -- tlDown = original corner + direction
