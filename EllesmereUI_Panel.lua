@@ -5205,6 +5205,7 @@ do
         EllesmereUIQuestTracker = true,
         EllesmereUIMinimap = true,
         EllesmereUIChat = true,
+        EllesmereUIMessaging = true,
         EllesmereUIDamageMeters = true,
         EllesmereUIBags = true,
         EllesmereUIDataBars = true,
