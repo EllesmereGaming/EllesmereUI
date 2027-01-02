@@ -1613,6 +1613,50 @@ function ns.SetNestByExpansion(key, v)
     ns.RepaintShared()
 end
 
+-- Group by Item Property, a key's own choice: a property, "none", or nil for Default
+function ns.ItemPropertyChoice(key)
+    local o = BP().bagItemPropertyOverride
+    return o and ns.ItemPropertyMode(o[key])
+end
+
+function ns.SetItemProperty(key, v)
+    ns.SetKeyed("bagItemPropertyOverride", key, v)
+    ns.RepaintShared()
+end
+
+-- What splits a section inside its expansions: "slot", an item property, or nil.
+-- The nearest choice wins (the category's own, its group's, then All Items'),
+-- and on All Items the equip slots keep the gear they reach. Arguments as
+-- ns.GroupByGearSlot's
+function ns.InnerGroupBy(cat, group, inherited)
+    local slot = ns.GroupByGearSlot(cat, group, inherited) and "slot" or nil
+    if cat and cat.setAnchor then
+        cat = cat.setAnchor
+        group = group or cat.groupName
+    end
+    local function At(key)
+        local v = ns.ItemPropertyChoice(key)
+        if v and v ~= "none" then return v end
+        if slot and ns.GearSlotChoice(key) then return slot end
+        if v then return slot or "none" end
+    end
+    local v = cat and not inherited and At(cat._defaultName)
+    if not v and group then v = At("group:" .. group) end
+    if not v then v = slot or ns.ItemPropertyMode(BP().bagItemProperty) end
+    return v ~= "none" and v or nil
+end
+
+-- the same for a category in its group's own view, where All Items' equip
+-- slots reach it only as they reach the whole group
+function ns.MemberGroupBy(cat, group)
+    cat = cat and (cat.setAnchor or cat)
+    local key = cat and cat._defaultName
+    if key and ns.GearSlotChoice(key) == nil and not ns.ItemPropertyChoice(key) then
+        return ns.InnerGroupBy(nil, group)
+    end
+    return ns.InnerGroupBy(cat, group)
+end
+
 -- whether All Bags shows a group's categories as sub-sections: its own choice,
 -- saved by its name (bagSplitGroupOverride), else Group by Category
 function ns.SplitGroup(group)

@@ -115,6 +115,7 @@ local BAGS_DEFAULTS = {
         bankListView          = false,  -- reload to apply
         bankCompactView       = false,  -- reload to apply; bankListView wins when both are set
         bagArmoryGroupBySlot  = false,
+        bagItemProperty       = "none",  -- Group By Item Property: "itemtype", "armortype", "quality", "track" (retail) or "none"
         bagCompactSubSections = false,       -- Compact Sub-Sections (ns.GetCompactSubSections)
         bagCompactArmorySlotGroups = false,  -- the same for equip slots alone
         bagFillRowPads        = true,   -- Fill Rows With Empty Slots

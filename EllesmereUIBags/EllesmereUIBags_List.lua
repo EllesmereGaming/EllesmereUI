@@ -170,6 +170,8 @@ local function SubCompare(a, b)
     if a.label == "" then return b.label ~= "" end
     if b.label == "" then return false end
     if a.order or b.order then
+        -- item types have no order: only their Other does, and it goes last
+        if a.order == ns.PROP_LAST or b.order == ns.PROP_LAST then return b.order == ns.PROP_LAST and a.order ~= ns.PROP_LAST end
         if not (a.order and b.order) then return a.order ~= nil end
         if a.order ~= b.order then return a.order < b.order end
     end
@@ -1028,13 +1030,13 @@ function ns.RenderListView(win, items, opts)
     -- nothing there (no Pinned or Recent sections on that tab)
     local mainLoop = not (opts.recentOnly and recentItems and not pinnedSet)
     if mainLoop and not slotView then items = ns.MergeDuplicates(items) end
-    -- Group by Gear Slot: a category's sub-sections are equip slots,
-    -- in place of Split by Type
-    local bySlot = {}  -- [category index] = whether it is on
-    local function BySlot(ci, cat)
+    -- Group by Gear Slot or Item Property: a category's sub-sections are its
+    -- groups, in place of Split by Type
+    local inner = {}  -- [category index] = ns.InnerGroupBy, or false
+    local function Inner(ci, cat)
         if slotView then return false end
-        local v = bySlot[ci]
-        if v == nil then v = ns.GroupByGearSlot(cat, cat.groupName); bySlot[ci] = v end
+        local v = inner[ci]
+        if v == nil then v = ns.InnerGroupBy(cat, cat.groupName) or false; inner[ci] = v end
         return v
     end
     for _, d in ipairs(mainLoop and items or _emptyP) do
@@ -1083,9 +1085,9 @@ function ns.RenderListView(win, items, opts)
                 local key = (junkOn and cat.isJunk or (not junkOn and d._lvQuality == 0)) and "junk" or ci
                 if key == "junk" then
                     Add(key, "", d)
-                elseif BySlot(ci, cat) then
-                    local sk, label = ns.GetArmorySlotBucket(d)
-                    Add(key, label, d, sk)
+                elseif Inner(ci, cat) then
+                    local sk, label = ns.InnerBucket(Inner(ci, cat), d)
+                    Add(key, label, d, tonumber(sk))
                 else
                     Add(key, d._lvSub, d)
                 end
@@ -1176,7 +1178,7 @@ function ns.RenderListView(win, items, opts)
         for _, sl in ipairs(b.subList) do
             if collapsed then break end
             local subCollapsed
-            if sl.label ~= "" then
+            if sl.label ~= "" and not (#b.subList == 1 and sl.order == ns.PROP_LAST) then
                 h, subCollapsed = PlaceSection(secKey .. "/" .. sl.label, sl.label, "(" .. #sl .. ")", x, y, rowW, true)
                 y = y - h
             end
