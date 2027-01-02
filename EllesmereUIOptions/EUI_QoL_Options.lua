@@ -2065,10 +2065,66 @@ initFrame:SetScript("OnEvent", function(self)
                     gap = 9, disabled = sidebarsOff, disabledTooltip = "Transparent World Map Sidebars",
                 })
             end
-        elseif restedShown then
-            local resRow
-            resRow, h = W:DualRow(parent, y, resCfg, EllesmereUI.BlankRowCfg());  y = y - h
-            BuildResCog(resRow._leftRegion)
+        end
+
+        -- Release Spirit Key (EllesmereUIQoL_ReleaseKey.lua): a row of its own,
+        -- after Auto-Accept Resurrection on WoW Forever.
+        do
+            local function ApplyReleaseKey()
+                if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
+            end
+            local releaseCfg = { type="dropdown", text="Release Spirit Key",
+                tooltip="Release Spirit can only be clicked while you hold this key. Battle resurrections, Soulstones and Reincarnation work as usual.",
+                values={ NONE = "None", SHIFT = "Shift", CTRL = "Ctrl", ALT = "Alt" },
+                order={ "NONE", "SHIFT", "CTRL", "ALT" },
+                getValue=function() return EllesmereUIDB and EllesmereUIDB.releaseKey or "NONE" end,
+                setValue=function(v)
+                    if not EllesmereUIDB then EllesmereUIDB = {} end
+                    EllesmereUIDB.releaseKey = v ~= "NONE" and v or nil
+                    ApplyReleaseKey()
+                    EllesmereUI:RefreshPage()
+                end }
+            local ownRow = not (EllesmereUI.IS_FOREVER and restedShown)
+            local releaseRow
+            releaseRow, h = W:DualRow(parent, y, ownRow and releaseCfg or resCfg,
+                ownRow and EllesmereUI.BlankRowCfg() or releaseCfg);  y = y - h
+            if not ownRow then BuildResCog(releaseRow._leftRegion) end
+            local function releaseOff() return not (EllesmereUIDB and EllesmereUIDB.releaseKey) end
+            local function Where(label, key, default, tooltip)
+                return { type="toggle", label=label, tooltip=tooltip,
+                    get=function()
+                        local v = EllesmereUIDB and EllesmereUIDB[key]
+                        if v == nil then return default end
+                        return v
+                    end,
+                    set=function(v)
+                        if not EllesmereUIDB then EllesmereUIDB = {} end
+                        EllesmereUIDB[key] = v
+                        ApplyReleaseKey()
+                    end }
+            end
+            local releaseRgn = ownRow and releaseRow._leftRegion or releaseRow._rightRegion
+            EllesmereUI.BuildInlineCog(releaseRgn, {
+                title = "Release Spirit Key",
+                rows = {
+                    Where("In Raids", "releaseKeyRaid", true),
+                    Where("In Dungeons", "releaseKeyDungeon", true),
+                    Where("Everywhere Else", "releaseKeyElsewhere", false, "Never in arenas and battlegrounds."),
+                },
+                gap = 9,
+                disabled = releaseOff,
+                disabledTooltip = "Release Spirit Key",
+            })
+            EllesmereUI.BuildInlineSwatches(releaseRgn, { {
+                tooltip = "Button Color",
+                disabled = releaseOff,
+                disabledTooltip = "Release Spirit Key",
+                getValue = function() return EllesmereUI._releaseKeyColor() end,
+                setValue = function(r, g, b)
+                    EllesmereUIDB.releaseKeyColor = { r = r, g = g, b = b }
+                    ApplyReleaseKey()
+                end,
+            } })
         end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -2932,6 +2988,11 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.dialogKeysPopupTypes = nil
                 EllesmereUIDB.dialogKeysDeathPopups = nil
                 EllesmereUIDB.dialogKeysCraft = nil
+                EllesmereUIDB.releaseKey = nil
+                EllesmereUIDB.releaseKeyRaid = nil
+                EllesmereUIDB.releaseKeyDungeon = nil
+                EllesmereUIDB.releaseKeyElsewhere = nil
+                EllesmereUIDB.releaseKeyColor = nil
                 EllesmereUIDB.skipCinematics = false
                 EllesmereUIDB.skipCinematicsAuto = false
                 EllesmereUIDB.autoFillDelete = false
@@ -3149,6 +3210,7 @@ initFrame:SetScript("OnEvent", function(self)
             if EllesmereUI._applyQuickLoot then EllesmereUI._applyQuickLoot() end
             if EllesmereUI._applyAutoGossip then EllesmereUI._applyAutoGossip() end
             if EllesmereUI._applyDialogKeys then EllesmereUI._applyDialogKeys() end
+            if EllesmereUI._applyReleaseKey then EllesmereUI._applyReleaseKey() end
             if EllesmereUI._applyInstanceResetAnnounce then EllesmereUI._applyInstanceResetAnnounce() end
             if EllesmereUI._applyKeystoneGroupButtons then EllesmereUI._applyKeystoneGroupButtons() end
             if EllesmereUI._applyAutoOpenContainers then EllesmereUI._applyAutoOpenContainers() end

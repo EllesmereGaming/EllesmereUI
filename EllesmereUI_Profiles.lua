@@ -3409,6 +3409,7 @@ do
         "autoGossipDisableInstance", "autoGossipIgnoreTrivial",
         "dialogKeys", "dialogKeysKey", "dialogKeysNumbers", "dialogKeysPopups", "dialogKeysPopupTypes",
         "dialogKeysDeathPopups", "dialogKeysCraft",
+        "releaseKey", "releaseKeyRaid", "releaseKeyDungeon", "releaseKeyElsewhere", "releaseKeyColor",
         "skipCinematics", "skipCinematicsAuto", "autoFillDelete", "autoInsertKeystone",
         "keystoneGroupButtons", "instanceResetAnnounce", "instanceResetAnnounceMsg",
         "quickSignup", "persistSignupNote", "ahCurrentExpansion",

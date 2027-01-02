@@ -32,6 +32,7 @@ EllesmereUIQoL_SelfCombatText.lua
 EllesmereUIQoL_Alerts.lua
 EllesmereUIQoL_UpgradeTooltip.lua
 EllesmereUIQoL_DialogKeys.lua
+EllesmereUIQoL_ReleaseKey.lua
 EllesmereUIQoL_KnownItems.lua
 EllesmereUIQoL_LevelUp.lua
 EUI_UpgradeCalc.lua
