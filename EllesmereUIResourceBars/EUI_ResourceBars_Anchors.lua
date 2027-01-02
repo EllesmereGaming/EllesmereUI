@@ -213,6 +213,10 @@ local function RegisterUnlockElements()
                 local w, h = OrientedSize(s.width, s.height, ori)
                 return ns.ERB_ClassicMatchPad(w, h, IsVerticalOrientation(ori), ns.ERB_BarFrameK(s))
             end,
+            getOutset = function()
+                local s, g = SS(), ERB.db.profile.general
+                return ns.ERB_BarOutset(IsVerticalOrientation(s.orientation or (g and g.orientation) or "HORIZONTAL"))
+            end,
             setWidth = function(_, w)
                 local s, g = SS(), ERB.db.profile.general
                 if IsVerticalOrientation(s.orientation or (g and g.orientation)) then
@@ -269,6 +273,10 @@ local function RegisterUnlockElements()
                 if style == "blizzard" then return ns.ERB_BlizzMatchPad(IsVerticalOrientation(ori)) end
                 local w, h = OrientedSize(s.width or 214, s.height or 14, ori)
                 return ns.ERB_ClassicMatchPad(w, h, IsVerticalOrientation(ori), ns.ERB_BarFrameK(s))
+            end,
+            getOutset = function()
+                local s, g = SS(), ERB.db.profile.general
+                return ns.ERB_BarOutset(IsVerticalOrientation(s.orientation or (g and g.orientation) or "HORIZONTAL"))
             end,
             -- WoW Forever druid: the mover wraps the Mana Bar while Shapeshifted
             -- shown below the bar (EUI_ResourceBars_ForeverDruidMana.lua); nil
@@ -343,6 +351,10 @@ local function RegisterUnlockElements()
                 if style == "blizzard" then return ns.ERB_BlizzMatchPad(vertical) end
                 local w, h = OrientedSize(s.pipWidth, s.pipHeight, vertical and "VERTICAL_UP" or "HORIZONTAL")
                 return ns.ERB_ClassicMatchPad(w, h, vertical, ns.ERB_BarFrameK(s))
+            end,
+            getOutset = function()
+                if ns._erbArtOn then return nil end
+                return ns.ERB_BarOutset((SS().pipOrientation or "HORIZONTAL") ~= "HORIZONTAL")
             end,
             setWidth = function(_, w)
                 local s = SS()
@@ -427,6 +439,15 @@ local function RegisterUnlockElements()
                 end
                 if cs == "eui" then return ns.ERB_EuiBorderPad(S()) end
                 return nil
+            end,
+            -- Blizzard Style: the stock frame's 2px, none where the icon or the
+            -- text box (getBottomExtra) already covers that side.
+            getOutset = function()
+                if ns.ERB_CastStyle() ~= "blizzard" or not ns.ERB_BlizzAtlas("frame") then return nil end
+                local cb = S()
+                local icon = ns.ERB_CastIconW(cb) > 0
+                return (icon and not cb.iconOnRight) and 0 or 2, (icon and cb.iconOnRight) and 0 or 2, 2,
+                    (cb.showSpellText and ns.ERB_BlizzAtlas("textbox")) and 0 or 2
             end,
             -- Blizzard Style: the stock text box (and the icon spanning it)
             -- hang 13px below the bar; the mover wraps them. Classic WoW UI

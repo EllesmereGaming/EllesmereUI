@@ -3176,6 +3176,8 @@ EllesmereUI._IS_STANDALONE  = IS_STANDALONE
 --    getInsets  (function(key) -> l, r, t, b)  visual insets from the frame's
 --               box to the rect the mover outlines (Blizzard Style unit frames;
 --               negative reaches outside it: the minimap's square frame)
+--    getOutset  (function(key) -> l, r, t, b)  how far a stock frame draws past
+--               the rect; for the outline, snapping and new side picks only
 --    detachedMover (boolean) the frame refuses dependents (it carries a
 --               forbidden layout aspect), so the mover takes its screen spot by
 --               absolute anchor instead of anchoring to it
@@ -3246,6 +3248,7 @@ function EllesmereUI.MakeUnlockElement(opts)
         subtitle          = opts.subtitle,
         getBottomExtra    = opts.getBottomExtra,
         getInsets         = opts.getInsets,
+        getOutset         = opts.getOutset,
         -- getMatchPad: function(key) -> padW, padH the element draws OUTSIDE its
         -- own rect (chrome such as a classic resource bar's frame); width/height
         -- matching adds it on the target side and takes it off the source side so
