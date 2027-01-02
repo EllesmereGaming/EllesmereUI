@@ -112,6 +112,7 @@ local function LayoutIcons()
         if not g.pt or not _B.icons then return end
         if db and CursorAttachActive(db.profile.display) and cursorAnchor then return end
         local i = g.fixed
+        wipe(_layoutScratch)
         for _, id in ipairs(_B.ALL or {}) do
             local f = _B.iconState and _B.iconState[id] and _B.icons[id]
             if f then
@@ -120,8 +121,10 @@ local function LayoutIcons()
                 f:SetAlpha(g.alpha)
                 f:ClearAllPoints()
                 f:SetPoint(g.pt, iconAnchor, g.pt, g.startX + (i - 1) * (g.sz + g.spacing), g.yOff)
+                _layoutScratch[#_layoutScratch + 1] = f
             end
         end
+        EABR.FitRowNames(_layoutScratch, g.sz + g.spacing, db.profile.display)
         return
     end
     -- Merges beacon icons into the layout (one continuous row); beacon logic itself is untouched, just included here for positioning.
@@ -176,6 +179,7 @@ local function LayoutIcons()
         btn:ClearAllPoints()
         btn:SetPoint(pt, iconAnchor, pt, startX + (i-1)*(sz+spacing), yOff)
     end
+    EABR.FitRowNames(allIcons, sz + spacing, p)
     -- Size the anchor to the row so the unlock mode overlay covers it.
     ResizeAnchorCentered(totalW, iconH + textH)
 end

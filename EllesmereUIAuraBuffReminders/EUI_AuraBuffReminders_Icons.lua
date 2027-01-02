@@ -367,6 +367,34 @@ function EABR.GetIconTextOverlay(f)
     return overlay
 end
 
+-- A hidden name takes no room, nor does one whose width cannot be read.
+-- The game's width includes padding, so names that just fit still show a gap.
+local function NameWidth(f)
+    local w = f._text:IsShown() and f._text:GetUnboundedStringWidth() or 0
+    return I.isSecret(w) and 0 or w
+end
+
+-- A name that would touch its neighbour's is held to its own slot: it wraps
+-- (two lines unless lines says more), or is cut when it sits on the icon.
+function EABR.FitRowNames(row, pitch, p, lines)
+    if not p.showText then return end
+    local anchor = p.textAnchor
+    local beside = anchor == "LEFT" or anchor == "RIGHT"
+    for i, f in ipairs(row) do
+        local w, fit = NameWidth(f), false
+        if w > pitch and not beside then
+            local prev, nxt = row[i - 1], row[i + 1]
+            fit = (prev and w + NameWidth(prev) > 2 * pitch)
+                or (nxt and w + NameWidth(nxt) > 2 * pitch)
+        end
+        f._text:SetWidth(fit and pitch or 0)
+        if fit then
+            f._text:SetWordWrap(anchor ~= "CENTER")
+            f._text:SetMaxLines(lines or 2)
+        end
+    end
+end
+
 local function BuildCombatIcon(name)
     local f = CreateFrame("Frame", name, combatAnchor)
     f:SetSize(ICON_SIZE, ICON_SIZE)
@@ -570,6 +598,8 @@ local function PaintHunterTargetIcon(f, entry)
     s.scale = scale
 end
 
+local _nameRow = {}  -- LayoutCombatIcons' scratch list, reused
+
 -- Left-aligned from the anchor's left edge; Grow Left right-aligns from its
 -- right edge instead. Slot 0 is reserved while the provider secure button is
 -- shown, and stays reserved after a mid-combat hide until the OOC park -- its
@@ -600,6 +630,10 @@ local function LayoutCombatIcons()
         f:SetPoint(pt, combatAnchor, pt, xOff + (i-1)*(sz+spacing), 0)
         if f._hunterTracking then PaintHunterTargetIcon(f, f._hunterTracking) end
     end
+    wipe(_nameRow)
+    if EABR._providerCastVisible then _nameRow[1] = EABR._providerCastBtn end
+    for _, f in ipairs(combatActiveIcons) do _nameRow[#_nameRow + 1] = f end
+    EABR.FitRowNames(_nameRow, sz + spacing, p)
 end
 
 -------------------------------------------------------------------------------
@@ -711,6 +745,7 @@ local function LayoutCursorIcons()
         f:ClearAllPoints()
         f:SetPoint("CENTER", cursorAnchor, "CENTER", startX + (i-1)*(sz+spacing), 0)
     end
+    EABR.FitRowNames(cursorActiveIcons, sz + spacing, p)
 end
 
 -------------------------------------------------------------------------------

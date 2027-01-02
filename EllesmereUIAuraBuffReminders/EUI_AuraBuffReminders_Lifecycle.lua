@@ -181,6 +181,7 @@ function EABR:OnEnable()
     _G._EABR_RequestRefresh = RequestRefresh
     _G._EABR_OnTaxi = I.OnTaxi
     _G._EABR_ApplyIconBorder = EABR.ApplyIconBorder
+    _G._EABR_FitRowNames = EABR.FitRowNames
     _G._EABR_ApplyAllIconBorders = EABR.ApplyAllIconBorders
     _G._EABR_HideAllIcons = HideAllIcons
     _G._EABR_GLOW_VIEW = GLOW_VIEW
