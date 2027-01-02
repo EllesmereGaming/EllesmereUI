@@ -1305,7 +1305,8 @@ local function ReflowGroup(tbb, gid, bars)
     if not anchorIdx then return end
 
     local growDir = (GroupGrowOf(tbb, gid) or "DOWN"):upper()
-    local spacing = GroupSpacingOf(tbb, gid) or 2
+    -- Whole pixels, so every bar after the first stays on the grid too.
+    local spacing = EllesmereUI.PP.Snap(GroupSpacingOf(tbb, gid) or 2)
 
     -- Collect this group's enabled + visible bars in saved hierarchy order. A bar with
     -- hideWhenInactive=false is visible so it keeps its slot (shows inactive bars). Entry

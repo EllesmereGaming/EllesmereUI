@@ -186,7 +186,8 @@ function ns.BuildTrackedBuffBars()
             if prevInGroup then
                 -- Grouped: position relative to the previous member
                 local growDir = (GroupGrowOf(tbb, gid) or "DOWN"):upper()
-                local spacing = GroupSpacingOf(tbb, gid) or 2
+                -- Whole pixels, so every bar after the first stays on the grid too.
+                local spacing = EllesmereUI.PP.Snap(GroupSpacingOf(tbb, gid) or 2)
                 bar:ClearAllPoints()
                 if growDir == "UP" then
                     bar:SetPoint("BOTTOM", prevInGroup, "TOP", 0, spacing)
@@ -220,19 +221,24 @@ function ns.BuildTrackedBuffBars()
                     pos = _tbbPos[posKey]
                     unlockKey = "TBB_" .. posKey
                 end
-                if pos and pos.point then
-                    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
-                    if not anchored or not bar:GetLeft() then
-                        bar:ClearAllPoints()
+                local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
+                if not anchored or not bar:GetLeft() then
+                    local point, relPoint = "CENTER", "CENTER"
+                    local x, y = 0, 200 - (i - 1) * ((cfg.height or 24) + 4)
+                    if pos and pos.point then
+                        point, relPoint = pos.point, pos.relPoint or pos.point
+                        x, y = pos.x or 0, pos.y or 0
                         if pos.scale then pcall(function() bar:SetScale(pos.scale) end) end
-                        bar:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
                     end
-                else
-                    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
-                    if not anchored or not bar:GetLeft() then
-                        bar:ClearAllPoints()
-                        bar:SetPoint("CENTER", UIParent, "CENTER", 0, 200 - (i - 1) * ((cfg.height or 24) + 4))
+                    -- An odd pixel size needs a half-pixel center, or its edges
+                    -- fall between pixels and the fill spills past the border.
+                    if point == "CENTER" and relPoint == "CENTER" then
+                        local PP, es = EllesmereUI.PP, bar:GetEffectiveScale()
+                        x = PP.SnapCenterForDim(x, bar:GetWidth(), es)
+                        y = PP.SnapCenterForDim(y, bar:GetHeight(), es)
                     end
+                    bar:ClearAllPoints()
+                    bar:SetPoint(point, UIParent, relPoint, x, y)
                 end
             end
 
