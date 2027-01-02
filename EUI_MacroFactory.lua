@@ -687,6 +687,29 @@ local function HasFreeMacroSlot()
     return false
 end
 
+-- The Focus Marker window (Mythic+ Tools): the Set Focus macro's marker (1-8)
+-- and whether Auto Mark is on, and a move to another marker. setUp: turns Auto
+-- Mark on, and makes the macro where there is none.
+function EllesmereUI.GetFocusMacroMarker()
+    local db = GetMacroDB("EUI_Focus")
+    return FOCUS_MARK_COORDS[db.markIcon] and db.markIcon or FOCUS_DEFAULT_MARK, db.autoMark == true
+end
+
+function EllesmereUI.SetFocusMacroMarker(mark, setUp)
+    local def
+    for i = 1, #GENERAL_DEFS do
+        if GENERAL_DEFS[i].name == "EUI_Focus" then def = GENERAL_DEFS[i] end
+    end
+    local db = GetMacroDB(def.name)
+    db.markIcon = mark
+    if setUp then db.autoMark = true end
+    if GetMacroIndexByName(def.name) ~= 0 then
+        UpdateMacro(def, db)
+    elseif setUp and not InCombatLockdown() and HasFreeMacroSlot() then
+        CreateMacro(def.name, ResolveMacroIcon(def), BuildMacroBody(def, db), nil)
+    end
+end
+
 function EllesmereUI.BuildMacroFactory(parent, startY, PP)
     -- The options frame pool: this file is resident, and the options addon
     -- (whose Quality of Life page is the only caller of this builder) fills

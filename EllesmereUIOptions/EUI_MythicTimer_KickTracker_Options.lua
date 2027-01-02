@@ -53,6 +53,7 @@ local function Off() return not On() end
 local function PlatesOn() return On() and Get("showPlates", true) ~= false end
 local function PlatesOff() return not PlatesOn() end
 local REQ_PLATES = "Show on Nameplates"
+local function AnnounceOff() return Off() or (tonumber(Get("focusMarker", 0)) or 0) == 0 end
 local function BarsOn() return On() and Get("showBars", true) ~= false end
 local function BarsOff() return not BarsOn() end
 local REQ_BARS = "Show Bars"
@@ -283,11 +284,30 @@ ns._KT_BuildPage = function(pageName, parent, yOffset)
           disabled=Off, disabledTooltip=REQ,
           values=MarkerValues(), order=MARKER_ORDER,
           getValue=function() return tostring(Get("focusMarker", 0)) end,
-          setValue=function(v) Set("focusMarker", tonumber(v) or 0) end },
+          setValue=function(v)
+              local marker = tonumber(v) or 0
+              Set("focusMarker", marker)
+              if marker > 0 and Get("macroMarker", false) then EllesmereUI.SetFocusMacroMarker(marker) end
+              EllesmereUI:RefreshPage()
+          end },
         { type="labeledButton", text="Edit Announce Text", buttonText="Edit", width=90,
           tooltip="Use {marker} where your raid marker goes.",
           disabled=Off, disabledTooltip=REQ,
           onClick=EditAnnounceText });  y = y - h
+    EllesmereUI.BuildInlineCog(row._leftRegion, { tip = "Announce Settings",
+        title = "Focus Announce",
+        disabled = AnnounceOff, disabledTooltip = "Focus Announce",
+        rows = {
+            { type="toggle", label="Marker Clash Popup",
+              tooltip="Offers a free marker when someone announces yours at a ready check.",
+              get=function() return Get("clashPopup", false) == true end,
+              set=function(v) Set("clashPopup", v and true or false) end },
+            { type="toggle", label="Update Focus Macro",
+              tooltip="A new Focus Announce marker also changes the Set Focus macro's.",
+              get=function() return Get("macroMarker", false) == true end,
+              set=function(v) Set("macroMarker", v and true or false) end },
+        },
+    })
     -- The red warning on the dropdown while the nameplate icons are on with
     -- no marker set (the standard empty-selection warning), with a dismiss
     -- button beside it that waves it off for good, account-wide.
