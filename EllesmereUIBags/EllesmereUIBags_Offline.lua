@@ -38,6 +38,8 @@ end
 -- Syndicator is loaded (the option is greyed out without it)
 function Offline.Available() return API() ~= nil end
 function Offline.Enabled() return Acct().bagOfflineBank == true and API() ~= nil end
+-- whether the bags sidebar's Bank opens the bank window (bagOfflineBankWindow)
+function Offline.BankInWindow() return Offline.Enabled() and Acct().bagOfflineBankWindow == true end
 local function Ready()
     local api = API()
     return api and api.IsReady and api.IsReady() or false
@@ -328,7 +330,7 @@ function Offline.Sync()
     if not on then wipe(chars); wipe(stale); warbandStale = true end
 end
 
--- an options toggle (bagOfflineBank)
+-- an options toggle (bagOfflineBank, bagOfflineBankWindow)
 function Offline.Set(key, on)
     if not _G.EllesmereUIDB then return end
     _G.EllesmereUIDB[key] = on and true or nil

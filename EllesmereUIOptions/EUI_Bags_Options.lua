@@ -545,6 +545,20 @@ initFrame:SetScript("OnEvent", function(self)
                 })
             end
 
+            if Offline then
+                EllesmereUI.BuildInlineCog(slotRgn["Offline (Alt) Bags & Bank"], {
+                    disabled = function() return not Offline.Enabled() end,
+                    disabledTooltip = "Offline (Alt) Bags & Bank",
+                    title = "Offline Bags & Bank Options",
+                    rows = {
+                        { type="toggle", label="Open Bank in Bank Window",
+                          tooltip="Bank in the bags sidebar opens the saved bank in the bank window, beside the bags.",
+                          get=function() return EllesmereUIDB ~= nil and EllesmereUIDB.bagOfflineBankWindow == true end,
+                          set=function(v) Offline.Set("bagOfflineBankWindow", v) end },
+                    },
+                })
+            end
+
             -- Inline cog on Auto-Size to Fit: Shrink (follow the active tab down
             -- while open), Fit Items Only (the category list sets no height) and
             -- Max Height, the height cap as a share of the screen.
@@ -1303,6 +1317,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUI.ClearCharField("bagCurrency")
                 -- syndicator compatibility (bagTooltipCounts: the old tooltip item counts)
                 EllesmereUIDB.bagOfflineBank = nil
+                EllesmereUIDB.bagOfflineBankWindow = nil
                 EllesmereUIDB.bagTooltipCounts = nil
                 -- auto deposit/withdraw
                 EllesmereUIDB.bagAutoGold = nil
