@@ -133,7 +133,6 @@ local function RuneChip(i)
     local chip = runeChips[i]
     if chip then return chip end
     chip = CreateFrame("Frame", nil, picker)
-    chip._runeChip = true
     chip:SetFrameLevel(picker:GetFrameLevel() + 10) -- above the table's rows
     chip.border = chip:CreateTexture(nil, "BACKGROUND")
     chip.border:SetPoint("TOPLEFT", -1, 1)
