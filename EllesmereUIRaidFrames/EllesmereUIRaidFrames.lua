@@ -657,6 +657,7 @@ local defaults = {
         leaderIconSize   = 14,
         leaderIconOffsetX  = 0,
         leaderIconOffsetY  = 0,
+        leaderIconRoleSpot = false,  -- the crown takes the role icon spot on frames showing no role icon
         -- Combat icon: shown on members who are in combat (M+ skip awareness)
         showCombatIndicator = false,
         combatIndicatorStyle = "standard",   -- standard/class/combat0..5 (none handled by showCombatIndicator)

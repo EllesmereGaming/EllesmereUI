@@ -342,16 +342,48 @@ local function UpdateRoleIconShown(d, s, unit)
     end
 end
 
--- Attach Role Icons: the name only makes room on frames whose icon shows (a secret
--- role's Blizzard-painted icon counts as shown).
+-- A secret role's Blizzard-painted icon counts as shown.
+local function RoleIconShown(d)
+    if d.roleIcon:IsShown() then return true end
+    local sec = d.roleIconSecret
+    local secShown = sec and sec:IsShown()
+    return issecretvalue(secShown) or secShown or false
+end
+
+-- Leader icon anchor, shared by the reload passes. "Use Role Icon Spot": while the
+-- frame shows no role icon the crown sits on it (a hidden role icon keeps its anchor).
+ns.RF_AnchorLeaderIcon = function(d, s)
+    local li = d.leaderIcon
+    if not li then return end
+    local onRole = (s.leaderIconRoleSpot and d.roleIcon and not RoleIconShown(d)) or false
+    d._leaderOnRole = onRole
+    if onRole then
+        li:ClearAllPoints()
+        li:SetPoint("CENTER", d.roleIcon, "CENTER", 0, 0)
+    elseif d.kitG then
+        ns.RF_KitLeader(d, s)
+    else
+        li:ClearAllPoints()
+        local pos = (s.leaderIconPosition or "top"):upper()
+        li:SetPoint(pos, ns.RF_AnchorHost(d.health, s), pos, s.leaderIconOffsetX or 0, s.leaderIconOffsetY or 0)
+    end
+end
+
+-- Re-anchors only when the role icon's shown state flipped the answer.
+local function SyncLeaderSpot(d, s)
+    if not (s.leaderIconRoleSpot or d._leaderOnRole) or not d.leaderIcon then return end
+    local onRole = (s.leaderIconRoleSpot and not RoleIconShown(d)) or false
+    if d._leaderOnRole ~= onRole then ns.RF_AnchorLeaderIcon(d, s) end
+end
+
+-- Attach Role Icons: the name only makes room on frames whose icon shows.
 ns._UpdateRoleIcon = function(d, s, unit)
     if not d.roleIcon then return end
     UpdateRoleIconShown(d, s, unit)
+    SyncLeaderSpot(d, s)
     local tnb = d.topNameBar
     if not (s.roleIconOnNameBar and tnb and d.topNameBarText) then return end
-    local sec = d.roleIconSecret
-    local secShown = sec and sec:IsShown()
-    local has = d.roleIcon:IsShown() or issecretvalue(secShown) or secShown or false
+    local has = RoleIconShown(d)
     if tnb._euiRoleIcon ~= has then
         tnb._euiRoleIcon = has
         ns.RF_PlaceTopNameText(d.topNameBarText, tnb, s)
