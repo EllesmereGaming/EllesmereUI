@@ -2210,11 +2210,11 @@ end
 --  with click-casting off) with the standard enter/leave bodies plus:
 --   * an enter-time unit sync -- the engine's mouseover reads the frame's own
 --     "unit" attribute, useparent-unit only serves the Lua action path; and
---   * the peek: if the tooltip modifier is already held on entry, the eater
---     hides itself so the hover falls through to the aura button beneath.
---  The "eui_tipmod" state driver on this header flips only the HOVERED eater
---  on a modifier edge (one macro-conditional check per press, nothing else)
---  and re-shows the peeked eater on release. wrappedFrames is set here first,
+--   * the peek: if the tooltip modifier is already held on entry, the unit
+--     button's eaters hide so the hover falls through to the aura buttons.
+--  The "eui_tipmod" state driver on this header lifts only the HOVERED unit's
+--  eaters on a modifier edge (one macro-conditional check per press, nothing
+--  else) and re-shows them on release. wrappedFrames is set here first,
 --  so DoRegisterFrame (click attributes when enabled) never wraps them twice.
 -------------------------------------------------------------------------------
 local tipEaters = setmetatable({}, { __mode = "k" })
@@ -2232,12 +2232,11 @@ local TIP_ENTER_BODY = [[
     end
     control:RunFor(self, control:GetAttribute("eui_setup_onenter"))
     local k = control:GetAttribute("eui_tipmod_key")
-    if k and not eui_tippeeked
-       and ((k == "shift" and IsShiftKeyDown())
+    if k and ((k == "shift" and IsShiftKeyDown())
          or (k == "control" and IsControlKeyDown())
          or (k == "alt" and IsAltKeyDown())) then
-        eui_tippeeked = self
-        self:Hide()
+        eui_tiphost = p
+        control:RunAttribute("eui_tip_lift")
     end
 ]]
 local TIP_LEAVE_BODY = [[
@@ -2252,6 +2251,15 @@ local function WrapTipEater(frame)
     wrappedFrames[frame] = true
     header:WrapScript(frame, "OnEnter", TIP_ENTER_BODY)
     header:WrapScript(frame, "OnLeave", TIP_LEAVE_BODY)
+    header:SetFrameRef("eui_tipadd", frame)
+    header:Execute([[
+        local f = self:GetFrameRef("eui_tipadd")
+        local host = f:GetParent()
+        eui_tipsets = eui_tipsets or newtable()
+        local set = eui_tipsets[host] or newtable()
+        eui_tipsets[host] = set
+        set[#set + 1] = f
+    ]])
 end
 
 -- Runs before every registration sweep (init, enable, regen) so an eater is
@@ -2280,7 +2288,7 @@ function ns.CC_ReleaseTipEater(frame)
     header:SetFrameRef("eui_tipclear", frame)
     header:Execute([[
         local f = self:GetFrameRef("eui_tipclear")
-        if eui_tippeeked == f then eui_tippeeked = nil end
+        if eui_tippeeked then eui_tippeeked[f] = nil end
         if eui_hoverframe == f then eui_hoverframe = nil end
     ]])
 end
@@ -2293,19 +2301,35 @@ function ns.CC_SetTipModKey(key)
     header:SetAttribute("eui_tipmod_key", key)
     if not key then
         header:Execute([[
-            if eui_tippeeked then eui_tippeeked:Show(); eui_tippeeked = nil end
+            if eui_tippeeked then
+                for f in pairs(eui_tippeeked) do f:Show() end
+                eui_tippeeked = nil
+            end
         ]])
         return
     end
+    -- Lifts every eater of a unit button at once: one that gets the mouse because
+    -- another hid runs no secure OnEnter (no mouse motion), so it cannot lift itself.
+    header:SetAttribute("eui_tip_lift", [[
+        local set = eui_tiphost and eui_tipsets and eui_tipsets[eui_tiphost]
+        if not set then return end
+        eui_tippeeked = eui_tippeeked or newtable()
+        for i = 1, #set do
+            local f = set[i]
+            if f:IsShown() then
+                eui_tippeeked[f] = true
+                f:Hide()
+            end
+        end
+    ]])
     header:SetAttribute("_onstate-eui_tipmod", [[
         if newstate == "held" then
             local f = eui_hoverframe
-            if f and not eui_tippeeked and f:GetAttribute("eui_tipeater") then
-                eui_tippeeked = f
-                f:Hide()
-            end
+            if f and f:GetAttribute("eui_tipeater") then f = f:GetParent() end
+            eui_tiphost = f
+            self:RunAttribute("eui_tip_lift")
         elseif eui_tippeeked then
-            eui_tippeeked:Show()
+            for f in pairs(eui_tippeeked) do f:Show() end
             eui_tippeeked = nil
         end
     ]])
