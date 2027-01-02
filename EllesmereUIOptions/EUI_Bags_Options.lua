@@ -930,7 +930,7 @@ initFrame:SetScript("OnEvent", function(self)
                 -- the panel's sections and rows
                 "Customization", "Top Bar Icons", "Junk Icon", "Protected Items", "Quick Actions Icon", "Lock Item Positions", "Sort to Bottom",
                 "Categories", "Add Category", "Import Category", "Share...", "Turned Off Categories", "Hide Empty", "Hide 'Add Category' Tab",
-                "Money", "Gold Tracking and History", "Show Coins", "Free Slots", "Slot Count Format", "Show in Footer", "Currencies", "Add Currency",
+                "Money", "Gold Tracking and History", "Show Coins", "Free Slots", "Slot Count Format", "Show in Footer", "Show Bag Icons", "Currencies", "Add Currency",
                 -- its menus
                 "Group By", "Expansion", "Gear Slot", "Headers", "Position", "Counts", "Icons", "Layout", "Compact Sub-Sections",
                 "Fill Rows With Empty Slots", "Change Icon", "Duplicate", "Color", "Sort By", "Hide When Empty", "Show When Empty",
