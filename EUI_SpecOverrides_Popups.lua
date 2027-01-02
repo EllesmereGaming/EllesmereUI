@@ -229,7 +229,7 @@ local function LockTip(dm, lockKind, lockGid)
         or EllesmereUI.L("Overrides are locked: this page's custom Buff Manager is active.")
     local second
     if lockKind == "spec" then
-        second = EllesmereUI.L("Change your spec to edit base settings or other overrides.")
+        second = EllesmereUI.IS_FOREVER and EllesmereUI.L("Play another class to edit base settings or other overrides.") or EllesmereUI.L("Change your spec to edit base settings or other overrides.")
     elseif lockKind == "cond" then
         local ag, why = EllesmereUI.Conditions_ActiveGroup()
         local leave = ag and ag.id == lockGid and LOCK_LEAVE[why]
@@ -304,6 +304,15 @@ local nameIconPopup
 -- Name + icon popup chrome shared by spec groups and conditional groups: an
 -- icon grid built from defs, Create runs onCreate(p). Callers set the title,
 -- button label, name text and icon selection on every show.
+-- The action (110) and Cancel (80) with their gap of 8, centered as a pair of 198.
+local function PlaceButtons(p)
+    local left, right = EllesmereUI.PopupButtonOrder(p._cancelBtn, p._actionBtn)
+    left:ClearAllPoints()
+    right:ClearAllPoints()
+    left:SetPoint("BOTTOMLEFT", p, "BOTTOM", -99, 14)
+    right:SetPoint("LEFT", left, "RIGHT", 8, 0)
+end
+
 local function BuildNameIconPopup(defs, onCreate)
     -- Controller cursor: overlay parent (UIParent unless a controller cursor is loaded).
     local p = CreateFrame("Frame", nil, EllesmereUI.OverlayParent())
@@ -377,8 +386,6 @@ local function BuildNameIconPopup(defs, onCreate)
 
     local create = CreateFrame("Button", nil, p)
     create:SetSize(110, 28)
-    -- +44 centers the action+cancel pair (110 + 8 gap + 80 = 198 wide).
-    create:SetPoint("BOTTOM", p, "BOTTOM", 44, 14)
     local createBg = EllesmereUI.SolidTex(create, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
     createBg:SetAllPoints()
     local cbrd = EllesmereUI.MakeRoundedBorder(create, ACCENT_R, ACCENT_G, ACCENT_B, 0.5, createBg)
@@ -391,7 +398,7 @@ local function BuildNameIconPopup(defs, onCreate)
 
     local cancel = CreateFrame("Button", nil, p)
     cancel:SetSize(80, 28)
-    cancel:SetPoint("RIGHT", create, "LEFT", -8, 0)
+    p._cancelBtn, p._actionBtn = cancel, create
     local cancelBg = EllesmereUI.SolidTex(cancel, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
     cancelBg:SetAllPoints()
     local xbrd = EllesmereUI.MakeRoundedBorder(cancel, 1, 1, 1, 0.22, cancelBg)
@@ -475,7 +482,7 @@ local function ShowNameIconPopup(specIDs, editing)
     nameIconPopup._editing = editing
     nameIconPopup._title:SetText(editing
         and string.format(L("Edit Group: %s"), editing.name or "?")
-        or L("New Spec Group"))
+        or EllesmereUI.IS_FOREVER and EllesmereUI.L("New Class Group") or L("New Spec Group"))
     nameIconPopup._createLbl:SetText(editing and L("Save") or L("Create Group"))
     nameIconPopup._nameBox:SetText(editing and (editing.name or "") or "")
     nameIconPopup._selectedIcon = nil
@@ -494,6 +501,7 @@ local function ShowNameIconPopup(specIDs, editing)
             end
         end
     end
+    PlaceButtons(nameIconPopup)
     nameIconPopup:Show()
     -- Controller cursor: move it into the popup.
     EllesmereUI.PadFocus(nameIconPopup)
@@ -506,8 +514,8 @@ local function StartGroupCreation()
         db        = dummyDB,
         dbKey     = "_specOv",
         presetKey = "_specs",
-        title     = L("New Spec Group"),
-        subtitle  = L("Select the specs this group edits:"),
+        title     = EllesmereUI.IS_FOREVER and EllesmereUI.L("New Class Group") or L("New Spec Group"),
+        subtitle  = EllesmereUI.IS_FOREVER and EllesmereUI.L("Select the classes this group edits:") or L("Select the specs this group edits:"),
         buttonText = L("Next"),
         preCheckedSpecs = {},
         onConfirm = function(assignments)
@@ -714,7 +722,7 @@ local function BuildCardRow(parent, y, opts)
                     -- Owner-locked (another group provides this spec's unlock mode) has
                     -- its own text; non-membership gets the switch-spec hint.
                     tip = opts.unlockLockedTooltip
-                        or L("Switch to a spec in this group to customize its Unlock Mode")
+                        or EllesmereUI.IS_FOREVER and EllesmereUI.L("Play a class in this group to customize its Unlock Mode") or L("Switch to a spec in this group to customize its Unlock Mode")
                 end
                 EllesmereUI.ShowWidgetTooltip(self, tip)
             end
@@ -889,7 +897,7 @@ local function EditGroupSpecs(g)
         dbKey     = "_specOv",
         presetKey = "_specs",
         title     = string.format(L("Edit Group: %s"), g.name or "?"),
-        subtitle  = L("Select the specs this group edits:"),
+        subtitle  = EllesmereUI.IS_FOREVER and EllesmereUI.L("Select the classes this group edits:") or L("Select the specs this group edits:"),
         buttonText = L("Next"),
         preCheckedSpecs = preChecked,
         profileBound = true,
@@ -950,7 +958,7 @@ RefreshCardsPopup = function()
         name = L("Default Editing Mode"),
         active = not _editGroup and not Cond._edit,
         iconApply = function(tex) ApplyGroupIcon(tex, nil) end,
-        tooltip = L("Edit normally: changes apply to your current spec"),
+        tooltip = EllesmereUI.IS_FOREVER and EllesmereUI.L("Edit normally: changes apply to your current class") or L("Edit normally: changes apply to your current spec"),
         onClick = function()
             ExitGroupEdit()
             if Cond.ExitEdit then Cond.ExitEdit() end
@@ -998,7 +1006,7 @@ RefreshCardsPopup = function()
             deletable = true,
             unlockEnabled = isMember and not ownerLocked,
             unlockLockedTooltip = ownerLocked
-                and string.format(L("This spec's custom unlock mode is owned by '%s'. Customize it there, or remove the spec from that group."), curOwnerName)
+                and string.format((EllesmereUI.IS_FOREVER and EllesmereUI.L("Your class's custom unlock mode is owned by '%s'. Customize it there, or remove your class from that group.") or L("This spec's custom unlock mode is owned by '%s'. Customize it there, or remove the spec from that group.")), curOwnerName)
                 or nil,
             onUnlock = function()
                 p:Hide()
@@ -1015,7 +1023,7 @@ RefreshCardsPopup = function()
             end,
             onDelete = function()
                 EllesmereUI:ShowConfirmPopup({
-                    title = L("Delete Spec Group"),
+                    title = EllesmereUI.IS_FOREVER and EllesmereUI.L("Delete Class Group") or L("Delete Spec Group"),
                     message = string.format(L("Delete the group '%s'? Its captured overrides are removed with it; settings keep their current live values."), g.name or "?"),
                     confirmText = L("Delete"),
                     cancelText = L("Cancel"),
@@ -1102,7 +1110,7 @@ RefreshCardsPopup = function()
 
     -- Add new group
     add(BuildCardRow(p, y, {
-        name = L("+ Add New Spec Group"),
+        name = EllesmereUI.IS_FOREVER and EllesmereUI.L("+ Add New Class Group") or L("+ Add New Spec Group"),
         dim = true,
         iconApply = function(tex)
             tex:SetTexture(GLYPH_SPRITE)
@@ -1127,7 +1135,7 @@ RefreshCardsPopup = function()
             hl:SetText(L("Conditional Overrides"))
             local sub = EllesmereUI.MakeFont(hdr, 12, nil, 0.55, 0.55, 0.55, 1)
             sub:SetPoint("TOP", hl, "BOTTOM", 0, -2)
-            sub:SetText(L("(Spec prio'd for settings conflicts)"))
+            sub:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("(Class prio'd for settings conflicts)") or L("(Spec prio'd for settings conflicts)"))
             p._condHdr = hdr
         end
         hdr:SetSize(p:GetWidth() - 20, 26)
@@ -1312,7 +1320,7 @@ function EllesmereUI.SpecOverrides_ToggleCardsPopup(anchorBtn)
         p._brd = EllesmereUI.MakeRoundedBorder(p, 1, 1, 1, 0.15, bg)
         local title = EllesmereUI.MakeFont(p, 13, nil, ACCENT_R, ACCENT_G, ACCENT_B, 1)
         title:SetPoint("TOP", p, "TOP", 0, -12)
-        title:SetText(L("Spec Overrides"))
+        title:SetText(EllesmereUI.IS_FOREVER and EllesmereUI.L("Class Overrides") or L("Spec Overrides"))
 
         -- Click-anywhere-to-close, same pattern as the dropdown widgets: a
         -- global mouse-down listener (non-blocking, world clicks pass through).
@@ -1382,14 +1390,14 @@ end
 --   spec's; a conditional's never applies to a spec that has one of its own.
 local TILE_BLOCK_TEXT = {
     bm = {
-        member = "This group's custom Buff Manager can only be activated or edited while playing one of its specs.",
-        owned  = "Another override group already provides the custom Buff Manager for your current spec.",
-        spec   = "Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.",
+        member = EllesmereUI.IS_FOREVER and "This group's custom Buff Manager can only be activated or edited while playing one of its classes." or "This group's custom Buff Manager can only be activated or edited while playing one of its specs.",
+        owned  = EllesmereUI.IS_FOREVER and "Another override group already provides the custom Buff Manager for your class." or "Another override group already provides the custom Buff Manager for your current spec.",
+        spec   = EllesmereUI.IS_FOREVER and "Your class has its own custom Buff Manager, so conditional Buff Managers never apply to it." or "Your current spec has its own custom Buff Manager, so conditional Buff Managers never apply to it.",
     },
     dm = {
-        member = "This group's custom Debuff Manager can only be activated or edited while playing one of its specs.",
-        owned  = "Another override group already provides the custom Debuff Manager for your current spec.",
-        spec   = "Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.",
+        member = EllesmereUI.IS_FOREVER and "This group's custom Debuff Manager can only be activated or edited while playing one of its classes." or "This group's custom Debuff Manager can only be activated or edited while playing one of its specs.",
+        owned  = EllesmereUI.IS_FOREVER and "Another override group already provides the custom Debuff Manager for your class." or "Another override group already provides the custom Debuff Manager for your current spec.",
+        spec   = EllesmereUI.IS_FOREVER and "Your class has its own custom Debuff Manager, so conditional Debuff Managers never apply to it." or "Your current spec has its own custom Debuff Manager, so conditional Debuff Managers never apply to it.",
     },
 }
 function EllesmereUI.SpecOverrides_OverrideTileBlock(manager, kind, gid)
@@ -1600,6 +1608,7 @@ function Cond.ShowNameIconPopup(conds, keyStr, existing)
             end
         end
     end
+    PlaceButtons(p)
     p:Show()
     -- Controller cursor: move it into the popup.
     EllesmereUI.PadFocus(p)
@@ -1829,8 +1838,6 @@ function Cond.ShowPickerPopup(existing)
 
         local nextBtn = CreateFrame("Button", nil, p)
         nextBtn:SetSize(110, 28)
-        -- +44 centers the action+cancel pair (110 + 8 gap + 80 = 198 wide).
-        nextBtn:SetPoint("BOTTOM", p, "BOTTOM", 44, 14)
         local nextBtnBg = EllesmereUI.SolidTex(nextBtn, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
         nextBtnBg:SetAllPoints()
         local nbrd = EllesmereUI.MakeRoundedBorder(nextBtn, ACCENT_R, ACCENT_G, ACCENT_B, 0.5, nextBtnBg)
@@ -1854,7 +1861,7 @@ function Cond.ShowPickerPopup(existing)
 
         local cancel = CreateFrame("Button", nil, p)
         cancel:SetSize(80, 28)
-        cancel:SetPoint("RIGHT", nextBtn, "LEFT", -8, 0)
+        p._cancelBtn, p._actionBtn = cancel, nextBtn
         local cancelBg = EllesmereUI.SolidTex(cancel, "BACKGROUND", 0.10, 0.10, 0.11, 0.9)
         cancelBg:SetAllPoints()
         local xbrd2 = EllesmereUI.MakeRoundedBorder(cancel, 1, 1, 1, 0.22, cancelBg)
@@ -1889,6 +1896,7 @@ function Cond.ShowPickerPopup(existing)
     p._title:SetText(existing and string.format(L("Edit Conditional: %s"), existing.name or "?")
         or L("New Conditional Group"))
     p._syncKeyRow()
+    PlaceButtons(p)
     p:Show()
     -- Controller cursor: move it into the popup.
     EllesmereUI.PadFocus(p)

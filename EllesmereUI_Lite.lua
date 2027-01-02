@@ -433,8 +433,9 @@ local preLogoutCallbacks = {}
 
 --- Register a function to run before StripDefaults on logout.
 --- Used by the profile system to save a complete snapshot.
-function EUILite.RegisterPreLogout(fn)
-    tinsert(preLogoutCallbacks, fn)
+--- first: before every function registered so far (one that puts db.profile back).
+function EUILite.RegisterPreLogout(fn, first)
+    tinsert(preLogoutCallbacks, first and 1 or #preLogoutCallbacks + 1, fn)
 end
 
 local logoutFrame = CreateFrame("Frame")

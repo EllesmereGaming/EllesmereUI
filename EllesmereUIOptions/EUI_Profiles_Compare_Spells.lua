@@ -25,7 +25,7 @@ local RequestWalk, Spells = I.RequestWalk, I.Spells
 --  Cooldown Manager spells: each tracked spell's settings of a CDM bar, from
 --  the CDM's own store per profile name and spec (A live, B S.spellB; the
 --  current spec). Settings = own entry over the bar's "Apply to Bar" tier,
---  colour channels as one row. A count circle and card on the preview
+--  color channels as one row. A count circle and card on the preview
 --  icon; each spell counts once in its bar (variants[key].spells).
 -------------------------------------------------------------------------------
 do
@@ -61,6 +61,7 @@ do
         buffGlow = "Buff Glow", glowWhenVisible = "Glow When Visible", glowColor = "Glow Effect Color",
         buffGlowColor = "Glow Effect Color", frigidGlow = "Frigid Power Glow",
         frigidGlowStyle = { "Frigid Power Glow", "Glow Style" }, frigidSoundKey = "Frigid Power Audio",
+        weakenedSoul = "Weakened Soul Bar", wsBarColor = { "Weakened Soul", "Bar Color" }, wsBar = { "Weakened Soul", "Bar Color" },
         activeSwipeMode = "Active State", activeSwipeClassColor = "CD Swipe Class Colored", activeSwipe = "CD Swipe Color",
         activeBorderEnabled = { "Active State", "Border Color" }, activeBorder = { "Active State", "Border Color" },
         cdStateEffect = "Cooldown State Effect", desatInactive = "Desaturate Inactive", desatNotActive = "Non Active State",
@@ -98,7 +99,7 @@ do
         return L((t:gsub("^%l", string.upper)))
     end
     Spells.Label = Human
-    local function CDM() return EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER] end
+    local function CDM() return EllesmereUI._ModuleNS[CDM_FOLDER] end
     -- The current spec's entry of a store, by that store's own key (WoW
     -- Forever: S.specA, S.specB). The one a swap hands out (Spells.Scratch):
     -- the CDM resolves its key itself.
@@ -1343,12 +1344,14 @@ do
         Absorb(diff, tA, tB, function(i) return Name(idA[i]) end,
             function(j, any) return (any or not holdA[idB[j]]) and Name(idB[j]) or nil end, idA)
         if def then
-            -- told by the icons the preview draws, unless only gaps differ
+            -- told by the icons the preview draws; places kept for buffs this
+            -- character cannot show are part of the order, no spells
             local list = Spells.ViewerBuffs(ns)
             local dA, dB = Spells.Drawn(oA, list), Spells.Drawn(oB, list)
-            if table.concat(dA, ",") ~= table.concat(dB, ",") then oA, oB, nA, nB = dA, dB, #dA, #dB end
-            Absorb(Spells.ListDiff(oA, oB), oA, oB, function(i) return Spells.BuffName(oA[i]) end,
-                function(j) return Spells.BuffName(oB[j]) end)
+            nA, nB = #dA, #dB
+            Absorb(Spells.ListDiff(dA, dB), dA, dB, function(i) return Spells.BuffName(dA[i]) end,
+                function(j) return Spells.BuffName(dB[j]) end)
+            if fA == flag then same = same and table.concat(oA, ",") == table.concat(oB, ",") end
         end
         local content = plus + minus > 0
         local title, aText, bText = EllesmereUI.L("Spells"), EllesmereUI.Lf("%1$d spells", nA or 0), nil
@@ -1507,10 +1510,10 @@ do
         return P
     end
     function EllesmereUI.CompareTbbPairs() return Spells.TbbPairs() end
-    -- A group's name with a paler "(group)" behind it, in the colour r, g, b.
+    -- A group's name with a paler "(group)" behind it, in the color r, g, b.
     function EllesmereUI.CompareGroupLabel(name, r, g, b)
         local pre, post = EllesmereUI.Lf("%1$s (group)", "\1"):match("^(.-)\1(.*)$")
-        local hex = string.format("|cff%02x%02x%02x", math.floor(r * 153 + 0.5), math.floor(g * 153 + 0.5), math.floor(b * 153 + 0.5))
+        local hex = EllesmereUI.HexColor(r * 0.6, g * 0.6, b * 0.6)
         local function Pale(t) return (t and t:find("%S")) and (t:match("^%s*") .. hex .. t:match("^%s*(.-)%s*$") .. "|r" .. t:match("%s*$")) or "" end
         return Pale(pre) .. (tostring(name):gsub("|", "||")) .. Pale(post)
     end
@@ -1574,7 +1577,7 @@ do
     -- import (into: B's gid -> A's). Nothing where A has its key by now.
     -- Returns true when the bar was added.
     function Spells.TbbAdd(bi, want, into)
-        local ns, DeepCopy = CDM(), EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+        local ns, DeepCopy = CDM(), EllesmereUI.Lite.DeepCopy
         local pb = Spec(S.spellB)
         local tb = pb and type(pb.trackedBuffBars) == "table" and pb.trackedBuffBars or nil
         local b = tb and type(tb.bars) == "table" and tb.bars[bi]
@@ -1702,7 +1705,7 @@ do
     -- The undo root beside profile and spell store: the Unlock links and A's layouts.
     function Spells.CdmRoot()
         Spells.cdmMain = Spells.cdmMain or {}
-        local prof = EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+        local prof = EllesmereUI.GetActiveProfileData()
         Spells.cdmMain.layout = type(prof) == "table" and prof.specUnlockOverrides or nil
         Spells.cdmUndoRoot = Spells.cdmUndoRoot or (EllesmereUI._UndoUnlockRoot
             and EllesmereUI._UndoUnlockRoot(function() return Spells.cdmMain end))
@@ -1717,7 +1720,7 @@ do
         for key in pairs(Spells.cdmAdded) do
             local fr = ns.cdmBarFrames and ns.cdmBarFrames[key]
             if fr and not Spells.CdmBarAt(key) then
-                if EllesmereUI.SetElementVisibility then EllesmereUI.SetElementVisibility(fr, false) end
+                EllesmereUI.SetElementVisibility(fr, false)
                 ns.cdmBarFrames[key] = nil
                 if ns.cdmBarIcons then ns.cdmBarIcons[key] = nil end
                 if EllesmereUI.UnregisterUnlockElement then EllesmereUI:UnregisterUnlockElement("CDM_" .. key) end
@@ -1762,7 +1765,7 @@ do
     -- them without overrides, B's place on screen, and for an enabled bar B's
     -- spells of this spec.
     function Spells.CdmBarAdd(key)
-        local ns, DC = CDM(), EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+        local ns, DC = CDM(), EllesmereUI.Lite.DeepCopy
         local pa = ModProf(false)
         if not (ns and DC and pa and ns.BuildAllCDMBars) or Spells.CdmBarAt(key) or ns.CustomBarRoom() < 1 then return end
         local copy, def = BuildCopy(CDM_FOLDER), nil
@@ -1843,7 +1846,7 @@ do
         end)
         S.Unwind(depth)
         if not ok then geterrorhandler()(err) end
-        local nat = EllesmereUI.CharData and EllesmereUI.CharData("cdmNativeRacials")
+        local nat = EllesmereUI.CharData("cdmNativeRacials")
         nat = type(nat) == "table" and nat[o.key]
         if type(nat) == "table" then for _, id in ipairs(o.src) do nat[id] = nil end end
     end
@@ -2099,8 +2102,8 @@ do
                 local bar = { part = name, a = EllesmereUI.L("None"),
                     b = off and EllesmereUI.L("Disabled") or EllesmereUI.L("New bar"), bWarn = off or nil,
                     -- hidden by its Visibility: said after the value, the tooltip says what it means
-                    bTail = never and (" |cffe0a140(" .. EllesmereUI.L("Hidden") .. ")|r") or nil, bTailText = never and (" (" .. EllesmereUI.L("Hidden") .. ")") or nil,
-                    tipWarn = never and EllesmereUI.L("Bar visibility is \"Never\": the bar stays hidden until you change it.") or nil,
+                    bTail = never and (" " .. Take.TipLine(Take.TIP_WARN, "(" .. EllesmereUI.L("Hidden") .. ")")) or nil, bTailText = never and (" (" .. EllesmereUI.L("Hidden") .. ")") or nil,
+                    tipWarn = never and EllesmereUI.L("Bar visibility is 'Never': the bar stays hidden until you change it.") or nil,
                     tbbKey = key, cdmBar = true, never = never, moves = moves, count = count, specName = specName,
                     rows = rows, tip = #tips > 0 and table.concat(tips, "\n") or nil,
                     spell = true, frame = slot.frame, kind = "toggle", offByDefault = true, reason = reason,
@@ -2203,7 +2206,7 @@ do
     end
 
     -- The preview's icons (EllesmereUI._cdmHeaderPreview._previewSlots): a
-    -- count circle and a compare-colour edge on each icon whose spell differs, its
+    -- count circle and a compare-color edge on each icon whose spell differs, its
     -- card on hover. Motion only: clicks reach the icon (its spell menu).
     local marks = setmetatable({}, { __mode = "k" })
     local function SlotKey(ns, slot, bars, barKey)
@@ -2257,7 +2260,7 @@ do
             frame[i] = t
         end
         function m._seat()
-            local es, perfect = m:GetEffectiveScale(), EllesmereUI.PP and EllesmereUI.PP.perfect
+            local es, perfect = m:GetEffectiveScale(), EllesmereUI.PP.perfect
             local px = (type(es) == "number" and es > 0 and type(perfect) == "number") and perfect / es or 1
             -- a glow's row (Bar Glows), as wide as the page: at its left edge
             local left = m._vert and m._cmpSpellBar == Spells.GLOWS
@@ -2466,7 +2469,7 @@ do
     end
     -- g's frame: its four corners, arms 8 px long and 1 px wide
     function Spells.GhostFrame(g, w, h)
-        local es, perfect = g:GetEffectiveScale(), EllesmereUI.PP and EllesmereUI.PP.perfect
+        local es, perfect = g:GetEffectiveScale(), EllesmereUI.PP.perfect
         local px = (type(es) == "number" and es > 0 and type(perfect) == "number") and perfect / es or 1
         local n = 0
         local function Put(x, y, tw, th)
@@ -2571,7 +2574,7 @@ do
         end
         local function Hex(c) return math.floor(c * 255 + 0.5) end
         -- In the page's order: fields, label, and the shown value of an entry
-        -- (nil: has no effect there); a colour also returns its channels.
+        -- (nil: has no effect there); a color also returns its channels.
         local FIELDS = {
             { { "mode" }, "Glow When", function(e) return L(STATE[e.mode] or STATE.ACTIVE) end },
             { { "andMode", "conditions" }, "And", function(e)
@@ -2869,7 +2872,7 @@ do
             if #r.a > 0 and #r.b > 0 then
                 b = d == 0 and EllesmereUI.Lf("%1$s, changed", b) or EllesmereUI.Lf("%1$s (%2$s)", b, (d > 0 and "+" or "") .. d)
             end
-            -- per glow its name, then its settings: A -> B in the profiles' colours
+            -- per glow its name, then its settings: A -> B in the profiles' colors
             local tips, last = {}, nil
             local ar, ag, ab = AccentRGB()
             local cA = string.format("%02x%02x%02x", Hex(ar), Hex(ag), Hex(ab))

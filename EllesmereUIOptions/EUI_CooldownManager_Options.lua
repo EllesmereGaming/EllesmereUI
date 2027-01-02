@@ -1352,15 +1352,9 @@ initFrame:SetScript("OnEvent", function(self)
 
                 -- Hover swaps border to accent; active button needs none (already accent)
                 bf._shapeBorderTex = isCustomShape and bf._sbt or nil
-                local origBrdR, origBrdG, origBrdB, origBrdA = brdColor.r, brdColor.g, brdColor.b, brdColor.a or 1
-                if isCDMBar and cdmBd then
-                    origBrdR = cdmBd.borderR or 0
-                    origBrdG = cdmBd.borderG or 0
-                    origBrdB = cdmBd.borderB or 0
-                    origBrdA = (cdmBd.borderSize or 1) > 0 and (cdmBd.borderA or 1) or 0
-                elseif brdSize == 0 then
-                    origBrdA = 0
-                end
+                -- The outline's color as drawn above, put back after a hover.
+                local restR, restG, restB, restA
+                if bf._shapeBorderTex then restR, restG, restB, restA = bf._shapeBorderTex:GetVertexColor() end
                 if not isSelected and not nonGlowable then
                     if hasAssign then
                         bf:SetScript("OnEnter", function()
@@ -1390,7 +1384,7 @@ initFrame:SetScript("OnEvent", function(self)
                         bf:SetScript("OnLeave", function()
                             bf:SetAlpha(0.50)
                             if isCustomShape and bf._shapeBorderTex then
-                                bf._shapeBorderTex:SetVertexColor(origBrdR, origBrdG, origBrdB, origBrdA)
+                                bf._shapeBorderTex:SetVertexColor(restR, restG, restB, restA)
                             else
                                 if accentBrd then accentBrd:Hide() end
                             end
@@ -1637,7 +1631,7 @@ initFrame:SetScript("OnEvent", function(self)
                             { type = "toggle", text = "At Stacks",
                               tooltip = "Glows only when stacks match the comparison set via the gear.",
                               disabled = function() return entry.mode == "MISSING" end,
-                              disabledTooltip = "Only available for a buff in Active mode",
+                              disabledTooltip = "Only available for a buff in Active mode", rawTooltip = true,
                               getValue = function() return entry.stackEnabled == true end,
                               setValue = function(v)
                                   entry.stackEnabled = v or nil

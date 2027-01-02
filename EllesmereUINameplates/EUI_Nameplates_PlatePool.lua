@@ -1130,9 +1130,7 @@ function ns.RefreshAllSettings()
     -- mode or its guild brackets reaches the live friendly names (one compare
     -- while they are unchanged).
     if ns.NP_SyncFriendlyNameFormat then ns.NP_SyncFriendlyNameFormat() end
-    -- The Friendly NPC Name Format reaches the name-only NPC and pet names.
-    ns.NP_SyncNPCNameFormat()
-    -- The sizes and colors of those names and of the line under them.
+    -- The sizes and colors of the name-only NPC and pet names and of the line under them.
     ns.RefreshNPCOverlayStyle()
     -- The away/busy tag and the target/hover events follow the profile's own
     -- switches (a no-op while they are unchanged).
@@ -1142,6 +1140,9 @@ function ns.RefreshAllSettings()
     -- Enemy Pet Nameplates their CVars; all before the marker pass, which follows
     -- the style they leave.
     if ns.NP_SyncFriendlySystem then ns.NP_SyncFriendlySystem() end
+    -- The Friendly NPC Name Format reaches the name-only NPC and pet names (after the
+    -- pass above, which settles whether the NPCs are on Name Only).
+    ns.NP_SyncNPCNameFormat()
     ns.NP_SyncStackingMotion()
     ns.NP_SyncEnemyPets()
     ns.NP_RefreshFriendlyMarkersInFront()

@@ -1427,6 +1427,7 @@ function ns.RefreshCDMIconSettings(barKey)
     end
     -- WoW Forever Mages: a lit Frigid Power Glow takes a new mode, style or color.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
+    if ns.CDM_WeakenedSoulSync then ns.CDM_WeakenedSoulSync() end
     -- Desaturate Inactive (fd._desatOverride, stashed above) is drawn by the
     -- dirty-gated buff ticker.
     ns._btDirty = true

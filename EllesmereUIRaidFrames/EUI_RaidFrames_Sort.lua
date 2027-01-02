@@ -334,7 +334,8 @@ end
 --  onlyGroup (Self Position's one header) and merged mode return a single
 --  list WITH the token, under the ns._FinishNameList rules: a placeholder in
 --  the set rides the token, one outside it bails. Names come from
---  GetRaidRosterInfo (what the header matches against).
+--  GetRaidRosterInfo (what the header matches against). hideSelf leaves the
+--  player out (the party header in arenas and small raids).
 -------------------------------------------------------------------------------
 function ns._RCLess(a, b)
     -- Exactly one of a/b is the player here, so the XOR with the Self Last
@@ -345,7 +346,7 @@ function ns._RCLess(a, b)
     return a.name < b.name
 end
 
-function ns._BuildRaidClassLists(merged, visibleGroups, sortByRole, roleOrder, classOrder, selfFirst, selfLast, onlyGroup)
+function ns._BuildRaidClassLists(merged, visibleGroups, sortByRole, roleOrder, classOrder, selfFirst, selfLast, onlyGroup, hideSelf)
     if not IsInRaid() then return nil end
     local classPri = ns._rcClassPri
     if classPri then wipe(classPri) else classPri = {}; ns._rcClassPri = classPri end
@@ -366,6 +367,7 @@ function ns._BuildRaidClassLists(merged, visibleGroups, sortByRole, roleOrder, c
         if not name or not subgroup then return nil end
         local skip = (merged and visibleGroups and visibleGroups[subgroup] == false)
             or (onlyGroup ~= nil and subgroup ~= onlyGroup)
+            or (hideSelf and UnitIsUnit(tok[i], "player") == true)
         if name == UNKNOWNOBJECT then
             if merged or onlyGroup then
                 -- One header carrying the token: a placeholder in its set

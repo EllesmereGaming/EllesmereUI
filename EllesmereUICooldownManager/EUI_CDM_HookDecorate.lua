@@ -1393,8 +1393,7 @@ local function DecorateFrame(frame, barData)
                 if cse ~= "hiddenOnCD" and cse ~= "hiddenReady" and cse ~= "lowerAlphaOnCD" then
                     if fc2 and fc2._cdStateHidden then
                         fc2._cdStateHidden = false
-                        local bd2 = barDataByKey and barDataByKey[bk2]
-                        frame:SetAlpha(ns.IconShownAlpha(fc2, bd2))
+                        frame:SetAlpha(ns.IconShownAlpha(fc2))
                     end
                     -- (cse is already normalized, so Shift variants never land here.)
                     if fc2 and ns.SetCdStateShiftHidden then

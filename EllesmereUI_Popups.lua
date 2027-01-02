@@ -328,6 +328,35 @@ function EllesmereUI.MakePopupButton(parent, anchorPoint, anchorTo, anchorRef, x
     return btn
 end
 
+-- One order for the two buttons of every popup: Cancel left and confirm right, the
+-- other way round with Confirm Button on Left. Returns left, right; a popup built
+-- once asks at each opening.
+function EllesmereUI.PopupButtonOrder(cancel, confirm)
+    if EllesmereUIDB and EllesmereUIDB.confirmButtonOnLeft then return confirm, cancel end
+    return cancel, confirm
+end
+
+-- The usual pair: side by side around the popup's middle, y above its bottom edge.
+function EllesmereUI.PlacePopupButtons(popup, cancel, confirm, gap, y)
+    local left, right = EllesmereUI.PopupButtonOrder(cancel, confirm)
+    left:ClearAllPoints()
+    right:ClearAllPoints()
+    left:SetPoint("BOTTOMRIGHT", popup, "BOTTOM", -gap / 2, y)
+    right:SetPoint("BOTTOMLEFT", popup, "BOTTOM", gap / 2, y)
+end
+
+-- The confirm and the input popup: the pair, or a single button in the middle.
+local function LayoutPopupButtons(popup, hideCancel, gap, y)
+    local cancel, confirm = popup._cancelBtn, popup._confirmBtn
+    cancel:SetShown(not hideCancel)
+    if hideCancel then
+        confirm:ClearAllPoints()
+        confirm:SetPoint("BOTTOM", popup, "BOTTOM", 0, y)
+    else
+        EllesmereUI.PlacePopupButtons(popup, cancel, confirm, gap, y)
+    end
+end
+
 -- Re-apply the scale to the frame that OWNS it. A popup registered with a dimmer takes its
 -- scale from that dimmer and carries only its bump, so writing GetPopupScale() onto the popup
 -- here would restore the squared double-scale on the first slider change; scaling the dimmer also keeps it from holding its creation-time scale forever while the popup rescales underneath it.
@@ -666,7 +695,7 @@ local function CreateConfirmPopup()
     local BTN_GAP = 16
     local BTN_Y = 13
 
-    -- Cancel button (left) -- dim white style
+    -- Cancel button -- dim white style (placed at each opening)
     local EG = ELLESMERE_GREEN
     local cancelBtn = EllesmereUI.MakePopupButton(popup,
         "BOTTOMRIGHT", popup, "BOTTOM", -(BTN_GAP / 2), BTN_Y,
@@ -676,7 +705,7 @@ local function CreateConfirmPopup()
         1, 1, 1, 0.6                                           -- hovered border
     )
 
-    -- Confirm button (right) -- green style
+    -- Confirm button -- green style
     local confirmBtn = EllesmereUI.MakePopupButton(popup,
         "BOTTOMLEFT", popup, "BOTTOM", BTN_GAP / 2, BTN_Y,
         EG.r, EG.g, EG.b, 0.9,        -- default text
@@ -960,16 +989,7 @@ function EllesmereUI:ShowConfirmPopup(opts)
     local handle = {}
     popup._handle = handle
 
-    -- Single-button mode: hide cancel, center confirm
-    if opts.hideCancel then
-        popup._cancelBtn:Hide()
-        popup._confirmBtn:ClearAllPoints()
-        popup._confirmBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 13)
-    else
-        popup._cancelBtn:Show()
-        popup._confirmBtn:ClearAllPoints()
-        popup._confirmBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOM", 8, 13)
-    end
+    LayoutPopupButtons(popup, opts.hideCancel, 16, 13)
     -- Controller cursor: its cancel press backs out through the visible Cancel,
     -- which is also its first stop, only when Cancel is what Escape does (not
     -- for a modal popup, which needs an answer, nor when onDismiss differs).
@@ -1676,14 +1696,7 @@ function EllesmereUI:ShowInputPopup(opts)
     popup._placeholder:SetText(EllesmereUI.L(opts.placeholder or "Enter name..."))
     popup._cancelBtn._lbl:SetText(EllesmereUI.L(opts.cancelText or "Cancel"))
     popup._confirmBtn._lbl:SetText(EllesmereUI.L(opts.confirmText or "Save"))
-    -- Single-button mode (a copy box): hide Cancel, centre the confirm button.
-    popup._cancelBtn:SetShown(not opts.hideCancel)
-    popup._confirmBtn:ClearAllPoints()
-    if opts.hideCancel then
-        popup._confirmBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, popup._btnY)
-    else
-        popup._confirmBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOM", popup._btnGap / 2, popup._btnY)
-    end
+    LayoutPopupButtons(popup, opts.hideCancel, popup._btnGap, popup._btnY)
     popup._selectText = opts.selectText == true
     popup._onCancel = opts.onDismiss or opts.onCancel or nil
     popup._onConfirmCb = opts.onConfirm or nil

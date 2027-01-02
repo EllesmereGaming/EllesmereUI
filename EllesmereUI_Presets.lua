@@ -1243,10 +1243,11 @@ do
         local BTN_GAP = 12
         if opts.onCancel then
             specPopup._cancelBtn:Show()
-            specPopup._closeBtn:ClearAllPoints()
-            PP.Point(specPopup._closeBtn, "BOTTOMRIGHT", specPopup, "BOTTOM", -(BTN_GAP / 2), 38)
-            specPopup._cancelBtn:ClearAllPoints()
-            PP.Point(specPopup._cancelBtn, "BOTTOMLEFT", specPopup, "BOTTOM", (BTN_GAP / 2), 38)
+            local left, right = EllesmereUI.PopupButtonOrder(specPopup._cancelBtn, specPopup._closeBtn)
+            left:ClearAllPoints()
+            PP.Point(left, "BOTTOMRIGHT", specPopup, "BOTTOM", -(BTN_GAP / 2), 38)
+            right:ClearAllPoints()
+            PP.Point(right, "BOTTOMLEFT", specPopup, "BOTTOM", (BTN_GAP / 2), 38)
         else
             specPopup._cancelBtn:Hide()
             specPopup._closeBtn:ClearAllPoints()

@@ -2465,6 +2465,8 @@ local function CollectAndReanchor()
     -- An override's range tint follows its spell onto the frame Blizzard
     -- gave it this time (EUI_CDM_Rotation.lua).
     if ns.ReapplyOverrideRanges then ns.ReapplyOverrideRanges() end
+    -- "No" signs on spells the target's creature type refuses (EUI_CDM_ImmuneMarks.lua).
+    if ns.CDM_ImmuneMarksPlaced then ns.CDM_ImmuneMarksPlaced() end
     -- A settings apply asked for one buff ticker pass after the placement it
     -- queued (_ECME_Apply): the placeholders shown here take Desaturate Off CD.
     -- So does an icon placed above that is to glow.
@@ -2651,6 +2653,7 @@ local function CollectAndReanchor()
     if ns.CDM_SwingSweepSync then ns.CDM_SwingSweepSync() end
     -- WoW Forever Mages: the Frigid Power Glow follows the icons this pass placed.
     if ns.CDM_FrigidPowerSync then ns.CDM_FrigidPowerSync() end
+    if ns.CDM_WeakenedSoulSync then ns.CDM_WeakenedSoulSync() end
     -- WoW Forever Shamans: Fire Nova reads unusable with no Fire totem down
     -- (EUI_CDM_ForeverFireNova.lua) on the icons this pass placed.
     if ns.CDM_FireNovaSync then ns.CDM_FireNovaSync() end

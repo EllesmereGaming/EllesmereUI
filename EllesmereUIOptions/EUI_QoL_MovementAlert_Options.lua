@@ -228,7 +228,7 @@ local function ShowAddSpellPopup(onAdded)
         end
         addBtn:SetScript("OnClick", TryAdd)
         sidBox:SetScript("OnEnterPressed", TryAdd)
-        sidBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+        sidBox:SetScript("OnEscapePressed", function() dimmer:Hide() end)
 
         dimmer:SetScript("OnMouseDown", function(self)
             if not popup:IsMouseOver() then self:Hide() end
@@ -541,6 +541,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
     dmRow, h = W:DualRow(parent, y,
         { type="dropdown", text="Display Mode", values=DISPLAY_MODE_VALUES, order=DISPLAY_MODE_ORDER,
           disabled=maOff, disabledTooltip="Select a class above", rawTooltip=true,
+          undoDeep=function() return ma end, undoCogShallow=true, undoColorShallow=true, undoAfter=Refresh,
           getValue=function()
               local v = ma.displayMode or "text"
               if v == "text" then v = "text_dn" end
@@ -576,7 +577,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                   get=function() return ma.barShowDuration ~= false end,
                   set=function(v) ma.barShowDuration = v; Refresh() end },
             },
-            gap = 9, disabled = BarCogOff, disabledTooltip = "Requires Bar display mode",
+            gap = 9, disabled = BarCogOff, disabledTooltip = "Requires Bar display mode", rawTooltip = true,
         })
     end
 
@@ -614,7 +615,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                   get=function() return (tonumber(ma.precision) or 1) > 0 end,
                   set=function(v) ma.precision = v and 1 or 0; Refresh() end },
             },
-            gap = 9, disabled = maOff, disabledTooltip = "Select an Enabled Class",
+            gap = 9, disabled = maOff, disabledTooltip = "Select an Enabled Class", rawTooltip = true,
         })
 
         -- Custom Colored (left) opens the picker; clicking it while class color is
@@ -689,7 +690,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                   get=function() return ma.maTtsVolume or 100 end,
                   set=function(v) ma.maTtsVolume = v end },
             },
-            gap = 9, disabled = TtsCogOff, disabledTooltip = "Select a TTS Voice",
+            gap = 9, disabled = TtsCogOff, disabledTooltip = "Select a TTS Voice", rawTooltip = true,
         })
     end
 
@@ -1017,7 +1018,7 @@ local function BuildMovementAlertPage(pageName, parent, yOffset)
                     end)
                     btn:SetScript("OnEnter", function()
                         if CellDisabled() then
-                            EllesmereUI.ShowWidgetTooltip(cell, EllesmereUI.DisabledTooltip("Enable this class above"))
+                            EllesmereUI.ShowWidgetTooltip(cell, EllesmereUI.L("Enable this class above"))
                             return
                         end
                         if not item.getVal() then label:SetAlpha(0.8) end

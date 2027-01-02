@@ -132,12 +132,26 @@ local function MinimapDriverString(p, vm)
     if p.visibilityMatch == "any" and EllesmereUI.BuildAnyMatchTail then
         return (EllesmereUI.BuildAnyMatchTail(p, "visibility", vm))
     end
+    -- All match: an option row that hides leads the combat rows. The mount and target
+    -- rows follow the fight as macro clauses; the others have none, so they are asked
+    -- here and hold through it.
+    local hide = EllesmereUI.CheckVisibilityOptionsNonMacro(p, true)
+    if hide == true then return "hide" end
+    -- Druid travel and flight forms are the mounts [mounted] cannot see.
+    local form = (p.visHideMounted or p.visOnlyMounted) and not IsMounted() and EllesmereUI.IsPlayerMountedLike()
+    local pre = (hide or (form and p.visHideMounted)) and "[nocombat] hide; " or ""
+    if p.visHideMounted then pre = pre .. "[mounted] hide; " end
+    if p.visOnlyMounted and not form then pre = pre .. "[nomounted] hide; " end
+    if p.visHideNoTarget then pre = pre .. "[noexists] hide; " end
+    if p.visHideWithTarget then pre = pre .. "[exists] hide; " end
+    if p.visHideNoEnemy then pre = pre .. "[noharm] hide; " end
+    if p.visHideWithEnemy then pre = pre .. "[harm] hide; " end
     if vm then
-        return EllesmereUI.BuildVisibilityDriverString("", vm)
+        return EllesmereUI.BuildVisibilityDriverString(pre, vm)
     end
     local mode = p.visibility
-    if mode == "in_combat" then return "[combat] show; hide" end
-    if mode == "out_of_combat" then return "[nocombat] show; hide" end
+    if mode == "in_combat" then return pre .. "[combat] show; hide" end
+    if mode == "out_of_combat" then return pre .. "[nocombat] show; hide" end
     return nil
 end
 
@@ -243,7 +257,10 @@ do
 
     local menuItems = {
         { text = "Character",       microButton = "CharacterMicroButton" },
-        { text = "Talents",         microButton = "PlayerSpellsMicroButton" },
+        -- Forever splits these in two; the routes open our Classic windows while those are on.
+        { text = "Spellbook",       microButton = "SpellbookMicroButton", route = "EUI_SpellbookRoute", foreverOnly = true },
+        { text = "Talents",         microButton = "PlayerSpellsMicroButton",
+          forever = { text = "Talents", microButton = "TalentMicroButton", route = "EUI_TalentsRoute" } },
         { text = "Professions",     microButton = "ProfessionMicroButton" },
         { divider = true },
         { text = "Group Finder",    microButton = "LFDMicroButton" },
@@ -295,22 +312,24 @@ do
 
         -- Close when clicking elsewhere
         menuFrame:RegisterEvent("GLOBAL_MOUSE_DOWN")
-        menuFrame:SetScript("OnEvent", function(self, event)
-            if event == "GLOBAL_MOUSE_DOWN" and menuOpen then
-                if not self:IsMouseOver() then SetMenuVisible(false) end
+        menuFrame:SetScript("OnEvent", function(self, event, button)
+            if event == "GLOBAL_MOUSE_DOWN" and menuOpen and not self:IsMouseOver()
+                and not (button == "MiddleButton" and EBS._OverMapMiddleClick()) then
+                SetMenuVisible(false)
             end
         end)
 
         local y = -PADDING
         -- WoW Forever: no Adventure Guide or Housing window (noForever), and Legacy
-        -- stands in Achievements' place (forever = the row shown there instead).
+        -- stands in Achievements' place (forever = the row shown there instead);
+        -- foreverOnly rows are left out on retail.
         -- Every micro button row stays a secure click there too, Group Finder
         -- included: opening one of Blizzard's windows from our own Lua runs its
         -- code tainted.
         local fv = EllesmereUI.IS_FOREVER == true
         for _, item in ipairs(menuItems) do
             if fv and item.forever then item = item.forever end
-            if fv and item.noForever then
+            if (fv and item.noForever) or (item.foreverOnly and not fv) then
                 -- not on this client
             elseif item.divider then
                 local div = menuFrame:CreateTexture(nil, "ARTWORK")
@@ -346,8 +365,9 @@ do
 
                 y = y - BUTTON_H
             else
-                -- Secure click passthrough to a Blizzard MicroButton
-                local microRef = item.microButton and _G[item.microButton]
+                -- Secure click passthrough to a Blizzard MicroButton, or to the row's
+                -- route (a secure button of ours) where it exists
+                local target = item.route and _G[item.route] and item.route or item.microButton
                 local btnName = "EUI_MicroMenu_" .. item.text:gsub("%s", "")
                 local btn = CreateFrame("Button", btnName, menuFrame, "SecureActionButtonTemplate,SecureHandlerStateTemplate")
                 btn:SetPoint("TOPLEFT", menuFrame, "TOPLEFT", 1, y)
@@ -357,8 +377,8 @@ do
                 -- "/click <name>" macro transport: the 12.1 "click" secure action
                 -- crashes on a Blizzard typo (SecureTemplates:564); MicroButtons are globally named so the macro reaches them directly.
                 local secureType = "macro"
-                if microRef then
-                    btn:SetAttribute("*macrotext1", "/click " .. item.microButton)
+                if _G[target] then
+                    btn:SetAttribute("*macrotext1", "/click " .. target)
                 end
                 btn:SetAttribute("useOnKeyDown", false)
                 btn:SetAttribute("*type1", secureType)

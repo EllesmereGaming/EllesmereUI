@@ -323,6 +323,24 @@ function ns.TBBGroupSpacing(gid)
     return GroupSpacingOf(ns.GetTrackedBuffBars(), gid)
 end
 
+-- The gap as drawn (build, reflow, options preview): whole pixels, the number the
+-- Bar Spacing slider shows, so every bar after the first stays on the grid too.
+function ns.TBBGroupGap(gid, tbb)
+    return EllesmereUI.PP.SnapForES(GroupSpacingOf(tbb or ns.GetTrackedBuffBars(), gid) or 2,
+        UIParent:GetEffectiveScale())
+end
+
+-- A saved place for frame f on whole pixels, as Unlock Mode's login pass puts it: an
+-- odd pixel size needs a half-pixel center, or its edges fall between pixels and the
+-- fill spills past the border.
+function ns.TBBSnapPlace(f, point, relPoint, x, y)
+    local PP, es = EllesmereUI.PP, f:GetEffectiveScale()
+    if point == "CENTER" and relPoint == "CENTER" then
+        return PP.SnapCenterForDim(x, f:GetWidth(), es), PP.SnapCenterForDim(y, f:GetHeight(), es)
+    end
+    return PP.SnapForES(x, es), PP.SnapForES(y, es)
+end
+
 function ns.TBBSetGroupSpacing(gid, v)
     local t = ns.GetTrackedBuffBars()
     local gkey = ns.TBBGroupGlobalKey and ns.TBBGroupGlobalKey(gid)
@@ -503,9 +521,10 @@ do
             f._posSig = sig
             f:ClearAllPoints()
             if pos and pos.point then
-                f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
+                f:SetPoint(pos.point, UIParent, pos.relPoint or pos.point,
+                    ns.TBBSnapPlace(f, pos.point, pos.relPoint or pos.point, pos.x or 0, pos.y or 0))
             else
-                f:SetPoint("CENTER", UIParent, "CENTER", 0, 200)
+                f:SetPoint("CENTER", UIParent, "CENTER", ns.TBBSnapPlace(f, "CENTER", "CENTER", 0, 200))
             end
         end
         return f
@@ -776,8 +795,10 @@ do
         for i, c in ipairs(tbb.bars or {}) do
             local g = tbb.groups[tostring(ns.TBBBarGroupID(c))]
             if c.enabled ~= false and g and g.globalKey == gkey then
-                local h, sn = c.height or 24, EllesmereUI.PP.Snap
-                return pos and pos.x or 0, pos and pos.y or 200 - (i - 1) * (h + 4), sn(c.width or 270), sn(h)
+                local h, PP, es = c.height or 24, EllesmereUI.PP, UIParent:GetEffectiveScale()
+                local dw, dh = PP.Snap(c.width or 270), PP.Snap(h)
+                return PP.SnapCenterForDim(pos and pos.x or 0, dw, es),
+                    PP.SnapCenterForDim(pos and pos.y or 200 - (i - 1) * (h + 4), dh, es), dw, dh
             end
         end
     end
@@ -1305,7 +1326,7 @@ local function ReflowGroup(tbb, gid, bars)
     if not anchorIdx then return end
 
     local growDir = (GroupGrowOf(tbb, gid) or "DOWN"):upper()
-    local spacing = GroupSpacingOf(tbb, gid) or 2
+    local spacing = ns.TBBGroupGap(gid, tbb)
 
     -- Collect this group's enabled + visible bars in saved hierarchy order. A bar with
     -- hideWhenInactive=false is visible so it keeps its slot (shows inactive bars). Entry
@@ -1431,6 +1452,6 @@ end
 function ns.IsTBBRebuildPending() return _tbbRebuildPending end
 
 I._MarkTBBReflowDirty, I._tbbWake, I.GroupGrowOf = _MarkTBBReflowDirty, _tbbWake, GroupGrowOf
-I.GroupSpacingOf, I.ReflowVisibleGroupedTBBars = GroupSpacingOf, ReflowVisibleGroupedTBBars
+I.ReflowVisibleGroupedTBBars = ReflowVisibleGroupedTBBars
 I.ResetReflowStates, I.tbbFrames = ResetReflowStates, tbbFrames
 I.broken = false

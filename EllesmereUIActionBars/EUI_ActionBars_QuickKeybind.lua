@@ -547,6 +547,11 @@ _quickKeybindState.InitButtons = function()
                                         local c2 = ct and EllesmereUI.GetOwnClassColor(ct)
                                         if c2 then hr, hg, hb = c2.r, c2.g, c2.b end
                                     end
+                                    -- As ApplyHighlightTextures: the stock styles draw it
+                                    -- untinted, Solid Color has its color in the texture.
+                                    if ns.AB_Style() ~= "eui" or (p and p.highlightTextureType or 2) > 3 then
+                                        hr, hg, hb = 1, 1, 1
+                                    end
                                     hl:SetVertexColor(hr, hg, hb, 1)
                                 end
                                 local bk = EFD(self).barKey

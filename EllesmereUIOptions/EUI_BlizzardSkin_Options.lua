@@ -1003,8 +1003,10 @@ initFrame:SetScript("OnEvent", function(self)
             { key="showSpellID", label="Spell ID" },
             { key="showItemMaxStacks", label="Item Max Stacks" },
         }
-        -- Not the "Item Level" above, a hovered player's average item level.
         if EllesmereUI.IS_FOREVER then
+            table.insert(ttExtraItems, 3, { key="tooltipGearScore", label="Gear Score", lockedFn=ttReskinOff, lockedTooltip=lockTip,
+              tooltip="Rates gear by item level, quality and slot. Stats and enchants don't count." })
+            -- Not the "Item Level" above, a hovered player's average item level.
             ttExtraItems[#ttExtraItems + 1] = { key="tooltipItemLevelItems", label="Item Level for Items" }
         end
         ttExtraItems[#ttExtraItems + 1] = { key="uber", label="Detailed Tooltips" }
@@ -1059,6 +1061,7 @@ initFrame:SetScript("OnEvent", function(self)
                 tooltipShowMount = false, tooltipShowGuildRank = false, tooltipShowTarget = false,
                 tooltipLevelColor = false, tooltipClassLineColor = false, tooltipFactionColor = false,
                 tooltipGuildmateColor = false, tooltipCompactLevel = false, tooltipAFKTag = false,
+                tooltipGearScore = false,
             }
             local extrasDD, extrasRefresh = EllesmereUI.BuildVisOptsCBDropdown(
                 lrgn, 170, lrgn:GetFrameLevel() + 2, ttExtraItems,
@@ -1285,15 +1288,14 @@ initFrame:SetScript("OnEvent", function(self)
         -- (EllesmereUI.TooltipFontScale), both read only under the reskin. Mirrored
         -- on the Fonts page as Tooltip Font Size Scale. The section's last slot.
         local ttTextScaleCfg = { type="slider", text="Text Size Scale",
-            min=0.7, max=1.5, step=0.05, format="%.0f%%",
-            displayMul=100,
+            min=70, max=150, step=5,
             disabled=ttReskinOff, disabledTooltip="Reskin Tooltip",
             getValue=function()
-                return EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1.0
+                return math.floor((EllesmereUIDB and EllesmereUIDB.tooltipFontScale or 1) * 100 + 0.5)
             end,
             setValue=function(v)
                 if not EllesmereUIDB then EllesmereUIDB = {} end
-                EllesmereUIDB.tooltipFontScale = v
+                EllesmereUIDB.tooltipFontScale = v / 100
                 TooltipPreviewRepaint()
             end }
 
@@ -2091,6 +2093,12 @@ initFrame:SetScript("OnEvent", function(self)
                 db[posKey] = "iconbottom"
             end
         end
+        -- Undo of that click puts the item level back as well.
+        local function StatsUndo(statsKey, posKey, refresh)
+            return EllesmereUI._KeyUndoRecord(function()
+                return EllesmereUI.KeySnapshot(EllesmereUIDB, EllesmereUI[refresh], statsKey, posKey)
+            end)
+        end
 
         if not EllesmereUI.IS_FOREVER then
             -- Mythic+ Rating | Item Details: a checkbox dropdown, a view over
@@ -2206,6 +2214,7 @@ initFrame:SetScript("OnEvent", function(self)
                       -- The Show Item Level dropdown beside it shows the move
                       EllesmereUI:RefreshPage()
                   end });  y = y - h
+            statsRow._rightRegion._undoRecord = StatsUndo("charSheetShowItemStats", "charSheetItemLevelPos", "_refreshUpgradeTrackVisibility")
             AttachDisabledOverlay(statsRow)
         end
 
@@ -2392,7 +2401,17 @@ initFrame:SetScript("OnEvent", function(self)
                       EllesmereUIDB.charSheetShowAvgIlvl = v
                       if EllesmereUI._refreshCharSheetAvgIlvl then EllesmereUI._refreshCharSheetAvgIlvl() end
                   end },
-                EllesmereUI.BlankRowCfg()
+                { type="dropdown", text="Gear Score",
+                  tooltip="Rates gear by item level, quality and slot. Stats and enchants don't count.",
+                  disabled=themedOff, disabledTooltip="Character Sheet",
+                  values={ never="Never", line="Own Line", brackets="In Brackets", replace="Instead of Item Level" },
+                  order={ "never", "line", "brackets", "replace" },
+                  getValue=function() return EllesmereUIDB and EllesmereUIDB.charSheetGearScore or "never" end,
+                  setValue=function(v)
+                      if not EllesmereUIDB then EllesmereUIDB = {} end
+                      EllesmereUIDB.charSheetGearScore = v ~= "never" and v or nil
+                      if EllesmereUI._refreshCharSheetAvgIlvl then EllesmereUI._refreshCharSheetAvgIlvl() end
+                  end }
             );  y = y - h
             AttachDisabledOverlay(tabsRow)
         end
@@ -2716,13 +2735,15 @@ initFrame:SetScript("OnEvent", function(self)
               end }
         end
         if EllesmereUI.IS_FOREVER then
-            _, h = W:DualRow(parent, y,
+            local statsRow
+            statsRow, h = W:DualRow(parent, y,
                 ItemLevelDropdown("inspectShowItemLevel", "inspectItemLevelPos", "_refreshInspectSlotLabels",
                     inspectOff, "Inspect Sheet"),
                 InspectLabelToggle("Show Item Stats", nil,
                     "inspectShowItemStats", "_refreshInspectSlotLabels", true,
                     function() LevelIntoIcon("inspectShowItemLevel", "inspectItemLevelPos") end)
             );  y = y - h
+            statsRow._rightRegion._undoRecord = StatsUndo("inspectShowItemStats", "inspectItemLevelPos", "_refreshInspectSlotLabels")
             -- The inspected player's average item level (retail always shows it).
             _, h = W:DualRow(parent, y,
                 InspectLabelToggle("Show Average Item Level", nil,
@@ -3371,14 +3392,13 @@ initFrame:SetScript("OnEvent", function(self)
 
         _, h = W:DualRow(parent, y,
             { type="slider", text="Toast Scale",
-              min=0.5, max=1.5, step=0.05, format="%.0f%%",
-              displayMul=100,
+              min=50, max=150, step=5,
               getValue=function()
-                  return EllesmereUIDB and EllesmereUIDB.lootToastScale or 1.0
+                  return math.floor((EllesmereUIDB and EllesmereUIDB.lootToastScale or 1) * 100 + 0.5)
               end,
               setValue=function(v)
                   if not EllesmereUIDB then EllesmereUIDB = {} end
-                  EllesmereUIDB.lootToastScale = v
+                  EllesmereUIDB.lootToastScale = v / 100
                   if EllesmereUI._LootToast_Refresh then EllesmereUI._LootToast_Refresh() end
               end },
             { type="label", text="" }
@@ -3400,15 +3420,15 @@ initFrame:SetScript("OnEvent", function(self)
             local W = EllesmereUI.Widgets
             local _, h = W:DualRow(parent, y,
                 { type="slider", text="Gossip & Quest Text Size",
-                  min=0.8, max=1.5, step=0.05, format="%.0f%%", displayMul=100,
+                  min=80, max=150, step=5,
                   disabled=function() return EllesmereUI.GetBlizzWindowStyle(winKey) == "off" end,
                   disabledTooltip=cardTitle,
                   getValue=function()
-                      return EllesmereUIDB and EllesmereUIDB.gossipQuestTextScale or 1
+                      return math.floor((EllesmereUIDB and EllesmereUIDB.gossipQuestTextScale or 1) * 100 + 0.5)
                   end,
                   setValue=function(v)
                       if not EllesmereUIDB then EllesmereUIDB = {} end
-                      EllesmereUIDB.gossipQuestTextScale = v ~= 1 and v or nil
+                      EllesmereUIDB.gossipQuestTextScale = v ~= 100 and v / 100 or nil
                       if EllesmereUI._DialogText_Refresh then EllesmereUI._DialogText_Refresh() end
                       -- the other card's slider, when both are open
                       EllesmereUI:RefreshPage()
@@ -4229,13 +4249,15 @@ initFrame:SetScript("OnEvent", function(self)
     }
 
     -- WoW Forever drops the cards for windows it does not skin or has no use
-    -- for: the Delve Tier Picker and Housing Dashboard never load on that
-    -- client, and the Great Vault has no content there. Retail drops the Bag
-    -- Bar card (a Forever-only skin). Saved enable keys stay untouched.
+    -- for: the Delve Tier Picker, Housing Dashboard, Adventure Guide and
+    -- professions book never load on that client, and the Great Vault has no
+    -- content there. Retail drops the Bag Bar card (a Forever-only skin).
+    -- Saved enable keys stay untouched.
     if EllesmereUI.IS_FOREVER then
         local foreverDropped = {
             greatvault = true,
             delvepicker = true, housing = true,
+            adventureguide = true, professionsbook = true,
         }
         -- The Keyring skin applies only while EllesmereUI Bags keeps Blizzard's
         -- other bag frames parked, so without that module there is no card.
@@ -4852,7 +4874,7 @@ initFrame:SetScript("OnEvent", function(self)
             local name = info.name
             items[#items + 1] = { type = "toggle", text = name, undoReload = true,
                 disabled = MasterOff,
-                disabledTooltip = "Enable Skin Third-Party Addons",
+                disabledTooltip = "Enable Skin Third-Party Addons", rawTooltip = true,
                 getValue = function()
                     local t = EllesmereUIDB and EllesmereUIDB.thirdPartySkinAddons
                     return not (t and t[name] == false)
@@ -6311,6 +6333,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.charSheetShowItemStats = nil
                 EllesmereUIDB.inspectShowItemStats = nil
                 EllesmereUIDB.charSheetShowAvgIlvl = nil
+                EllesmereUIDB.charSheetGearScore = nil
                 EllesmereUIDB.inspectShowAvgIlvl = nil
                 -- The rest of what the export bundle carries for these two tabs
                 -- (BLIZZ_SKIN_GLOBAL_KEYS): card and tooltip settings, defaults too.
@@ -6323,7 +6346,7 @@ initFrame:SetScript("OnEvent", function(self)
                     "merchantShowItemLevel", "merchantBulkBuy", "merchantExpand", "merchantCols", "merchantRows",
                     "merchantMarkOwned", "merchantHideKnown", "professionTabs", "professionUnlearnedSort", "professionTitleTabs",
                     "professionRowIcons", "professionRowChance",
-                    "tooltipItemLevel", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",
+                    "tooltipItemLevel", "tooltipGearScore", "tooltipItemLevelItems", "tooltipItemLevelItemsModifier",
                     "tooltipItemLevelItemsColor", "tooltipItemLevelItemsCompare",
                     "tooltipItemLevelItemsBags", "tooltipItemLevelItemsPosition", "tooltipShowMode",
                     "tooltipShowModifier", "tooltipGrowthDirection", "tooltipBgColor",

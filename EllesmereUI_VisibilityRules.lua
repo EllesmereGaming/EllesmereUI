@@ -185,6 +185,22 @@ do
     end
 end
 
+-- Housing axis probe: inside a house or on its plot. Walking over a plot's border sends no
+-- zone event, so the first call (made only for a set lane) registers the plot's own.
+do
+    local plotEvents
+    function EllesmereUI.IsInHousing()
+        if EllesmereUI.IS_FOREVER or not (C_Housing and C_Housing.IsInsideHouseOrPlot) then return false end
+        if not plotEvents then
+            plotEvents = CreateFrame("Frame")
+            plotEvents:SetScript("OnEvent", function() EllesmereUI.FireVisEdge() end)
+            plotEvents:RegisterEvent("HOUSE_PLOT_ENTERED")
+            plotEvents:RegisterEvent("HOUSE_PLOT_EXITED")
+        end
+        return C_Housing.IsInsideHouseOrPlot() and true or false
+    end
+end
+
 -- Delve probe for the Hide in Delves rules: a delve in progress that is not a Lair.
 -- The game runs Lairs on its delve system, so its delve check alone also answers
 -- true inside one.
@@ -290,18 +306,10 @@ function EllesmereUI.CheckVisibilityOptionsNonMacro(opts, skipMountAxis)
     end
 
     -- Hide in Housing
-    if opts.visHideHousing then
-        if C_Housing and C_Housing.IsInsideHouseOrPlot and C_Housing.IsInsideHouseOrPlot() then
-            return true
-        end
-    end
+    if opts.visHideHousing and EllesmereUI.IsInHousing() then return true end
 
     -- Only Show in Housing (inverse of the above; same probe, same edges)
-    if opts.visOnlyHousing then
-        if not (C_Housing and C_Housing.IsInsideHouseOrPlot and C_Housing.IsInsideHouseOrPlot()) then
-            return true
-        end
-    end
+    if opts.visOnlyHousing and not EllesmereUI.IsInHousing() then return true end
 
     if not skipMountAxis then
         -- Hide when Mounted (includes druid travel/flight/aquatic forms)
@@ -446,10 +454,7 @@ EllesmereUI.VIS_OPT_AXES = {
     { show = "visOnlyMythicPlus", hide = "visHideMythicPlus", luaOnly = true,
       probe = function() return EllesmereUI.IsInMythicPlus() end },
     { show = "visOnlyHousing", hide = "visHideHousing", luaOnly = true,
-      probe = function()
-          return (C_Housing and C_Housing.IsInsideHouseOrPlot
-              and C_Housing.IsInsideHouseOrPlot()) and true or false
-      end },
+      probe = function() return EllesmereUI.IsInHousing() end },
     { show = "visOnlyMounted", hide = "visHideMounted", combatFlip = true,
       probe = function() return EllesmereUI.IsPlayerMountedLike() end },
     { show = "visOnlySkyriding", hide = "visHideDragonriding", luaOnly = true, combatFlip = true,

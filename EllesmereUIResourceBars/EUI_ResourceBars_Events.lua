@@ -263,12 +263,13 @@ function ERB:ApplyAll()
 
     -- Apply frame strata to all existing bar frames (covers live changes). Health and
     -- power may take their own from the Frame Strata cog (false matches the main row).
+    -- A bar on the cursor keeps the top strata ApplyBarAnchor gave it.
     local g = ERB.db.profile.general or DEFAULTS.profile.general
     local barStrata = g.frameStrata or "MEDIUM"
     if mainFrame then mainFrame:SetFrameStrata(barStrata) end
-    if healthBar then healthBar:SetFrameStrata(ERB.db.profile.health.frameStrata or barStrata) end
-    if primaryBar then primaryBar:SetFrameStrata(ERB.db.profile.primary.frameStrata or barStrata) end
-    if secondaryFrame then secondaryFrame:SetFrameStrata(barStrata) end
+    if healthBar then healthBar:SetFrameStrata(healthBar._erbMouseTrack and "TOOLTIP" or ERB.db.profile.health.frameStrata or barStrata) end
+    if primaryBar then primaryBar:SetFrameStrata(primaryBar._erbMouseTrack and "TOOLTIP" or ERB.db.profile.primary.frameStrata or barStrata) end
+    if secondaryFrame then secondaryFrame:SetFrameStrata(secondaryFrame._erbMouseTrack and "TOOLTIP" or barStrata) end
     local tb = ERB.db.profile.totemBar
     if totemBarFrame then totemBarFrame:SetFrameStrata(tb and tb.frameStrata or "MEDIUM") end
     local cb = ERB.db.profile.castBar

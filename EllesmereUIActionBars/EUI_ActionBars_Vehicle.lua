@@ -60,7 +60,12 @@ do
                 -- the state on lockdown end.
                 if InCombatLockdown() then return end
             end
-            local show = (CanExitVehicle and CanExitVehicle()) or false
+            -- Blizzard's own rule (VehicleLeaveButton.lua): its vehicle bar has a
+            -- Leave button of its own. While Hide Blizzard's Vehicle Bar takes that
+            -- bar away, this one is the only one.
+            local show = (CanExitVehicle and CanExitVehicle()
+                and (EAB.db.profile.hideBlizzardVehicleBar
+                    or ActionBarController_GetCurrentActionBarState() == LE_ACTIONBAR_STATE_MAIN)) or false
             -- A redundant SetShown on a frame already in that state still trips
             -- the block, so only issue the protected op on a real transition.
             if btn:IsShown() ~= show then

@@ -88,7 +88,7 @@ do
     end
     local function OvReason(d, module, region)
         if d.bGone then return EllesmereUI.Lf("Only in '%1$s'", S.aName or "?") end
-        -- a colour goes whole: every channel must be free
+        -- a color goes whole: every channel must be free
         if (d.col and not d.colOk) or (not d.col and #d.fks > 1 and not Ov.Pair(d.fks)) then
             return EllesmereUI.L("Cannot be imported: set it in the override group")
         end
@@ -103,7 +103,10 @@ do
             if code then break end
         end
         if not code and d.col and not d.rm and Ov.Partial(d.col) then return EllesmereUI.L("Cannot be imported: set it by hand") end
-        if code == "nogroup" then return EllesmereUI.Lf("No override group for this spec in '%1$s'", S.aName or "?") end
+        if code == "nogroup" then
+            return EllesmereUI.IS_FOREVER and EllesmereUI.Lf("No override group for your class in '%1$s'", S.aName or "?")
+                or EllesmereUI.Lf("No override group for this spec in '%1$s'", S.aName or "?")
+        end
         if code == "cond" then return EllesmereUI.L("Conditional: set it in the group") end
         if code then return text or EllesmereUI.L("Cannot be imported: set it by hand") end
         return nil
@@ -217,7 +220,7 @@ do
                             end
                             if px and raw == nil then it.raw = S.ovB and S.ovB[px] end
                             if d.col then
-                                -- the import (false) asks for B's colour as the
+                                -- the import (false) asks for B's color as the
                                 -- bases stand then; undo's record passes a map
                                 local col = d.col
                                 it.raw = not d.rm or nil
@@ -491,10 +494,14 @@ do
         function rec.apply(r, side)
             local vals = r[side]
             local n = #items
-            for j = 1, n do
-                local i = side == "old" and (n - j + 1) or j
+            -- twice: a setter may write over a value set before it (Auto Size
+            -- over a custom size), the second round sets only what is off
+            for j = 1, 2 * n do
+                local i = (j - 1) % n + 1
+                if side == "old" then i = n - i + 1 end
                 local v = vals and vals[i]
-                if v then
+                local cur = j > n and v and Pack(pcall(items[i].get))
+                if v and not (cur and SamePacked(cur, v)) then
                     local c = { n = v.n }
                     for k = 1, v.n do c[k] = DeepCopy(v[k]) end
                     local ok, err = pcall(items[i].set, unpack(c, 1, c.n))
@@ -723,7 +730,7 @@ do
             -- (it.stores: an item that writes overrides besides its own)
             local stores = #ovr > 0
             for _, it in ipairs(live) do stores = stores or it.stores or false end
-            local prof = stores and root and EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData()
+            local prof = stores and root and EllesmereUI.GetActiveProfileData()
             if prof then
                 prof.specOverrides = prof.specOverrides or {}
                 root[#root + 1] = prof.specOverrides
@@ -756,6 +763,9 @@ do
                 for _, f in ipairs(afters) do pcall(f) end
                 if hold then hold(false, true) end
                 if stores and EllesmereUI.SpecOverrides_StoreChanged then pcall(EllesmereUI.SpecOverrides_StoreChanged) end
+                -- The profile's only override is back: the shared view, which ended
+                -- as the store went empty, is on again and closing has it to leave.
+                if stores and EllesmereUI.SpecOverrides_ResumeDefaultView then pcall(EllesmereUI.SpecOverrides_ResumeDefaultView) end
             end
             -- an item's guard (a CDM bar's): false takes the step out of undo
             local function Root()
@@ -1052,10 +1062,10 @@ do
         -- override ones under a gold head, removals under a red one.
         local strip = function(s) return (tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
         local function C255(c) return math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5) end
-        local function Hex(c) return string.format("|cff%02x%02x%02x", C255(c)) end
-        -- a colour value's hex is written in its own colour (the popup's text
+        local function Hex(c) return EllesmereUI.HexColor(c[1], c[2], c[3]) end
+        -- a color value's hex is written in its own color (the popup's text
         -- cannot hold a framed swatch); one too dark to read on the popup keeps
-        -- the line's colour
+        -- the line's color
         local function Own(r, g, b, fallback)
             if not r or (0.299 * r + 0.587 * g + 0.114 * b) < 0.25 then return fallback end
             return Hex({ r, g, b })
@@ -1078,7 +1088,7 @@ do
                 rm[#rm + 1] = Line(it.basePart, it.a, known and it.baseA or EllesmereUI.L("Base value"),
                     { 0.55, 0.55, 0.55 }, { 1, 1, 1 }, { aR = it.aR, aG = it.aG, aB = it.aB, aHex = Hex(gold),
                         bR = known and it.baseR or nil, bG = it.baseG, bB = it.baseB })
-                    .. (known and (" |cff8a8a91" .. EllesmereUI.L("(base)") .. "|r") or "")
+                    .. (known and (" " .. EllesmereUI.COLOR_CODES.DIM .. EllesmereUI.L("(base)") .. "|r") or "")
             else
                 ov[#ov + 1] = Line(it.basePart, it.a, it.b, gold, cmp, it)
             end
@@ -1107,7 +1117,7 @@ do
         elseif #rm > 0 then
             parts[#parts + 1] = Hex(red) .. EllesmereUI.Lf("Remove from override '%1$s'", G) .. "|r\n" .. Join(rm)
         end
-        if noUndo then parts[#parts + 1] = "|cffe0a140" .. EllesmereUI.L("This cannot be undone.") .. "|r" end
+        if noUndo then parts[#parts + 1] = Take.TipLine(Take.TIP_WARN, EllesmereUI.L("This cannot be undone.")) end
         local msg = table.concat(parts, "\n\n")
         -- a restart takes the question down (Take.Close)
         Take.asked = EllesmereUI:ShowConfirmPopup({
@@ -1317,7 +1327,7 @@ do
         end
     end
     -- Hold to Peek: B's build of the page takes each row's look from A's
-    -- walk before it (a row only B has keeps the compare colour)
+    -- walk before it (a row only B has keeps the compare color)
     function Take.PeekDashes(regions)
         local kinds, seen = Take.peekKinds or {}, {}
         for _, r in ipairs(regions) do
@@ -1375,7 +1385,7 @@ do
     end
 
     -- A profile name as on the strip (ProfilePill): a 2px stroke left of
-    -- it, A's in the accent, B's (and B's text) in the compare colour;
+    -- it, A's in the accent, B's (and B's text) in the compare color;
     -- SetPill names it, cut to maxW (full name on hover).
     function Take.Pill(parent, isB, h, size)
         local p = ProfilePill(parent, isB)
@@ -1506,8 +1516,7 @@ do
         return EllesmereUI.Lf("Adds %1$s and moves %2$s.", b, m)
     end
     function Take.FootText(nOv, nRm, bars, moves, specs)
-        local function Hex(c) return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5),
-            math.floor(c[2] * 255 + 0.5), math.floor(c[3] * 255 + 0.5)) end
+        local function Hex(c) return EllesmereUI.HexColor(c[1], c[2], c[3]) end
         local G = S.ovName or "?"
         local m = EllesmereUI.L("The ticked settings are imported as one undo step.")
         if bars and bars > 0 then m = m .. "\n" .. Take.BarText(bars, moves, specs) end
@@ -1523,7 +1532,7 @@ do
         return m
     end
 
-    -- A value cell: its text and, for a colour, a swatch before it; returns
+    -- A value cell: its text and, for a color, a swatch before it; returns
     -- the cell's width.
     local function ValueCell(ln, key, x, right, text, r, g, b, tr, tg, tb, tail)
         local fs, sw = ln[key], ln[key .. "Sw"]
@@ -1671,7 +1680,7 @@ do
         ln:SetScript("OnLeave", function(self)
             local k = self._clickAs or self
             if k._key then k._paint(false) elseif k._grp then Take.PaintGroup(k, false) end
-            if EllesmereUI.HideWidgetTooltip then EllesmereUI.HideWidgetTooltip() end
+            EllesmereUI.HideWidgetTooltip()
         end)
         dlg._lines[i] = ln
         return ln
@@ -1748,7 +1757,7 @@ do
         if kind == "rm" and it.baseA ~= nil then
             -- the value A keeps once its override goes: its base value
             ValueCell(ln, "_b", COL_B, false, it.baseA, it.baseR, it.baseG, it.baseB, tr, tg, tb,
-                " |cff8a8a91" .. esc(EllesmereUI.L("(base)")) .. "|r")
+                " " .. EllesmereUI.COLOR_CODES.DIM .. esc(EllesmereUI.L("(base)")) .. "|r")
         elseif kind == "rm" then
             ValueCell(ln, "_b", COL_B, false, EllesmereUI.L("Base value"), nil, nil, nil, tr, tg, tb)
         else
@@ -1772,7 +1781,7 @@ do
             local tip = it.waits and Take.WaitText(it.waits, "tip") or it.tip
             if tip or it.tipWarn then
                 whole = Take.TipLine(Take.TIP_NAME, whole)
-                -- a line in its own colour (an element's diffTip) stays as it is
+                -- a line in its own color (an element's diffTip) stays as it is
                 for s in (tip or ""):gmatch("[^\n]+") do
                     whole = whole .. "\n" .. (s:find("^|c%x%x%x%x%x%x%x%x") and s or Take.TipLine(Take.TIP_DIM, s))
                 end
@@ -1874,7 +1883,7 @@ do
     function Take.Linked(it) return it.under ~= nil and dlg._tiles[it.under] ~= nil end
     -- The stroke from the box above (ln._linkFrom, its lower edge) down to
     -- ln's box, with a chain halfway where that box is the target's
-    -- (ln._linkIcon). state: "on" closed in A's colour, "lost" open and orange,
+    -- (ln._linkIcon). state: "on" closed in A's color, "lost" open and orange,
     -- "off" grey (the entry itself is not ticked).
     Take.LINK = 14
     function Take.PaintLink(ln, state)
@@ -1944,7 +1953,7 @@ do
     function Take.FitSpells(fs, lead, texts, room)
         for n = #texts, 1, -1 do
             local t = lead .. table.concat(texts, ", ", 1, n)
-            if n < #texts then t = t .. " |cff8a8a91" .. EllesmereUI.Lf("and %1$d more", #texts - n) .. "|r" end
+            if n < #texts then t = t .. " " .. EllesmereUI.COLOR_CODES.DIM .. EllesmereUI.Lf("and %1$d more", #texts - n) .. "|r" end
             fs:SetText(t)
             if n == 1 or (fs:GetUnboundedStringWidth() or 0) <= room then return n < #texts end
         end
@@ -1991,7 +2000,7 @@ do
             fs:SetPoint("LEFT", ln, "LEFT", tx, 0)
             fs:SetWidth(0)
             if g then
-                if Take.FitSpells(fs, "|cff8a8a91" .. esc(Spells.CdmFrom(g)) .. "|r ", g.texts, room) then
+                if Take.FitSpells(fs, EllesmereUI.COLOR_CODES.DIM .. esc(Spells.CdmFrom(g)) .. "|r ", g.texts, room) then
                     tip = (tip and (tip .. "\n") or "") .. Spells.CdmGroupTip(g)
                 end
                 fs:SetTextColor(1, 1, 1, 0.9)
@@ -2139,7 +2148,7 @@ do
     -- every 1px line in it was then drawn 2px on one side. Moved onto them.
     function Take.DlgSnap()
         local f, win = dlg, Take.DlgWindow()
-        local es, perfect = f:GetEffectiveScale(), EllesmereUI.PP and EllesmereUI.PP.perfect
+        local es, perfect = f:GetEffectiveScale(), EllesmereUI.PP.perfect
         if not (win and win.IsShown and win:IsShown() and type(perfect) == "number" and es and es > 0) then return end
         local l, t, px = f:GetLeft(), f:GetTop(), perfect / es
         if not (l and t) then return end
@@ -2219,7 +2228,7 @@ do
         dimmer:Hide()
         Close = function() dimmer:Hide() end
         f._dimmer, f._close = dimmer, Close
-        -- "Import from [B] into [A]": the names as pills in their colours
+        -- "Import from [B] into [A]": the names as pills in their colors
         local t1 = EllesmereUI.MakeFont(f, Take.FONT.title, "", 1, 1, 1)
         PP.Point(t1, "TOPLEFT", f, "TOPLEFT", PAD, -17)
         t1:SetText(EllesmereUI.L("Import from"))
@@ -2305,7 +2314,7 @@ do
             local bg = box:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
             bg:SetColorTexture(c[1], c[2], c[3], kind == "ov" and 0.05 or 0.015)
-            if EllesmereUI.PP and EllesmereUI.PP.CreateBorder then
+            if EllesmereUI.PP.CreateBorder then
                 EllesmereUI.PP.CreateBorder(box, c[1], c[2], c[3], 0.6, 1)
             end
             box:Hide()
@@ -2334,6 +2343,7 @@ do
             1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
         cancel._lbl:SetText(EllesmereUI.L("Cancel"))
         cancel:SetScript("OnClick", function() Close() end)
+        f._cancel = cancel
         EllesmereUI:RegisterOnHide(function() Close() end)
         return f
     end
@@ -2545,7 +2555,7 @@ do
         Take.SetPill(dlg._pillA, S.aName, pw)
         Take.SetPill(dlg._colA, S.aName, math.max(60, math.min(240, COL_A - 120)))
         Take.SetPill(dlg._colB, S.bName, math.max(60, math.min(240, LIST_W - Take.GUTTER - COL_B)))
-        dlg._sub:SetText((page and esc(L(page)) or "") .. (own and entry and (": |cffffffff" .. esc(entry) .. "|r") or ""))
+        dlg._sub:SetText((page and esc(L(page)) or "") .. (own and entry and (": " .. EllesmereUI.COLOR_CODES.WHITE .. esc(entry) .. "|r") or ""))
         dlg._msgStd = false
         if dlg._nImport == 0 then
             local waits = false
@@ -2573,6 +2583,11 @@ do
         end
         Take.DlgLayout(y)
         UpdateCount()
+        local left, right = EllesmereUI.PopupButtonOrder(dlg._cancel, dlg._import)
+        left:ClearAllPoints()
+        right:ClearAllPoints()
+        right:SetPoint("BOTTOMRIGHT", dlg, "BOTTOMRIGHT", -PAD, 13)
+        left:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT", -10, 0)
         dlg._dimmer:Show()
     end
 
@@ -2660,7 +2675,7 @@ do
             if not (it.cdmBar or it.withBar) then withRows = true end
         end
         for _, b in ipairs(added) do
-            if b.never then b.tips[#b.tips + 1] = Take.TipLine(Take.TIP_WARN, EllesmereUI.L("Hidden: bar visibility is \"Never\"")) end
+            if b.never then b.tips[#b.tips + 1] = Take.TipLine(Take.TIP_WARN, EllesmereUI.L("Hidden: bar visibility is 'Never'")) end
             b.tip = Take.TipLine(Take.TIP_NAME, b.name) .. (#b.tips > 0 and ("\n" .. table.concat(b.tips, "\n")) or "")
         end
         if wrote then

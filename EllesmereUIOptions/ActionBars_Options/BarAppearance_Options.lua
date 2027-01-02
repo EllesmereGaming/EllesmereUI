@@ -1112,7 +1112,7 @@ local function BuildBarAppearance(parent, y, ctx)
                 if BlizzStyleOn() then
                     EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("actionbars"), "disabled"))
                 else
-                    EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.DisabledTooltip("Set Icon Background above 0"))
+                    EllesmereUI.ShowWidgetTooltip(self, EllesmereUI.L("Set Icon Background above 0"))
                 end
             end
         end)
@@ -1954,7 +1954,7 @@ local function BuildBarAppearance(parent, y, ctx)
             local block = CreateFrame("Frame", nil, swatch)
             block:SetAllPoints(); block:SetFrameLevel(swatch:GetFrameLevel() + 10); block:EnableMouse(true)
             block:SetScript("OnEnter", function()
-                EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.DisabledTooltip("Set Cooldown Swipe Opacity above 0"))
+                EllesmereUI.ShowWidgetTooltip(swatch, EllesmereUI.L("Set Cooldown Swipe Opacity above 0"))
             end)
             block:SetScript("OnLeave", function() EllesmereUI.HideWidgetTooltip() end)
             EllesmereUI.RegisterWidgetRefresh(function()

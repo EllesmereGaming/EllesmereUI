@@ -2333,7 +2333,7 @@ initFrame:SetScript("OnEvent", function(self)
               -- Textures are a Modern-style feature; the EllesmereUI style
               -- always renders its own untextured art stack.
               disabled = function() return (theme and theme.style) ~= "modern" end,
-              disabledTooltip = "Modern Background Style is required.",
+              disabledTooltip = "Modern Background Style is required.", rawTooltip = true,
               values = btValues, order = btOrder,
               getValue = function() return cfg.barTexture or "none" end,
               setValue = function(v)
@@ -2516,6 +2516,7 @@ initFrame:SetScript("OnEvent", function(self)
                   end
                   return "Not available for horizontal bars"
               end,
+              itemRawTooltip = true,
               getValue = function()
                   local v = cfg.snapEdge
                   if v == nil then v = "none" end
@@ -3119,12 +3120,13 @@ initFrame:SetScript("OnEvent", function(self)
             -- Toggle row for a setting whose default is ON: nil has to read as
             -- true, which the `== true` of MkToggle (further down) cannot
             -- express. Declared here because the icon row below needs it too.
+            -- Every Show Icon switch refreshes the page: Icon Style greys by it.
             local function MkToggleOn(label, key, tip)
                 return { type = "toggle", text = label, tooltip = tip,
                     getValue = function() return s[key] ~= false end,
                     setValue = function(v)
                         s[key] = v and true or false
-                        Apply()
+                        Apply(); EllesmereUI:RefreshPage()
                     end }
             end
 
@@ -3268,7 +3270,7 @@ initFrame:SetScript("OnEvent", function(self)
                       getValue = function() return s.showIcon ~= false end,
                       setValue = function(v)
                           s.showIcon = v and true or false
-                          Apply()
+                          Apply(); EllesmereUI:RefreshPage()
                       end }
                 end
                 if b.type == "profession" or b.type == "profession2" then
@@ -3278,7 +3280,7 @@ initFrame:SetScript("OnEvent", function(self)
                       getValue = function() return s.showIcon ~= false end,
                       setValue = function(v)
                           s.showIcon = v and true or false
-                          Apply()
+                          Apply(); EllesmereUI:RefreshPage()
                       end }
                 end
                 if b.type == "spec" then
@@ -3288,7 +3290,7 @@ initFrame:SetScript("OnEvent", function(self)
                       getValue = function() return s.showIcon ~= false end,
                       setValue = function(v)
                           s.showIcon = v and true or false
-                          Apply()
+                          Apply(); EllesmereUI:RefreshPage()
                       end }
                 end
                 if b.type == "supplies" then
@@ -3307,7 +3309,7 @@ initFrame:SetScript("OnEvent", function(self)
                       getValue = function() return s.showIcon == true end,
                       setValue = function(v)
                           s.showIcon = v and true or false
-                          Apply()
+                          Apply(); EllesmereUI:RefreshPage()
                       end }
                 end
                 if b.type == "ilvl" then
@@ -3348,7 +3350,7 @@ initFrame:SetScript("OnEvent", function(self)
                     getValue = function() return s[key] == true end,
                     setValue = function(v)
                         s[key] = v and true or false
-                        Apply()
+                        Apply(); EllesmereUI:RefreshPage()
                     end }
             end
 
@@ -3439,7 +3441,7 @@ initFrame:SetScript("OnEvent", function(self)
                       values = { auto = "Automatic", manual = "Manual" },
                       order = { "auto", "manual" },
                       disabled = WidthInert,
-                      disabledTooltip = INERT_TIP,
+                      disabledTooltip = INERT_TIP, rawTooltip = true,
                       getValue = function() return ns.LocationWidthMode(s) end,
                       setValue = function(v)
                           s.widthMode = v
@@ -3473,6 +3475,7 @@ initFrame:SetScript("OnEvent", function(self)
                           if WidthInert() then return INERT_TIP end
                           return "Manual width is required."
                       end,
+                      rawTooltip = true,
                       getValue = function()
                           local v = s.maxWidth
                           if v == nil then v = ns.LOC_MAX_WIDTH_DEFAULT end
@@ -3519,7 +3522,8 @@ initFrame:SetScript("OnEvent", function(self)
                     { type = "toggle", text = "Gold Tracking and History", noCapture = true,
                       tooltip = "Shows every character's gold on hover.",
                       getValue = function() return EllesmereUI.GetGoldLedger().IsTracking() end,
-                      setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v) end },
+                      -- The refresh: the Factions row of WoW Forever greys by it.
+                      setValue = function(v) EllesmereUI.GetGoldLedger().SetTracking(v); EllesmereUI:RefreshPage() end },
                 }
                 -- WoW Forever: which characters the gold tooltip lists, the ledger's account-wide
                 -- choice shared with Gold Tracking and History in the bags' panel (noCapture, as above).

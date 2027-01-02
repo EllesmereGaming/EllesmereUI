@@ -660,11 +660,12 @@ local function ApplyDrop()
 
 end
 
-local function StopSidebarDrag()
+-- cancelled: end the drag with nothing dropped
+local function StopSidebarDrag(cancelled)
     if not _dragFromCatIdx then return end
 
     if _dragSourceBtn then _dragSourceBtn:SetAlpha(1) end
-    ns.KeepSelections(ApplyDrop)
+    if not cancelled then ns.KeepSelections(ApplyDrop) end
 
     _dragFromCatIdx = nil
     _dragSourceBtn = nil
@@ -2555,7 +2556,11 @@ local function BuildSidebarButtons(win, categoryCounts, totalCount)
                 _sidebarDragDetect:Hide()
                 if self._didDrag then StopSidebarDrag() end
             end)
-
+            -- Window closed mid-press: a hidden row gets no OnMouseUp
+            btn:SetScript("OnHide", function(self)
+                self._dragPending = false
+                if _dragSourceBtn == self then StopSidebarDrag(true) end
+            end)
 
             sidebarBtns[i] = btn
         end

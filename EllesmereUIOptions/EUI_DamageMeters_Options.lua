@@ -291,6 +291,7 @@ initFrame:SetScript("OnEvent", function(self)
                 rows = {
                     { type = "toggle", label = "Unsafe Refresh Rate",
                       tooltip = "Allows Refresh Rate below 0.5s, which can cost you frames.",
+                      undoDeep = DB,   -- off also lifts a faster Refresh Rate
                       get = function() return Cfg("unsafeRefreshRate") == true end,
                       set = function(v)
                           Set("unsafeRefreshRate", v)
@@ -1919,7 +1920,7 @@ initFrame:SetScript("OnEvent", function(self)
             EllesmereUI.RegisterWidgetRefresh(cbDDRefresh)
         end
 
-        -- Row 3: Icon Size (+ icon zoom cog) | Max Icons
+        -- Row 3: Icon Size (+ icon zoom cog) | Max Icons (+ center row cog)
         local shSizeRow
         shSizeRow, h = W:DualRow(parent, y,
             { type = "slider", text = "Icon Size",
@@ -1948,6 +1949,17 @@ initFrame:SetScript("OnEvent", function(self)
                 disabled = shZoomOff, disabledTooltip = "Icon History or Bar History",
             })
         end
+        -- Inline cog on Max Icons: Center Row.
+        EllesmereUI.BuildInlineCog(shSizeRow._rightRegion, {
+            title = "Max Icons",
+            rows = {
+                { type = "toggle", label = "Center Row",
+                  tooltip = "Centers a row that holds fewer than Max Icons. Off keeps the newest icon on its saved spot.",
+                  get = function() return SHDB().iconCenterRow or false end,
+                  set = function(v) SHDB().iconCenterRow = v; RefreshSH() end },
+            },
+            disabled = iconOff, disabledTooltip = "Icon History",
+        })
 
         -- Row 4: Icon Spacing | Opacity
         _, h = W:DualRow(parent, y,
@@ -1965,11 +1977,13 @@ initFrame:SetScript("OnEvent", function(self)
 
         -- Row 5: Animation Style | Fade-Out Time
         local shAnimValues = {
-            none  = "None",
-            slide = "Slide In",
-            fly   = "Fly In",
+            none   = "None",
+            slide  = "Slide In",
+            fly    = "Fly In",
+            row    = "Shift Row",
+            rowfly = "Shift Row (Fly)",
         }
-        local shAnimOrder = { "none", "slide", "fly" }
+        local shAnimOrder = { "none", "slide", "fly", "row", "rowfly" }
         _, h = W:DualRow(parent, y,
             { type = "dropdown", text = "Animation Style",
               disabled = iconOff, disabledTooltip = "Icon History",

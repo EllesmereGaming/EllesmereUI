@@ -1150,7 +1150,7 @@ local function PaintTwin(rec, cfg, bar)
         bbg:SetAtlas("UI-HUD-CoolDownManager-Bar-BG")
         bbg:ClearAllPoints()
         bbg:SetPoint("TOPLEFT", sb, "TOPLEFT", -2, 2)
-        bbg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 4, -7)
+        bbg:SetPoint("BOTTOMRIGHT", sb, "BOTTOMRIGHT", 6, -7)
         bbg:Show()
     else
         bbg:Hide()
@@ -1241,6 +1241,20 @@ local function PaintTwin(rec, cfg, bar)
             rec.borderMade = nil
         end
         bh:Hide()
+    end
+
+    -- Show Icon Divider (the whole bar only): the bar's own line, under the texts.
+    local divider = rec.divider
+    if cfg.showIconDivider and hasIcon and bSz > 0 then
+        if not divider then
+            divider = rec.textHost:CreateTexture(nil, "BACKGROUND")
+            divider._icon, divider._twinBar = icon, bar
+            rec.divider = divider
+        end
+        divider._cfg = cfg
+        ns.LayoutTBBIconDivider(divider)
+    elseif divider then
+        divider:Hide()
     end
 
     -- Texts.

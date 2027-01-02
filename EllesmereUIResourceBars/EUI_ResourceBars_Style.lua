@@ -264,6 +264,19 @@ function ns.ERB_BlizzMatchPad(vertical)
     if vertical then return 3, 2 end
     return 2, 3
 end
+-- The same rim per side (left, right, top, bottom) for the unlock outline
+-- (getOutset); nil under the other looks.
+function ns.ERB_BlizzOutset(vertical)
+    if ns.ERB_BarsStyle() ~= "blizzard" or not ns.ERB_BlizzMatchPad(vertical) then return nil end
+    if vertical then return 2, 1, 1, 1 end
+    return 1, 1, 2, 1
+end
+-- Health, power and class resource: none under "Border Around All", whose bars
+-- are meant to touch inside the one frame.
+function ns.ERB_BarOutset(vertical)
+    if ns.ERB_GroupSettingOn() then return nil end
+    return ns.ERB_BlizzOutset(vertical)
+end
 -- EllesmereUI look: what a bar's textured border draws OUTSIDE the bar, for
 -- the same size matching, from the exact arguments the bar's renderer hands
 -- ApplyBorderStyle (`c` = the bar's resolved settings). nil for a solid border
@@ -552,7 +565,8 @@ end
 -- to go back to 10 (_erbRaised on our slot).
 function ns.ERB_ClassRaise(sp)
     local f = secondaryFrame
-    local want = 10
+    local base = f._erbMouseTrack and 9980 or 10   -- on the cursor: ApplyBarAnchor's level
+    local want = base
     if sp.raiseLevel then
         local strata, top = f:GetFrameStrata(), 0
         local hb = healthBar and healthBar._border and healthBar._border._frame
@@ -561,7 +575,7 @@ function ns.ERB_ClassRaise(sp)
         if pbf and pbf:GetFrameStrata() == strata then top = max(top, pbf:GetFrameLevel()) end
         local gb = ERB.db.profile.gcdBar
         if gb and gb.enabled and (gb.frameStrata or "MEDIUM") == strata then top = max(top, 20) end
-        want = max(10, top + 5)
+        want = max(base, top + 5)
     end
     if f:GetFrameLevel() ~= want then f:SetFrameLevel(want) end
     f._erbRaised = sp.raiseLevel and true or nil

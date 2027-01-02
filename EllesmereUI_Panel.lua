@@ -1703,7 +1703,9 @@ local function BuildSidebar()
         -- Arrow state: dimmed when nothing is below. Runs before the no-scroll return.
         do
             local cur = tonumber(addonScrollFrame:GetVerticalScroll()) or 0
-            local atBottom = (maxScroll <= 0.5) or (cur >= maxScroll - 0.5)
+            -- The wheel and the arrow rest on the last whole pixel, a little short of the range
+            local scale = addonScrollFrame:GetEffectiveScale()
+            local atBottom = (maxScroll <= 0.5) or (cur >= math.floor(maxScroll * scale) / scale - 0.5)
             arrowBtn._atBottom = atBottom
             if atBottom then
                 arrowBtn:SetAlpha(arrowBtn._aDisabled)
@@ -2253,7 +2255,7 @@ local function BuildSidebar()
     -- labels = { [page] = { row name, ... } }, extra = { line, ... } }. nil
     -- clears every row and tab.
     do
-        -- Compare colour (the fixed EUI green #0CD29D, not the theme accent):
+        -- Compare color (the fixed EUI green #0CD29D, not the theme accent):
         -- pills, marks, ghosts.
         EllesmereUI.COMPARE_RGB = { 12/255, 210/255, 157/255 }
         -- A pill: the house pill art (EllesmereUI.SetPillArt) on a pixel layer,
@@ -2289,7 +2291,7 @@ local function BuildSidebar()
             end
             return f
         end
-        -- A count or note: plain text in the fill's colour, no shape (the
+        -- A count or note: plain text in the fill's color, no shape (the
         -- client draws a string up to 1 px off its laid-out spot, which showed
         -- in any shape around it). pill._text is the font string.
         function EllesmereUI.MakeCountPill(parent, h, size, fill, frame)
@@ -2303,14 +2305,13 @@ local function BuildSidebar()
             function p:SetCount(text)
                 fs:SetText(text)
                 local w = fs:GetUnboundedStringWidth() or 0
-                p._cw = w
                 PanelPP.Width(p, math.ceil(w))
             end
             return p
         end
         -- Struck through: a value or entry that exists only in the active
         -- profile. Grey text with a 1 px line over the drawn text.
-        -- SetStrike(fs, false) removes the line and restores the colour.
+        -- SetStrike(fs, false) removes the line and restores the color.
         -- The state lives on the text, not on the line: the page pool hides or
         -- reparents regions it does not own. The line sits on a child frame one
         -- level up, since text draws over textures of its own frame's layer.
@@ -2355,7 +2356,7 @@ local function BuildSidebar()
         end
         -- Diameter of every compare count circle (two digits fit at 11 px).
         EllesmereUI.COMPARE_COUNT_D = 20
-        -- The count pill of the sidebar, tabs and menus: compare-colour text on a soft fill.
+        -- The count pill of the sidebar, tabs and menus: compare-color text on a soft fill.
         function EllesmereUI.MakeCompareCountPill(parent, frame)
             local c = EllesmereUI.COMPARE_RGB
             return EllesmereUI.MakeCountPill(parent, EllesmereUI.COMPARE_COUNT_D, 12,
@@ -2480,7 +2481,7 @@ local function BuildSidebar()
                     end)
                     hit:SetMouseClickEnabled(false)
                     btn._cmpHit = hit
-                    -- a 2px compare-colour edge 3 px inside the row's left side (clear of the window's rim)
+                    -- a 2px compare-color edge 3 px inside the row's left side (clear of the window's rim)
                     local c = EllesmereUI.COMPARE_RGB
                     local edge = btn:CreateTexture(nil, "OVERLAY", nil, 7)
                     edge:SetColorTexture(c[1], c[2], c[3], 0.95)
@@ -3571,7 +3572,7 @@ local function BuildFooter(rightW, rightX)
 
                 local hint = MakeFont(linkPopup, 11, nil, TEXT_SECTION.r, TEXT_SECTION.g, TEXT_SECTION.b, TEXT_SECTION.a)
                 hint:SetPoint("TOP", linkPopup, "TOP", 0, -10)
-                hint:SetText("Press Ctrl+C to copy, then Escape to close")
+                hint:SetText(EllesmereUI.L("Press Ctrl+C to copy, then Escape to close"))
 
                 local eb = CreateFrame("EditBox", nil, linkPopup)
                 eb:SetSize(340, 26)
@@ -4064,8 +4065,9 @@ function EllesmereUI.ModuleOpenPage(folderName)
     -- Validate saved page still exists in this module's page list
     local validPage = nil
     if savedPage and config.pages then
-        for _, p in ipairs(config.pages) do
-            if p == savedPage then validPage = savedPage; break end
+        -- (no ipairs: a caller could swap it and be handed the page list)
+        for i = 1, #config.pages do
+            if config.pages[i] == savedPage then validPage = savedPage; break end
         end
     end
     return EUI_NS.CompareOpenPage(folderName, validPage or (config.pages and config.pages[1]), config.pages)
@@ -5500,6 +5502,11 @@ local function PagePassBody(cacheKey, pageName, config, refresh)
     if config.getHeaderBuilder then
         local okH, hb = xpcall(config.getHeaderBuilder, EUI_NS.ReportError, pageName)
         if okH then headerBuilder = hb else ok = false end
+    end
+    -- The suite's pages draw their header in buildPage; a plugin's is drawn here,
+    -- unless its buildPage did
+    if ok and headerBuilder and config._plugin and not contentHeaderFrame:IsShown() then
+        EllesmereUI:SetContentHeader(headerBuilder)
     end
     local searchSensitive = EllesmereUI._passReadSearchFlag or nil
     EllesmereUI._passReadSearchFlag = nil

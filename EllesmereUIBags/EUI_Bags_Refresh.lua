@@ -131,6 +131,11 @@ function ns.SetHeaderHint(hdr, text)
 end
 end
 
+-- A header link ("Hide", "Clear") is as wide as its text, never under minW
+function ns.FitHeaderLink(btn, minW)
+    btn:SetWidth(math.max(minW, math.ceil(btn._fs:GetUnboundedStringWidth() or 0) + 2))
+end
+
 -- "Clear" link on a Recent Items header, sitting just left of its "Hide" link
 -- (or at the header's right edge when there is none, as in the list).
 -- Opt-in (bagShowRecentClear, default off): callers gate on the setting, so a
@@ -158,6 +163,7 @@ local function ShowRecentClearButton(hdr, hideBtn)
         end)
         hdr._clearBtn = cb
     end
+    ns.FitHeaderLink(hdr._clearBtn, 34)
     hdr._clearBtn:ClearAllPoints()
     if hideBtn then
         hdr._clearBtn:SetPoint("RIGHT", hideBtn, "LEFT", -6, 0)

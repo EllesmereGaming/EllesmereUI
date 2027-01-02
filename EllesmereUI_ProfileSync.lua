@@ -967,10 +967,11 @@ do
         local cancelBtn, confirmBtn = ui.cancelBtn, ui.confirmBtn
         cancelBtn._reset(fontPath)
         confirmBtn._reset(fontPath)
-        cancelBtn:ClearAllPoints()
-        cancelBtn:SetPoint("TOPRIGHT", f, "TOP", -6, cy)
-        confirmBtn:ClearAllPoints()
-        confirmBtn:SetPoint("TOPLEFT", f, "TOP", 6, cy)
+        local left, right = EllesmereUI.PopupButtonOrder(cancelBtn, confirmBtn)
+        left:ClearAllPoints()
+        left:SetPoint("TOPRIGHT", f, "TOP", -6, cy)
+        right:ClearAllPoints()
+        right:SetPoint("TOPLEFT", f, "TOP", 6, cy)
         cy = cy - 26
 
         f:SetSize(W, -cy + PAD)

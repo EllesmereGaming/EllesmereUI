@@ -395,7 +395,7 @@ do
     local dirtyBags = {}
     local function ScanBags(onlyDirty)
         if not (GetInstant and GetUseSpell) then return end
-        for bag = 0, NUM_BAG_SLOTS do
+        for bag = 0, Enum.BagIndex.ReagentBag do
             if not onlyDirty or dirtyBags[bag] then
                 dirtyBags[bag] = nil
                 ScanBag(bag)

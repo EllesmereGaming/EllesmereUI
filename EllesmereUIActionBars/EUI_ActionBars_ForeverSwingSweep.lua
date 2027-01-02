@@ -97,7 +97,8 @@ local function Style(btn)
         st.r, st.g, st.b, st.a = r, g, b, a
         cd:SetSwipeColor(r, g, b, a)
     end
-    if st.mask ~= mask then
+    -- Cooldowns document no mask methods; the swipe texture below has the shape.
+    if cd.AddMaskTexture and st.mask ~= mask then
         if st.mask then cd:RemoveMaskTexture(st.mask) end
         if mask then cd:AddMaskTexture(mask) end
         st.mask = mask

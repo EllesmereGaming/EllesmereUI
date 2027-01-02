@@ -27,7 +27,7 @@ function ns.CDM_RotationKeybindText() return keybind end   -- read only: Click t
 local CB_SPELL = "AssistedCombatManager.OnAssistedHighlightSpellChange"
 local CB_ROTATION = "AssistedCombatManager.RotationSpellsUpdated"
 local CB_STATE = "AssistedCombatManager.OnSetUseAssistedHighlight"
-local edgeEvents = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
+local edgeEvents = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD" }
 local watchEvents = {
     "UPDATE_SHAPESHIFT_FORM", "UPDATE_OVERRIDE_ACTIONBAR", "UPDATE_VEHICLE_ACTIONBAR",
     "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE",
@@ -170,7 +170,8 @@ local function OnEvent(self, event)
     -- reads false inside the PLAYER_REGEN_DISABLED dispatch.
     if event == "PLAYER_REGEN_DISABLED" then
         inCombat = true
-    elseif event == "PLAYER_REGEN_ENABLED" then
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_DEAD" then
+        -- A death in a boss fight that goes on may bring no PLAYER_REGEN_ENABLED.
         inCombat = false
     elseif event == "PLAYER_ENTERING_WORLD" then
         inCombat = (InCombatLockdown() or UnitAffectingCombat("player")) and true or false

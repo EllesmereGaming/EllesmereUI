@@ -125,9 +125,10 @@ end
 -- color curve there, read with the plain percent, and its alpha is the answer.
 local IS_122 = EllesmereUI.IS_122 == true
 local function CurvePoint(a) return IS_122 and CreateColor(1, 1, 1, a) or a end
+-- Predicted health, as the frame's bar: the plain value trails it, and no event follows.
 local function CurveAlpha(frame, unit)
-    if IS_122 then return frame._healthVisCurve:Evaluate(UnitHealthPercent(unit, false)).a end
-    return UnitHealthPercent(unit, false, frame._healthVisCurve)
+    if IS_122 then return frame._healthVisCurve:Evaluate(UnitHealthPercent(unit, true)).a end
+    return UnitHealthPercent(unit, true, frame._healthVisCurve)
 end
 -- The reveal's alpha right now, nil while it does not apply.
 function ns.UF_HealthVisNow(frame)
@@ -240,8 +241,10 @@ end
 
 -- OnHide: a frame hidden under the cursor may get no OnLeave, and must not come
 -- back revealed for a cursor that has moved on.
+local heldFrame  -- the frame whose reveal outlives its OnLeave (HoldReveal)
 function ns.UF_HoverClear(frame)
     frame._visHovered = nil
+    if heldFrame == frame then heldFrame = nil end
 end
 
 -- Hover reveal for frame (the unit button under the cursor, or a child that
@@ -307,9 +310,56 @@ local function HoverRestore(frame)
 end
 ns.UF_HoverReveal, ns.UF_HoverRestore = HoverReveal, HoverRestore
 
+-- Whether the cursor is on something that hangs from frame: its aura icons lie over it or
+-- beside it and take the mouse. Asked of the focus, since the containers' own edges can be
+-- secret values.
+local function OverOwnChild(frame)
+    local f = GetMouseFoci()[1]
+    while f and not f:IsForbidden() do
+        if f == frame then return true end
+        f = f:GetParent()
+    end
+    return false
+end
+
+-- Leaving a frame on Mouseover: its reveal stays one beat (the gap between the frame and
+-- its icons), then for as long as the cursor is on one of them. One timer at a time, and
+-- only while a reveal is held.
+local HOLD_BEAT = 0.1
+local holdRunning = false
+local function HoldTick()
+    holdRunning = false
+    local frame = heldFrame
+    if not frame then return end
+    if OverOwnChild(frame) then
+        holdRunning = true
+        C_Timer.After(HOLD_BEAT, HoldTick)
+        return
+    end
+    heldFrame = nil
+    HoverRestore(frame)
+end
+local function HoldReveal(frame)
+    local unitKey = HoverKey(frame)
+    local owner, ownerKey
+    if unitKey and db and db.profile then owner, ownerKey = HoverOwner(frame, unitKey) end
+    local s = ownerKey and db.profile[ownerKey]
+    if not (s and ns.VisMouseoverWired(s)) then return false end
+    heldFrame = frame
+    if not holdRunning then
+        holdRunning = true
+        C_Timer.After(HOLD_BEAT, HoldTick)
+    end
+    return true
+end
+
 local function UnitFrame_OnEnter(self)
     local unit = self._euiUnit
     if not unit then return end
+    -- Back on the held frame, or on another one: the held one goes to rest at once.
+    local held = heldFrame
+    heldFrame = nil
+    if held and held ~= self then HoverRestore(held) end
     local tipS = HoverReveal(self)
     if GameTooltip and GameTooltip_SetDefaultAnchor then
         local showTooltip = not tipS or tipS.showUnitTooltip ~= false
@@ -339,7 +389,7 @@ local function UnitFrame_OnLeave(self)
         self._healthVisHovered = nil
         return
     end
-    HoverRestore(self)
+    if not HoldReveal(self) then HoverRestore(self) end
     if self._tooltipTicker then self._tooltipTicker:Cancel(); self._tooltipTicker = nil end
     if GameTooltip and GameTooltip:IsOwned(self) then
         GameTooltip:Hide()

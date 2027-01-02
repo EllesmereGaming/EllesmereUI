@@ -38,7 +38,8 @@ local EllesmereUI = _G.EllesmereUI
 if not EllesmereUI then return end
 if not (Menu and Menu.ModifyMenu and Menu.GetManager and MenuUtil and MenuUtil.GetElementText) then return end
 
-local HOUSING_OK = C_Housing and C_Housing.GetOthersOwnedHouses and C_Housing.VisitHouse
+-- WoW Forever has the calls but no houses.
+local HOUSING_OK = not EllesmereUI.IS_FOREVER and C_Housing and C_Housing.GetOthersOwnedHouses and C_Housing.VisitHouse
 
 -------------------------------------------------------------------------------
 --  Theme (the window skin engine's palette)
@@ -168,6 +169,7 @@ local function BuildDock()
     end)
     d:SetScript("OnShow", function()
         dockEv:RegisterEvent("PLAYER_ENTERING_WORLD")
+        dockEv:RegisterEvent("PLAYER_REGEN_DISABLED")
     end)
     dockEv:SetScript("OnEvent", function() d:Hide() end)
     dock = d
@@ -175,9 +177,10 @@ local function BuildDock()
 end
 
 -- Called by the backstop right after its (tainted) re-open, while that menu is
--- the open one.
+-- the open one. Never in combat: the list's secure buttons can be neither made
+-- nor shown there.
 function EllesmereUI._ShowReopenedMenuExtras(unit)
-    if not HOUSING_OK or not reopenContext or reopenContext.unit ~= unit then return end
+    if not HOUSING_OK or InCombatLockdown() or not reopenContext or reopenContext.unit ~= unit then return end
     local mgr = Menu.GetManager()
     local menu = mgr and mgr.GetOpenMenu and mgr:GetOpenMenu()
     if not menu or (menu.IsForbidden and menu:IsForbidden()) then return end
@@ -206,7 +209,6 @@ local FRAME_W = 440
 local HEADER_H = 32
 
 local listFrame, rows, statusText, titleText
-local pendingHouses      -- last received house list, re-applied after combat
 local listEv = CreateFrame("Frame")
 
 local function BuildList()
@@ -298,13 +300,6 @@ local function ApplyHouses(houses)
         statusText:Show()
         return
     end
-    -- Attribute writes are refused in combat; keep the list and re-apply on
-    -- PLAYER_REGEN_ENABLED (registered while shown).
-    if InCombatLockdown() then
-        statusText:SetText(EllesmereUI.L("Leave combat to enable visiting."))
-        statusText:Show()
-        return
-    end
     statusText:Hide()
     for i = 1, math.min(#houses, MAX_ROWS) do
         local h = houses[i]
@@ -331,25 +326,22 @@ end
 
 listEv:SetScript("OnEvent", function(self, event, arg1)
     if event == "VIEW_HOUSES_LIST_RECIEVED" then
-        pendingHouses = arg1
         ApplyHouses(arg1)
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        if pendingHouses then ApplyHouses(pendingHouses) end
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        -- A successful visit loads a new map; the list has done its job.
+    else
+        -- A successful visit loads a new map; the list has done its job. A fight
+        -- begins: its secure buttons would keep it from being filled or closed.
         if listFrame then listFrame:Hide() end
     end
 end)
 
 local function ListOnShow()
     listEv:RegisterEvent("VIEW_HOUSES_LIST_RECIEVED")
-    listEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+    listEv:RegisterEvent("PLAYER_REGEN_DISABLED")
     listEv:RegisterEvent("PLAYER_ENTERING_WORLD")
 end
 
 local function ListOnHide()
     listEv:UnregisterAllEvents()
-    pendingHouses = nil
 end
 
 -- Request the list for the menu's player.
@@ -370,7 +362,6 @@ function OpenHousesFor(contextData)
     if issecretvalue and (issecretvalue(guid) or issecretvalue(name)) then return end
     if not guid then return end
 
-    pendingHouses = nil
     titleText:SetText(string.format(VIEW_HOUSES_TITLE or "%s's Houses", name))
     ClearRows()
     statusText:SetText(EllesmereUI.L("Loading houses..."))

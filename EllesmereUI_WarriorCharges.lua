@@ -350,6 +350,7 @@ local function BuildHostPhase(H, powerKey, opts)
                 button:SetApplicationBar(bar, barOpts)
             end)
             if not ok then st.err = err; return end
+            JoinRow(H, bft)
             st.bar = bar
             st.bft = bft
             st.regMax = maxApps
@@ -379,6 +380,8 @@ local function BuildHostPhase(H, powerKey, opts)
                 -- Sublevels +2..+6, over the fill (ARTWORK 0, field-proven) and the
                 -- Gradient (+1). Ticks stay above on the +4 sepHost frame.
                 local strip = bar:CreateTexture(nil, "ARTWORK", nil, i + 1)
+                -- Joined first: a texture that waits for art there gives up its masks.
+                JoinRow(H, strip)
                 strip:AddMaskTexture(st.thMask)
                 strip:Hide()
                 st.thStrips[i] = strip
@@ -490,6 +493,7 @@ local function BuildFullOverlay(H, powerKey, opts)
             if tex then tex:SetVertexColor(f.r or 1, f.g or 1, f.b or 1, f.a or 1) end
             local ok, err = pcall(button.SetApplicationBar, button, bar, FullBarOpts(maxApps))
             if not ok then st.fullErr = err; return end
+            JoinRow(H, tex)
             st.fullBtn, st.fullBar, st.fullTex, st.fullMax = button, bar, tex, maxApps
         end,
     })

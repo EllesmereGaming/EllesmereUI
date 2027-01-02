@@ -332,6 +332,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
                   return "Inside positions require Detached mode"
               end
           end,
+          itemRawTooltip=true,
           getValue=function() return PV("partyPortraitSide", "left") end,
           setValue=function(v)
               PtSet("partyPortraitSide", v)
@@ -376,6 +377,7 @@ function ns.RF_BuildPartyPortrait(parent, y, W, PSSet)
           order={ "none", "portrait", "circle", "square", "csquare", "diamond", "hexagon", "shield" },
           itemDisabled=function(v) return v == "none" and PV("partyPortraitMode", "2d") ~= "3d" end,
           itemDisabledTooltip=function(v) if v == "none" then return "None shape requires 3D Art Style" end end,
+          itemRawTooltip=true,
           getValue=function() return PV("partyPortraitShape", "portrait") end,
           setValue=function(v) PtSet("partyPortraitShape", v) end },
         { type="multiSwatch", text="Shape Border",

@@ -232,7 +232,7 @@ local function BuildCustomIndicators(minimap)
     _customIndicators.crafting:SetScript("OnEnter", function(self)
         if craftBaseEnter then craftBaseEnter(self) end
         if not GetFFD(self).freeMoveJustDragged and not EllesmereUI._clickToEditActive then
-            local label = "Crafting Orders"
+            local label = MAILFRAME_CRAFTING_ORDERS_TOOLTIP_TITLE
             if C_CraftingOrders and C_CraftingOrders.GetPersonalOrdersInfo then
                 local infos = C_CraftingOrders.GetPersonalOrdersInfo()
                 if type(infos) == "table" then
@@ -241,7 +241,7 @@ local function BuildCustomIndicators(minimap)
                         local count = tonumber(info.numPersonalOrders) or 0
                         if count > 0 then
                             local name = tostring(info.professionName or info.profession or "Unknown")
-                            lines[#lines + 1] = count .. " " .. name .. " Order" .. (count > 1 and "s" or "")
+                            lines[#lines + 1] = PERSONAL_CRAFTING_ORDERS_AVAIL_FMT:format(count, name)
                         end
                     end
                     if #lines > 0 then

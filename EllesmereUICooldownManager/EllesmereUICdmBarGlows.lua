@@ -518,6 +518,24 @@ local function ReadRealCooldown(sid)
     return (info and info.isActive and not info.isOnGCD) or false
 end
 
+-- No event tells that a cooldown ran out: one expiry widget per such spell (as the CD
+-- Ready sound's) asks for the pass then. The widget's own end is the answer: the game can
+-- still read active on that frame, and a running GCD reads active too.
+local usableExpiry = {}  -- [live spellID] = widget
+local function ArmUsableExpiry(sid)
+    local w = usableExpiry[sid]
+    if not w then
+        w = ns._hookInternals.NewCdExpiryWidget(function()
+            if not usableEventsOn then return end
+            usableOnCD[sid] = false
+            ns.BarGlowUsableEdge()
+        end)
+        usableExpiry[sid] = w
+    end
+    local dur = C_Spell.GetSpellCooldownDuration(sid, true)
+    if dur then w:SetCooldownFromDurationObject(dur, true) end
+end
+
 local function UsableSpellOf(overlay)
     return overlay._abilitySid and LiveSpell(overlay._abilitySid) or ButtonSpellID(overlay:GetParent())
 end
@@ -529,7 +547,10 @@ local function RefreshUsableCooldowns()
         if overlay:IsShown()
            and overlay._assignEntry and overlay._assignEntry.mode == "USABLE" then
             local sid = UsableSpellOf(overlay)
-            if sid and usableOnCD[sid] == nil then usableOnCD[sid] = ReadRealCooldown(sid) end
+            if sid and usableOnCD[sid] == nil then
+                usableOnCD[sid] = ReadRealCooldown(sid)
+                if usableOnCD[sid] then ArmUsableExpiry(sid) end
+            end
         end
     end
 end
@@ -583,6 +604,7 @@ local function UsablePressable(sid, requirePower, anyStance)
     local onCD = usableOnCD[sid]
     if onCD == nil then
         onCD = ReadRealCooldown(sid); usableOnCD[sid] = onCD
+        if onCD then ArmUsableExpiry(sid) end
     elseif onCD then
         -- isActive can be trusted outside the event (only isOnGCD cannot): a
         -- cooldown that has ended reads inactive, so the glow comes back without
@@ -999,6 +1021,25 @@ local function HookRebindPageEdges()
         end
     end
 end
+-- The spells the bound At Stacks glows count (ns._barGlowStackSids). One whose
+-- buff is already up has no count until the buff tick's next full pass (no data
+-- keeps an At Stacks glow off): ask for one, and wake the parked tick for a
+-- spell not counted before.
+local function CountStacksOf(sids)
+    local known = ns._barGlowStackSids
+    ns._barGlowStackSids = sids
+    if not sids then return end
+    ns._acGen = (ns._acGen or 0) + 1
+    for sid in pairs(sids) do
+        if not (known and known[sid]) then
+            ns._btDirty = true
+            if ns.ArmBuffTicker then ns.ArmBuffTicker() end
+            break
+        end
+    end
+    -- And one as the game stops hiding counts (EllesmereUICdmHooks.lua).
+    ns.StackCountLift()
+end
 local function SyncRebindEvents(on)
     ns._barGlowRebindOn = on or nil
     if on and not rebindFlush then
@@ -1008,7 +1049,19 @@ local function SyncRebindEvents(on)
             self:Hide()
             local bg = _cachedBG
             if not bg or not bg.enabled then return end
-            local _, _, _, anyUsable, _, swingWindows, anyHealth = BindOverlays(bg)
+            local stackSids, _, anyHero, anyUsable, _, swingWindows, anyHealth = BindOverlays(bg)
+            -- At Stacks and hero tree glows first bound here join the last setup's;
+            -- one off the bars for now keeps its count and its game gate until the
+            -- next setup (in combat a gate cannot be built again).
+            if stackSids then
+                local known = ns._barGlowStackSids
+                if known then
+                    for sid in pairs(known) do stackSids[sid] = true end
+                end
+                CountStacksOf(stackSids)
+                if ns.BarGlowStackGate_Set then ns.BarGlowStackGate_Set(stackWants, true) end
+            end
+            if anyHero then ns._barGlowAnyHero = true end
             -- A glow can first land on a button here (or leave the last one): the
             -- edges that follow bound glows follow this bind too (each returns at
             -- once when its answer did not change).
@@ -1090,15 +1143,10 @@ local function SetupOverlays()
     -- stack-gated entries name, nil when there are none. Only frames resolving
     -- to one of these ids pay the applications read; no gated entry = no reads.
     local stackSids, glowSids, anyHero, anyUsable, anySpellKey, swingWindows, anyHealth = BindOverlays(bg)
-    ns._barGlowStackSids = stackSids
+    CountStacksOf(stackSids)
     -- Where a count can hide, the game's gates for these entries (built, kept
     -- or released; UpdateOverlayVisuals below takes their masks).
     if ns.BarGlowStackGate_Set then ns.BarGlowStackGate_Set(stackWants) end
-    -- A gated spell whose buff is already up has no count until the buff
-    -- tick's next full pass: ask for one (no data keeps an At Stacks glow off).
-    if stackSids then ns._acGen = (ns._acGen or 0) + 1 end
-    -- And one as the game stops hiding counts (EllesmereUICdmHooks.lua).
-    if stackSids then ns.StackCountLift() end
     -- A hero-talent-gated glow exists: talent changes re-run the glow pass.
     ns._barGlowAnyHero = anyHero
     -- A Glow When Usable entry exists: its own cooldown / usability edges listen.

@@ -16,6 +16,7 @@ I.broken = true
 local floor = math.floor
 
 local CacheInstanceInfo, EABR, GetPlayerClass = I.CacheInstanceInfo, I.EABR, I.GetPlayerClass
+local GetStanceState = I.GetStanceState
 local GetSpecID, InCombat, InMythicPlusKey = I.GetSpecID, I.InCombat, I.InMythicPlusKey
 local InPvPInstance, InRealInstancedContent = I.InPvPInstance, I.InRealInstancedContent
 local isSecret, Known, ShortLabel, SpellName = I.isSecret, I.Known, I.ShortLabel, I.SpellName
@@ -425,6 +426,19 @@ function EABR.FvSpellEntry(missing, id, dismissKey, label)
     return e
 end
 
+-- Warrior stance by leading talent tree (Arms, Fury, Protection), as retail
+-- pairs them by spec. The IDs are from the WoW Forever 1.60.1 game data.
+local TREE_STANCES = { 2457, 2458, 71 }
+
+-- Nothing shows without a leading tree, before the stance is learned, or while
+-- the stance bar cannot be read.
+function EABR.CollectStance(missing)
+    local id = TREE_STANCES[EABR.FvLeadTree()]
+    if not id then return end
+    local learned, active = GetStanceState(id)
+    if learned and not active then EABR.FvSpellEntry(missing, id, "forever:stance") end
+end
+
 -- Hunter's Mark, before combat (its caller runs it out of combat only): a
 -- living attackable target that is no critter and carries no Hunter's Mark
 -- (any caster's, by name) shows a reminder whose click casts the highest
@@ -617,7 +631,7 @@ do
     -- The bags' food into found, [itemID] = count. An item whose data has not
     -- loaded is asked for and left out until its answer.
     local function Scan(found, name, drink)
-        for bag = 0, NUM_BAG_SLOTS do
+        for bag = 0, Enum.BagIndex.ReagentBag do
             for slot = 1, C_Container.GetContainerNumSlots(bag) do
                 local id = C_Container.GetContainerItemID(bag, slot)
                 if id and not pending[id] then
@@ -1906,8 +1920,9 @@ end
 -- Arcane Censer, the two trackers, the mage armors, the class buffs, the weapon buffs, the spell
 -- groups and the custom spells the character knows, whose click casts the spell
 -- or uses the item; presence goes through PlayerHasAuraByID. Hunter target
--- tracking is a visual-only combat reminder; every other reminder here is
--- out of combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
+-- tracking is a visual-only combat reminder, a Warrior's stance shows in and
+-- out of combat (EABR.CollectStance); every other reminder here is out of
+-- combat. Camp Benefits, the Sleeping Bag, Well Fed, the mage armors,
 -- the class buffs, the trackers, Weapon Stones and Oils and the custom
 -- consumables nothing in PvP either. The one-slot id
 -- table, the cached families, the kept minimap answer and the dismiss-key memo
@@ -1936,6 +1951,10 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     EABR.FvSyncHunterTargetEvents(hunterTracking, huntersMark)
     if hunterTracking then EABR.CollectHunterTracking(missing) end
     if huntersMark then EABR.CollectHuntersMark(missing) end
+    -- Shows in combat too, so like Target Tracking it reads its locations only
+    local stance = fo and fo.stance == true and GetPlayerClass() == "WARRIOR"
+        and EABR.SectionShows(fo.selfWhereToShow, inInstance, true) or false
+    EABR.FvSyncStanceEvents(stance)
     -- Class trackers and Find Treasure are read from the minimap, whose event
     -- is listened to only while a reminder that reads it can show.
     EABR.FvSyncTrackingEvent(hunterTracking or (selfShows and not inPvP
@@ -2046,7 +2065,8 @@ function EABR.CollectForever(missing, inInstance, inPvP, playerClass)
     if watchSpellbook ~= (EABR._fvSpellbookEvents or false) then
         EABR.FvSyncSpellbookEvents(watchSpellbook)
     end
-    EABR.FvSyncTalentEvents(selfShows and EABR.FvTreeWatchWanted(fo, GetPlayerClass()) or false)
+    EABR.FvSyncTalentEvents(stance or selfShows and EABR.FvTreeWatchWanted(fo, GetPlayerClass()) or false)
+    if stance then EABR.CollectStance(missing) end
     local wellFedAllowed = itemShows and not inPvP and fo.wellFed
         and EABR.FvCustomConditionMet(wellFedCond, inInstance) or false
     local watchFood = wellFedAllowed
@@ -2483,13 +2503,14 @@ function EABR.CollectForeverRaidBuffs(missing, playerClass, inInstance)
 end
 
 -- WoW Forever: what a pass that shows nothing stands down (the Raid Buffs group
--- watch and the minimap, target, weapon, pet and bag events); the next pass that can show
+-- watch and the minimap, target, stance, weapon, pet and bag events); the next pass that can show
 -- re-arms them.
 function EABR.FvStandDown(keepSleepProgress)
     EABR.SyncForeverFoodWatch(false)
     EABR.FvSyncGroupWatch(nil, false)
     EABR.FvSyncTrackingEvent(false)
     EABR.FvSyncHunterTargetEvents(false, false)
+    EABR.FvSyncStanceEvents(false)
     EABR.FvSyncWeaponEvents(false)
     EABR.FvSyncPetEvent(false)
     EABR.FvSyncConsumableItemEvents(false, false)
@@ -2703,7 +2724,7 @@ local function Refresh()
         if showMissing or showPassive or showWrong then
             local suppress = false
             local petIcon = 132161
-            local petLabel = "Pet"
+            local petLabel = EllesmereUI.L("Pet")
             local warlockEnforcedPets
             if playerClass == "HUNTER" then
                 local spec = not EllesmereUI.IS_FOREVER and C_SpecializationInfo.GetSpecialization()
@@ -2725,11 +2746,11 @@ local function Refresh()
                 end
             elseif playerClass == "DEATHKNIGHT" then
                 petIcon = 1100170
-                petLabel = "Ghoul"
+                petLabel = EllesmereUI.L("Ghoul")
                 if specID ~= 252 then suppress = true end
             elseif playerClass == "MAGE" then
                 petIcon = 135862
-                petLabel = "Water Elemental"
+                petLabel = EllesmereUI.L("Water Elemental")
                 if specID ~= 64 or not Known(31687) then suppress = true end
             end
             -- Skipped while mounted, and for a beat after dismounting: mounting auto-dismisses the pet and the server resummons it on dismount a moment after the mount display drops, so the reminder is never actionable there (summoning would dismount you anyway). IsMounted()/GetTime() are combat-safe.

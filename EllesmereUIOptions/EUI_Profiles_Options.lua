@@ -85,13 +85,23 @@ local function ProfileNameTaken(name)
 end
 
 -- The profile assigned to the current spec, which every login and reload loads
--- over the active one; nil when there is none.
-local function CurrentSpecProfile()
+-- over the active one; nil when there is none. taken (a list of spec IDs, or
+-- nil): the specs an import is about to assign to its own profile.
+local function CurrentSpecProfile(taken)
     local si = C_SpecializationInfo.GetSpecialization() or 0
     local sid = si > 0 and C_SpecializationInfo.GetSpecializationInfo(si) or nil
     local assigned = sid and EllesmereUI.GetSpecProfile(sid)
+    if assigned and taken then
+        -- The spec ID the store answers by once those specs are in it, as ImportProfile looks it up.
+        local store = EllesmereUIDB.specProfiles
+        if tContains(taken, EllesmereUI.SpecFor(sid, function(id) return store[id] ~= nil or tContains(taken, id) end)) then return nil end
+    end
     local _, profiles = EllesmereUI.GetProfileList()
     return assigned and profiles[assigned] and assigned or nil
+end
+
+local function SpecProfileNotice(assigned, name)
+    return EllesmereUI.Lf("Your current spec has an assigned profile, so \"%1$s\" will be loaded after the reload. \"%2$s\" will be saved but not loaded. Switch specs or remove the spec assignment to use it.", assigned, name)
 end
 
 -- The name prompt both ways share; onName(name) runs inside the confirm click:
@@ -111,7 +121,7 @@ local function AskProfileName(title, confirmText, onName)
             if not assigned then onName(name); return end
             EllesmereUI:ShowConfirmPopup({
                 title       = title,
-                message     = EllesmereUI.Lf("Your current spec has an assigned profile, so \"%1$s\" will be loaded after the reload. \"%2$s\" will be saved but not loaded. Switch specs or remove the spec assignment to use it.", assigned, name),
+                message     = SpecProfileNotice(assigned, name),
                 confirmText = EllesmereUI.L("Continue"),
                 cancelText  = EllesmereUI.L("Cancel"),
                 onConfirm   = function() onName(name) end,
@@ -1791,11 +1801,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     EllesmereUI._FinishApiImportSession(true)
                     if EllesmereUI._ProfilesResetToMain then pcall(EllesmereUI._ProfilesResetToMain) end
                     EllesmereUI:Hide()
-                elseif ok and status == "spec_locked" then
-                    EllesmereUI:ShowInfoPopup({
-                        title   = EllesmereUI.L("Profile Imported"),
-                        content = EllesmereUI.Lf("\"%1$s\" was saved but cannot be loaded because this spec has an assigned profile. Switch specs or remove the spec assignment to use it.", name),
-                    })
                 elseif not ok then
                     EllesmereUI:ShowInfoPopup({ title = EllesmereUI.L("Import Failed"), content = err or EllesmereUI.L("Unknown error") })
                 end
@@ -1803,7 +1808,18 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
             -- CDM spell layouts (gated above) import as-is, no spec picker: they are per-profile (spellAssignments.profiles[profileName]),
             -- so only the NEW profile's store is populated (others untouched) and any spec not in the string falls back to default bars.
-            commit()
+            -- The reload of this click takes any later message with it, so a spec whose assigned profile loads instead of the new one is
+            -- named first. An interactive-API import does not reload and prints its line above.
+            local assigned = filteredPayload and filteredPayload.type == "full" and not (apiS and apiS.state ~= "done")
+                and CurrentSpecProfile(filteredPayload.data.assignedSpecs)
+            if not assigned then commit(); return end
+            EllesmereUI:ShowConfirmPopup({
+                title       = EllesmereUI.L("Import Profile"),
+                message     = SpecProfileNotice(assigned, name),
+                confirmText = EllesmereUI.L("Continue"),
+                cancelText  = EllesmereUI.L("Cancel"),
+                onConfirm   = commit,
+            })
         end)
         importBtn._flashError = BuildErrorFlash(importBtn, impBrd)
 
@@ -2229,15 +2245,16 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         -- At the pin limit: unpin the oldest pinned backup first, then after().
         -- keep (Back up now): the second button reads Keep Favorites and runs
         -- keep() with the favorites as they are; Escape or a click outside
-        -- does nothing.
-        local function UnpinOldestThen(after, keep)
+        -- does nothing. star (a clicked row, no after): it takes the
+        -- favorite's place, so the count of normal rows stays and none drops.
+        local function UnpinOldestThen(after, keep, star)
             local list = EllesmereUI.ProfileBackup_List()
             local old
             for i = #list, 1, -1 do
                 if list[i].pinned then old = list[i]; break end
             end
             if not old then after(); return end
-            local drop = EllesmereUI.ProfileBackup_UnpinDrops(IndexOf(old))
+            local drop = not star and EllesmereUI.ProfileBackup_UnpinDrops(IndexOf(old))
             EllesmereUI:ShowConfirmPopup({
                 title = EllesmereUI.L("Favorite Backup"),
                 message = EllesmereUI.Lf("You can have up to %1$d favorite backups. Remove the oldest favorite (%2$s, %3$s) from favorites?",
@@ -2247,8 +2264,12 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 cancelText = keep and EllesmereUI.L("Keep Favorites") or EllesmereUI.L("Cancel"),
                 onConfirm = function()
                     local i = IndexOf(old)
-                    if i then EllesmereUI.ProfileBackup_SetPinned(i, false) end
-                    after()
+                    if star then
+                        if i and IndexOf(star) then old.pinned, star.pinned = nil, true end
+                    else
+                        if i then EllesmereUI.ProfileBackup_SetPinned(i, false) end
+                        after()
+                    end
                     Refresh()
                 end,
                 onCancel = keep,
@@ -2281,10 +2302,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 EllesmereUI.ProfileBackup_SetPinned(i, true)
                 Refresh()
             else
-                UnpinOldestThen(function()
-                    local j = IndexOf(entry)
-                    if j then EllesmereUI.ProfileBackup_SetPinned(j, true) end
-                end)
+                UnpinOldestThen(nil, nil, entry)
             end
         end
 
@@ -2513,6 +2531,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 title       = EllesmereUI.L("Rename Backup"),
                 message     = EllesmereUI.L("Enter a name for this backup. Leave it empty for the automatic name."),
                 placeholder = entry.label or ReasonText(entry),
+                allowEmpty  = true,
                 confirmText = EllesmereUI.L("Rename"),
                 cancelText  = EllesmereUI.L("Cancel"),
                 onConfirm   = function(newName)
@@ -2729,7 +2748,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 -- Open Settings as a text link in the accent color.
                 local ar, ag, ab = EllesmereUI.GetAccentColor()
                 local link = EllesmereUI.BuildAccentLink(backupsPage, "Open Settings", function()
-                    EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Enable Automatic Backups")
+                    EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "PROFILES & BACKUPS", nil, "Enable Automatic Backups")
                 end)
                 PP.Point(link, "RIGHT", nowBtn, "LEFT", -14, 0)
 
@@ -2785,7 +2804,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                     -- limit, in the line's own red (full alpha, lighter while
                     -- hovered) with a dashed underline.
                     local warnLink = EllesmereUI.BuildAccentLink(backupsPage, "Turn on Include All Profiles to back up anyway.", function()
-                        EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "BACKUPS", nil, "Include All Profiles")
+                        EllesmereUI:NavigateToElementSettings(EllesmereUI.GLOBAL_KEY, "General", "PROFILES & BACKUPS", nil, "Include All Profiles")
                     end, { size = 11, color = { WR, WG, WB }, restAlpha = 1, hotColor = { 1, 0.5, 0.5 }, dashed = true })
                     PP.Point(warnLink, "TOPRIGHT", backupsPage, "TOPRIGHT", -PAD, py + 6)
                     local warnFs = EllesmereUI.MakeFont(backupsPage, 11, nil, WR, WG, WB, 1)
@@ -2850,31 +2869,21 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
 
 
     -------------------------------------------------------------------
-    --  TOP SECTION: Import | Popular Presets | Backups | Compare (4 action cards)
+    --  TOP SECTION: Import | Backups | Compare (3 action cards)
     --  Exporting lives solely in the per-addon "Export Profile" section below -- all modules checked is the full export.
     -------------------------------------------------------------------
     _, h = W:Spacer(parent, y, 10);  y = y - h
 
-    -- Popular Presets: the in-game browser is retired; presets live on the
-    -- EllesmereUI website. The card opens the announcement-style popup with
-    -- the copyable link (same one the Presets tab shows).
     local actionCards
     local cardSpecs = {
         { icon = MEDIA .. "icons\\import.png",
           title = EllesmereUI.L("Import Profile"), desc = EllesmereUI.L("Import a profile from string."),
           onClick = function() ShowPastePage() end },
-        { icon = MEDIA .. "icons\\dark-overlay.png",
-          title = EllesmereUI.L("Popular Presets"), desc = EllesmereUI.L("Browse community presets."),
-          onClick = function()
-              if EllesmereUI.VideoGuides then EllesmereUI.VideoGuides.Show("presets_website") end
-          end },
         { icon = MEDIA .. "icons\\eui-history.png",
           title = EllesmereUI.L("Profile Backups"), desc = EllesmereUI.L("Create or restore backups."),
           pulse = true,
           onClick = function() ShowBackupsPage() end },
     }
-    -- The presets are the full suite's profiles.
-    if IS_STANDALONE then table.remove(cardSpecs, 2) end
     local backupsAt = #cardSpecs
     -- Compare Profiles (EUI_Profiles_Compare.lua): picks the other profile, then
     -- marks differing rows on the real pages. The standalone Friends List has
@@ -2888,7 +2897,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
             end }
     end
     y, actionCards = EllesmereUI.BuildActionCardRow(parent, y, cardSpecs, { tight = true })
-    -- Global Settings > General > BACKUPS' "Go to Backups" lands here: the
+    -- Global Settings > General > PROFILES & BACKUPS' "Go to Backups" lands here: the
     -- Backups card flashes once (one fade of the card's pulse outline).
     local backupsCard = actionCards and actionCards[backupsAt]
     EllesmereUI._ProfilesFlashBackups = function()
@@ -2908,8 +2917,7 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
         local PAD_X   = 40
         local PAD_Y   = 20
         local GAP     = 40
-        local CHECK_H = 18
-        local ROW_H   = PAD_Y + LABEL_H + 4 + CTRL_H + 10 + CHECK_H + 14
+        local ROW_H   = PAD_Y + LABEL_H + 4 + CTRL_H + PAD_Y
 
         local totalW = parent:GetWidth() - EllesmereUI.CONTENT_PAD * 2
         local innerW = totalW - PAD_X * 2
@@ -3289,50 +3297,6 @@ function _G._EUI_BuildProfilesPage(pageName, parent, yOffset)
                 end,
             })
         end)
-
-        -- What a spec (class) with no assigned profile does: the answer to the
-        -- one-time question of the spec handler (EllesmereUI_Profiles.lua). No
-        -- RegisterWidgetRefresh here: this page counts on RefreshPage building it
-        -- again, so the box re-reads its value as it shows.
-        do
-            local backBtn = CreateFrame("Button", nil, rowFrame)
-            PP.Size(backBtn, BTN_W * 2 + GAP, CHECK_H)
-            PP.Point(backBtn, "TOPLEFT", assignBtn, "BOTTOMLEFT", 0, -10)
-            backBtn:SetFrameLevel(rowFrame:GetFrameLevel() + 2)
-            backBtn._labelText = "Go Back to Last Unassigned Profile"
-            local box, _, _, paintBox = EllesmereUI.BuildCheckboxControl(backBtn, rowFrame:GetFrameLevel() + 3)
-            PP.Point(box, "LEFT", backBtn, "LEFT", 0, 0)
-            local backLbl = EllesmereUI.MakeFont(backBtn, 12, nil, 1, 1, 1, 0.6)
-            PP.Point(backLbl, "LEFT", box, "RIGHT", 8, 0)
-            PP.Point(backLbl, "RIGHT", backBtn, "RIGHT", 0, 0)
-            backLbl:SetJustifyH("LEFT")
-            backLbl:SetWordWrap(false)
-            backLbl:SetText(EllesmereUI.L("Go Back to Last Unassigned Profile"))
-
-            local function GetBack() return EllesmereUIDB.unassignedSpecRule == "back" end
-            local function SetBack(v) EllesmereUIDB.unassignedSpecRule = v and "back" or "stay" end
-            local function Paint(hover) paintBox(GetBack(), hover) end
-            Paint()
-            backBtn:SetScript("OnShow", function() Paint() end)
-            backBtn:SetScript("OnClick", function()
-                local u = EllesmereUI._UndoBegin(backBtn, GetBack, SetBack, "toggle")
-                SetBack(not GetBack())
-                if u then EllesmereUI._UndoEnd(u) end
-                Paint(true)
-            end)
-            backBtn:SetScript("OnEnter", function()
-                Paint(true)
-                backLbl:SetTextColor(1, 1, 1, 0.9)
-                EllesmereUI.ShowWidgetTooltip(backBtn, EllesmereUI.IS_FOREVER
-                    and EllesmereUI.L("At login, a class with no assigned profile goes back to the last profile you used that is assigned to no class.")
-                    or EllesmereUI.L("After a spec change or a login, a spec with no assigned profile goes back to the last profile you used that is assigned to no spec."))
-            end)
-            backBtn:SetScript("OnLeave", function()
-                Paint()
-                backLbl:SetTextColor(1, 1, 1, 0.6)
-                EllesmereUI.HideWidgetTooltip()
-            end)
-        end
 
         -- "New Profile" label
         local newLabel = EllesmereUI.MakeFont(rowFrame, 12, nil, 1, 1, 1, 0.45)

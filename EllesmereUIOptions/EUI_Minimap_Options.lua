@@ -1144,6 +1144,7 @@ initFrame:SetScript("OnEvent", function(self)
               itemDisabledTooltip=function(val)
                   if val == ElementRowPos() then return "Already used by Element Row Position" end
               end,
+              itemRawTooltip=true,
               getValue=BtnRowPos,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end
@@ -1439,6 +1440,7 @@ initFrame:SetScript("OnEvent", function(self)
               itemDisabledTooltip=function(val)
                   if val == BtnRowPos() then return "Already used by Button Row Position" end
               end,
+              itemRawTooltip=true,
               getValue=ElementRowPos,
               setValue=function(v)
                 local m = MinimapDB(); if not m then return end

@@ -306,6 +306,7 @@ local function RefreshFocusCastProxyUnit()
     _focusCastProxy:UnregisterAllEvents()
     _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_START", unit)
     _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+    _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_START", unit)
 end
 ns.RefreshFocusCastProxyUnit = RefreshFocusCastProxyUnit
 
@@ -417,12 +418,14 @@ local function EnsureFocusCastProxy()
         local unit = GetFocusKickUnit()
         _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_START", unit)
         _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+        _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_START", unit)
         return _focusCastProxy
     end
     _focusCastProxy = ns.TakeShell()
     local unit = GetFocusKickUnit()
     _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_START", unit)
     _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+    _focusCastProxy:RegisterUnitEvent("UNIT_SPELLCAST_EMPOWER_START", unit)
     _focusCastProxy:SetScript("OnEvent", function(_, _, castUnit)
         -- Never trust the registration alone: only the tracked unit's own casts
         -- count, it must exist, and it is never the player (no focus set, or
@@ -480,9 +483,10 @@ local function EnsureFocusCastProxy()
 
         -- Cooldown check: only play if our interrupt is ready. cdInfo.isActive is a clean bool --
         -- the duration/startTime fields are secret in Midnight and can't be compared in Lua, but isActive is safe.
+        -- The global cooldown alone keeps no kick back (a stun as the kick is on it).
         if C_Spell and C_Spell.GetSpellCooldown then
             local cdInfo = C_Spell.GetSpellCooldown(spellID)
-            if cdInfo and cdInfo.isActive then return end
+            if cdInfo and cdInfo.isActive and not cdInfo.isOnGCD then return end
         end
         local path = FOCUSKICK_SOUND_PATHS[soundKey]
         if not path then return end

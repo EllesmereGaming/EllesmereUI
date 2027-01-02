@@ -1364,10 +1364,11 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Buffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow2
     sharedAddRow2, h = W:DualRow(parent, y,
-        -- undoDeep: a pick can move the debuffs or leave their merged stack. The
+        -- undoDeep: a pick can move the debuffs or leave their merged stack, and the
+        -- cog's Max Per Row is unset until picked and follows Max Count. The
         -- frame's own settings only: the repaint may seed the aura bar filters.
         { type="dropdown", text="Buff Display", values=buffDispValues, order=buffDispOrder,
-          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
+          undoDeep=SDB, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs debuffs at a spot of their own (not None, not Anchor to Buffs).
           itemDisabled=function(v)
               return v == "anchor_debuffs" and not DebuffsPlaced()
@@ -1375,6 +1376,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
           itemDisabledTooltip=function(v)
               if v == "anchor_debuffs" then return "Requires a Debuff Display" end
           end,
+          itemRawTooltip=true,
           getValue=function()
               local s = UNIT_DB_MAP[optState.selectedUnit]()
               -- Active merge presents as its own display choice; an inert merge
@@ -1597,9 +1599,10 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
     -- Debuffs: Location | Icon Size + inline directions cog (X/Y)
     local sharedAddRow3
     sharedAddRow3, h = W:DualRow(parent, y,
-        -- undoDeep: a pick can move the buffs or leave their merged stack.
+        -- undoDeep: a pick can move the buffs or leave their merged stack, and the
+        -- cog's Max Important and Max Per Row are unset until picked and follow Max Count.
         { type="dropdown", text="Debuff Display", values=debuffDispValues, order=debuffDispOrder,
-          undoDeep=SDB, undoCogShallow=true, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
+          undoDeep=SDB, undoAfter=function() ReloadAndUpdate(); UpdatePreview() end,
           -- Needs buffs at a spot of their own (not None, not Anchor to Debuffs).
           itemDisabled=function(v)
               return v == "anchor_buffs" and not BuffsPlaced(UNIT_DB_MAP[optState.selectedUnit]())
@@ -1607,6 +1610,7 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
           itemDisabledTooltip=function(v)
               if v == "anchor_buffs" then return "Requires a Buff Display" end
           end,
+          itemRawTooltip=true,
           getValue=function()
               if DebuffsLead(UNIT_DB_MAP[optState.selectedUnit]()) then return "anchor_buffs" end
               return SValSupported("debuffAnchor", "bottomleft")
@@ -1629,7 +1633,8 @@ function ns.UFO_BuildBuffsDebuffsSection(parent, y, ctx)
                   end
                   ReloadAndUpdate(); UpdatePreview(); EllesmereUI:RefreshPage()
               end) },
-        { type="slider", text="Debuff Size", min=10, max=70, step=1,
+        -- undoDeep: the cog's Own Debuff Size is unset until picked and follows this one.
+        { type="slider", text="Debuff Size", min=10, max=70, step=1, undoDeep=SDB,
           disabled=DebuffDisabled, disabledTooltip="Debuff Display",
           getValue=function() return SValSupported("debuffSize", 22) end,
           setValue=function(v) SSetSupported("debuffSize", v) end });  y = y - h

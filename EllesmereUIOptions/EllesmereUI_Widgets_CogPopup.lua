@@ -594,7 +594,7 @@ local function BuildCogPopup(opts)
                 UpdateToggleVisual()
                 cogToggle:SetScript("OnClick", function()
                     local cur = row.get()
-                    local u = EllesmereUI._UndoBegin(pf, row.get, row.set, "toggle")
+                    local u = EllesmereUI._UndoBegin(pf, row.get, row.set, "toggle", nil, nil, row.undoDeep)
                     row.set(not cur)
                     if u then EllesmereUI._UndoEnd(u) end
                     UpdateToggleVisual()
@@ -637,6 +637,7 @@ local function BuildCogPopup(opts)
                 ddBtn:ClearAllPoints()
                 -- Offsets divided by DD_SCALE so the scaled control still lands flush-right and vertically centered: SetScale multiplies a frame's own anchor offsets by its scale.
                 ddBtn:SetPoint('RIGHT', ca, 'TOPRIGHT', -SIDE_PAD / DD_SCALE, (curY - DROPDOWN_ROW_H / 2) / DD_SCALE)
+                ddBtn._undoDeep = row.undoDeep
                 if row.tooltip then ddBtn._ttText = row.tooltip; ddBtn._ttOpts = row.tooltipOpts end
                 -- Propagate popup scale and the 10% reduction to the lazily-built menu so the open list matches the shrunk control.
                 ddBtn:HookScript('OnClick', function(self)
@@ -958,7 +959,11 @@ local function BuildCogPopup(opts)
                 cogToggle:SetScript("OnClick", function()
                     local cur = getToggle and getToggle()
                     local nxt = not cur
-                    if setToggle then setToggle(nxt) end
+                    if setToggle then
+                        local u = EllesmereUI._UndoBegin(pf, getToggle, setToggle, "toggle")
+                        setToggle(nxt)
+                        if u then EllesmereUI._UndoEnd(u) end
+                    end
                     UpdateVisuals()
                     if pf._refresh then pf._refresh() end
                 end)
@@ -967,7 +972,9 @@ local function BuildCogPopup(opts)
                 cpSwatch:SetScript("OnClick", function(self, ...)
                     local on = getToggle and getToggle()
                     if not on and setToggle then
+                        local u = EllesmereUI._UndoBegin(pf, getToggle, setToggle, "toggle")
                         setToggle(true)
+                        if u then EllesmereUI._UndoEnd(u) end
                         UpdateVisuals()
                     end
                     if origSwatchClick then origSwatchClick(self, ...) end

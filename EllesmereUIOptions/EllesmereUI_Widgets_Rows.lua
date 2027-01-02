@@ -208,8 +208,8 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
         return acc
     end
     local idx, values, order = {}, { none = "None" }, {}
-    -- a swatch without a name: the accent or the player's class colour it
-    -- shows names it; one left over is the list's custom colour
+    -- a swatch without a name: the accent or the player's class color it
+    -- shows names it; one left over is the list's custom color
     local function Guess(sc)
         local ok, r, g, b = pcall(sc.getValue)
         if not (ok and type(r) == "number" and type(g) == "number" and type(b) == "number") then return nil end
@@ -261,7 +261,7 @@ function EllesmereUI.CompareSwatchChoice(region, swatches, frames, text, gate)
             if not (sc and f) then return end
             if acc.getValue() == v then
                 -- Chosen already (undo runs the setters again): a click on Custom
-                -- would open its picker; a stand-in applies the colour instead.
+                -- would open its picker; a stand-in applies the color instead.
                 f = { _eabOrigClick = function()
                     if sc.setValue and sc.getValue then sc.setValue(sc.getValue()) end
                 end }
@@ -337,7 +337,8 @@ function EllesmereUI.BuildKeybindButton(parent, opts)
         for mod in key:gmatch("(%u+)%-") do
             parts[#parts + 1] = mod:sub(1, 1) .. mod:sub(2):lower()
         end
-        local base = key:match("[^%-]+$") or key
+        -- A chord on the minus key ends in the separator itself: "SHIFT--".
+        local base = key:sub(-1) == "-" and "-" or key:match("[^%-]+$")
         if base == "MOUSEWHEELUP" then base = EllesmereUI.L("Wheel Up")
         elseif base == "MOUSEWHEELDOWN" then base = EllesmereUI.L("Wheel Down") end
         parts[#parts + 1] = base
@@ -652,8 +653,9 @@ function WidgetFactory:DualRow(parent, yOffset, leftCfg, rightCfg)
                             local tip = cfg.itemDisabledTooltip
                             if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
-                            -- for a bare requirement noun (nil = "enabled", as before).
-                            if tip then return DisabledTooltip(tip, cfg.itemRequireState) end
+                            -- for a bare requirement noun (nil = "enabled", as before);
+                            -- cfg.itemRawTooltip: a whole sentence, shown as it is.
+                            if tip then return cfg.itemRawTooltip and EllesmereUI.L(tip) or DisabledTooltip(tip, cfg.itemRequireState) end
                         end
                         return true
                     end
@@ -1172,8 +1174,9 @@ function WidgetFactory:TripleRow(parent, yOffset, leftCfg, midCfg, rightCfg, spl
                             local tip = cfg.itemDisabledTooltip
                             if type(tip) == "function" then tip = tip(v) end
                             -- cfg.itemRequireState: "disabled" flips the wrapper's verb
-                            -- for a bare requirement noun (nil = "enabled", as before).
-                            if tip then return DisabledTooltip(tip, cfg.itemRequireState) end
+                            -- for a bare requirement noun (nil = "enabled", as before);
+                            -- cfg.itemRawTooltip: a whole sentence, shown as it is.
+                            if tip then return cfg.itemRawTooltip and EllesmereUI.L(tip) or DisabledTooltip(tip, cfg.itemRequireState) end
                         end
                         return true
                     end

@@ -402,6 +402,7 @@ function ns.NP_BuildDebuffColorsOptions(parent, y)
         local env = ns._NPO_OptEnv
         _, h = W:DualRow(parent, y,
             { type="dropdown", text="Texture", values=env.hbtValues, order=env.hbtOrder,
+              undoDeep=true, undoAfter=Apply,   -- undo leaves it unset again
               getValue=function() return Get("debuffColorsTexture") or Get("healthBarTexture") or "none" end,
               setValue=function(v)
                   ns.db.profile.debuffColorsTexture = v

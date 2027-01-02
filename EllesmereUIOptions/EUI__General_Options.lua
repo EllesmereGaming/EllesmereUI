@@ -246,14 +246,14 @@ EllesmereUI._LEGENDS.staff = {
         "Stoley", "suhteevah", "lkshrk", "Laxxzz", "Nnoggie",
         "Jetro974", "Filpet96", "PapaPixels", "Caedis", "Tzahal",
         "delasteve", "Snsei987", "RedAces", "Cawfee", "DNL",
-        "Nialoshaar", "Kneeul", "Absol3m", "occulmm", "Stormspren",
+        "Nialoshaar", "Kneeul", "occulmm", "Absol3m", "Stormspren",
         "SamJin98", "ericellb", "Kiri", "JensBaumannDev", "uNBEx",
-        "Stanzilla", "andybergon", "Delwing", "liamcooper", "friberg1991",
-        "tekert", "defnotjec", "natty", "Zankyo", "kk-on-gh",
-        "grant-shoemaker", "Ricoder92", "0x963D", "derpyburp", "shawnsquire",
-        "takiguru", "Lyrex", "tester617", "nizar-zouaoui", "mariusch",
-        "RoakStatic", "zanthor", "tidewarden", "denis-makula", "Aelexe",
-        "Omar-Kurdi", "marco-bic", "Zac", "msromike", "Hasenburg",
+        "Stanzilla", "andybergon", "Delwing", "liamcooper", "shawnsquire",
+        "friberg1991", "tekert", "defnotjec", "natty", "Zankyo",
+        "kk-on-gh", "grant-shoemaker", "Ricoder92", "0x963D", "tester617",
+        "derpyburp", "takiguru", "Lyrex", "nizar-zouaoui", "mariusch",
+        "RoakStatic", "zanthor", "Omar-Kurdi", "tidewarden", "denis-makula",
+        "Aelexe", "marco-bic", "Zac", "msromike", "Hasenburg",
         "eXhausted", "thoriphes", "TF0rd", "manaste", "galaxai",
         "steakbbq", "PeluxGit", "brokencrown", "cassidymichael", "jixinliu666",
         "jlauner", "Xanax",
@@ -328,6 +328,202 @@ end
 -------------------------------------------------------------------------------
 -- BEGIN SUITE NOTES (a standalone build is made without this block)
 EllesmereUI._WHATSNEW_PATCHES = {
+    {
+        version = "10.3",
+        thanks = true,
+        heroes = {
+            {
+                -- Two hunts for bugs through the whole suite, so the card is static (both clients).
+                module = "General",
+                title  = "Another Round of Fine-Tuning",
+                desc   = "We went through EllesmereUI once more and made over 200 small fixes and improvements. The ones you are most likely to notice are listed below",
+            },
+        },
+        features = {
+            {
+                -- With Where to Show in a Death Knight section of its own (retail only).
+                module = "AuraBuff Reminders",
+                retail = true,
+                title  = "Missing Runeforge",
+                desc   = "Turn the Death Knight's runeforge reminder off, or choose where it shows",
+                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "DEATH KNIGHT", highlight = "Missing Runeforge" } or nil,
+            },
+            {
+                -- Stance, in Self Buffs (WoW Forever warriors only; PR #4222).
+                module = "AuraBuff Reminders",
+                forever = true,
+                title  = "Stance Reminder",
+                desc   = "Reminds Warriors to go back to the stance of their main talent tree",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIAuraBuffReminders", page = "Auras, Buffs & Consumables", section = "SELF BUFFS", highlight = "Stance" } or nil,
+            },
+            {
+                -- An entry of Tooltip Extras, and a dropdown on the Character Sheet card (WoW Forever only; PR #4164).
+                module = "Blizzard Skins+",
+                forever = true,
+                title  = "Gear Score",
+                desc   = "Show a Gear Score on player tooltips and on the character sheet",
+                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Tooltips, Menus & Popups", section = "BLIZZARD TOOLTIP", highlight = "Tooltip Extras" } or nil,
+            },
+            {
+                -- Show Immune Indicator (global), on cooldown and utility bars (both clients; PR #4168).
+                module = "Cooldown Manager",
+                title  = "Immune Indicator",
+                desc   = "Marks spells that can't be cast on your target's creature type",
+                nav    = { module = "EllesmereUICooldownManager", page = "CDM Bars", section = "EXTRAS", highlight = "Show Immune Indicator (global)" },
+            },
+            {
+                -- Weakened Soul Bar, in the Power Word: Shield icon's own menu on the CDM Bars page (WoW Forever Priests; PR #4191).
+                module = "Cooldown Manager",
+                forever = true,
+                title  = "Weakened Soul Bar",
+                desc   = "Power Word: Shield's icon shows when you can shield that person again",
+                nav    = (EllesmereUI.IS_FOREVER == true) and { module = "EllesmereUICooldownManager", page = "CDM Bars" } or nil,
+            },
+            {
+                -- Animation Style, and the cog of Max Icons, in Icon History (PR #4013).
+                module = "Damage Meters",
+                title  = "Shift Row and Center Row",
+                desc   = "Icon History can move the whole row with every cast, and center a row that isn't full",
+                nav    = { module = "EllesmereUIDamageMeters", page = "Spell History", section = "ICON HISTORY", highlight = "Animation Style" },
+            },
+            {
+                -- Display, on Global Settings > General (PR #4227).
+                module = "General",
+                title  = "Confirm Button on Left",
+                desc   = "Swaps the two buttons in EllesmereUI's popups, so that they sit as in Blizzard's own",
+                nav    = { module = "_EUIGlobal", page = "General", section = "DISPLAY", highlight = "Confirm Button on Left" },
+            },
+            {
+                -- On the Friendly tab, whose page is Friendly Plates (both clients; PR #4092).
+                module = "Nameplates",
+                title  = "Friendly NPC Style",
+                desc   = "Give friendly NPCs a different nameplate style than players",
+                nav    = { module = "EllesmereUINameplates", page = "Friendly Plates", section = "FRIENDLY NPCS", highlight = "Friendly NPC Style" },
+            },
+            {
+                -- The cog of Auto-Accept Resurrection, in Extras (PR #4225).
+                module = "Quality of Life",
+                title  = "Auto Release in Battlegrounds",
+                desc   = "Releases your spirit as soon as you die in a battleground",
+                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "EXTRAS", highlight = "Auto-Accept Resurrection" },
+            },
+            {
+                -- Enable Hyperthermia Helper, beside the Arcane Soul helper (Mages only; PR #4199).
+                module = "Resource Bars",
+                retail = true,
+                title  = "Hyperthermia Helper",
+                desc   = "Counts down to the Hyperthermia window for Sunfury Fire Mages, then shows how much of it is left",
+                nav    = (EllesmereUI.IS_FOREVER ~= true) and { module = "EllesmereUIResourceBars", page = "Class, Power and Health Bars", section = "ARCANE SOUL / HYPERTHERMIA (SUNFURY)", highlight = "Enable Hyperthermia Helper" } or nil,
+            },
+        },
+        fixes = {
+            { module = "Action Bars", text = "Buttons keep their own mouseover look after you use Quick Keybind." },
+            { module = "Action Bars", text = "In a vehicle with Blizzard's own vehicle bar, only that bar's Leave button shows after a fight." },
+            { module = "AuraBuff Reminders", text = "Long names under reminder icons next to each other wrap onto a second line." },
+            { module = "Bags", forever = true, text = "Group By Gear Slot puts wands, thrown weapons and relics under Ranged." },
+            { module = "Blizzard Skins+", text = "Loot toasts for gold, honor and new mounts, pets, toys and appearances show their picture." },
+            { module = "Blizzard Skins+", text = "Show As List opens every vendor at the top of its list, and the prices always line up." },
+            { module = "Blizzard Skins+", text = "The auction house keeps its tab lit while an item is open." },
+            { module = "Blizzard Skins+", text = "Names of toys and heirlooms you don't have yet are gray and easy to read." },
+            { module = "Blizzard Skins+", text = "Reward names in the choice window are easy to read, and so are quests in progress with Blizzard Quest Styling." },
+            { module = "Blizzard Skins+", text = "The calendar's side windows and the guild window's fifth tab match the rest of their window." },
+            { module = "Blizzard Skins+", text = "Friends who are only in the Battle.net app show as In App in the friends list." },
+            { module = "Blizzard Skins+", retail = true, text = "The character window stands beside Group Finder without getting in the way of other addons' panels there." },
+            { module = "Blizzard Skins+", retail = true, text = "The inspect window's item level, track and enchant texts stay on the Character tab." },
+            { module = "Blizzard Skins+", retail = true, text = "Remember Sign-Up Roles ticks your character's last roles again when the sign-up dialog opens." },
+            { module = "Cooldown Manager", text = "Tracking Bars keep their fill inside the border." },
+            { module = "Cooldown Manager", text = "Glow When Usable lights up the moment the cooldown ends." },
+            { module = "Cooldown Manager", text = "Icons on an Overflow To bar show their proc glow too." },
+            { module = "Cooldown Manager", text = "Mirror Key Presses also works for macros that use an item." },
+            { module = "Cooldown Manager", text = "Focus Cast Sound also plays during the global cooldown and for empowered casts." },
+            { module = "Cooldown Manager", forever = true, text = "Mirror Key Presses also shows on the icon of a spell whose other rank is on your action bar." },
+            { module = "Damage Meters", text = "The death recap names falling, drowning, lava and other environmental damage." },
+            { module = "Damage Meters", text = "Icon History no longer brings faded icons back with your first cast in a fight." },
+            { module = "Data Bars", retail = true, text = "Items in Blizzard's bags stay usable after you open the bags from the Gold or Bags block, or from Quickdraw." },
+            { module = "General", text = "In Unlock Mode, bars in Blizzard Style that you snap together keep their frames side by side." },
+            { module = "General", text = "Undo in the settings only takes back its own change, so your other bars, Dark Mode overrides and linked settings stay as they are." },
+            { module = "General", text = "Bar textures from SharedMedia addons show up in every list and on your bars, also when their addon loads later." },
+            { module = "General", text = "The Escape menu always fits the buttons it shows." },
+            { module = "General", text = "Every EllesmereUI popup has Cancel on the left and the confirm button on the right, also when you import a profile or pick specs." },
+            { module = "General", retail = true, text = "Hide in Housing and Only Show in Housing react as you walk onto or off a plot." },
+            { module = "Minimap", text = "A second middle-click closes the micro menu, and the zone name follows you during a fight too." },
+            { module = "Minimap", text = "Visibility rules such as Instances or Mounted also work together with In Combat and Out of Combat." },
+            { module = "Minimap", forever = true, text = "The middle-click micro menu has a Spellbook entry, and Talents always opens your talents." },
+            { module = "Mythic+ Tools", retail = true, text = "The Mythic+ Timer keeps its place when the first death is counted." },
+            { module = "Nameplates", text = "Always Show Nameplates keeps the choice you make in the game's options." },
+            { module = "Nameplates", text = "Cast bars keep the same distance from the health bar on every nameplate." },
+            { module = "Profiles", text = "Importing a profile asks first if your spec has a different one assigned." },
+            { module = "Quality of Life", text = "Auto Open Containers opens lockboxes once they are unlocked." },
+            { module = "Quest Tracker", text = "Auto Accept also works with quest givers inside dungeons." },
+            { module = "Raid & Party Frames", text = "With Custom Order, Max Icons in the Buff Manager counts active buffs, and Spacing and Icons Per Row match the numbers you set." },
+            { module = "Raid & Party Frames", text = "Debuffs keep the look of your spec or conditional override when a fight starts while the settings are open." },
+            { module = "Raid & Party Frames", text = "HoverCast asks which click casting to use when another click-casting addon is on." },
+            { module = "Raid & Party Frames", text = "Prioritize Class also orders your party in arenas and with Party Frames in Small Raids." },
+            { module = "Raid & Party Frames", text = "Click to Edit Anything also works on the preview frames." },
+            { module = "Resource Bars", text = "Show When Health Missing follows your health right away, on Unit Frames too." },
+            { module = "Resource Bars", forever = true, text = "Channel ticks for Evocation, Tranquility and Health Funnel sit where the spell ticks." },
+            { module = "Resource Bars", retail = true, text = "Smart Text on the Power Bar also shows the percentage for healers while Unit Frames is off." },
+            { module = "Unit Frames", text = "Frames on Mouseover stay shown while you hover their buffs and debuffs." },
+            { module = "Unit Frames", text = "The class resource stays in place during casts when your cast bar sits somewhere else." },
+            { module = "Unit Frames", text = "Background opacity also works with Textured Background and with a background Gradient." },
+            { module = "Unit Frames", text = "The pet frame always shows your pet's own health." },
+            { module = "Unit Frames", retail = true, text = "Boss frames show the new boss's buffs and debuffs when a boss takes over a slot." },
+            { module = "Localization", text = "Updated the Spanish and Korean translations and the Simplified Chinese name for hunter Aspects, and more texts show in your language, such as the keystone window, the XP block and Spell History." },
+        },
+    },
+    {
+        version = "10.2.9",
+        thanks = true,
+        heroes = {
+            {
+                -- The Compare & Import button on the Profiles page (both clients; PR #4171).
+                module = "Profiles",
+                title  = "Compare & Import",
+                desc   = "Compare your profile with another one: the settings that differ are marked on every page, and a hover shows both values. Import just the ones you like, one at a time or several at once",
+                nav    = { module = "_EUIProfiles", page = "Profiles" },
+            },
+        },
+        features = {
+            {
+                -- Beside Quest XP Overlay on the XP Bar page (both clients; PR #4091).
+                module = "Action Bars",
+                title  = "Quest XP Overlay Texture",
+                desc   = "Gives quest XP its own texture, like stripes or a thin line, while the XP bar keeps its look",
+                nav    = { module = "EllesmereUIActionBars", page = "XP Bar", section = "DISPLAY", highlight = "Overlay Texture" },
+            },
+            {
+                -- In the Pinned Items and Recent Items menus of the customization panel; the card opens its row (both clients; PR #3951).
+                module = "Bags",
+                title  = "Hide 'Hide' Button",
+                desc   = "Takes the Hide link off the Pinned Items or Recent Items header, so you can't click it by accident (in the Customization panel)",
+                nav    = { module = "EllesmereUIBags", page = "Bags", section = "EXTRAS", highlight = "Bags Customization" },
+            },
+            {
+                -- On the Extras tab, whose page is General (both clients; PR #4131).
+                module = "Nameplates",
+                title  = "Max Buffs",
+                desc   = "Choose how many buffs an enemy nameplate shows",
+                nav    = { module = "EllesmereUINameplates", page = "General", section = "EXTRA AURA OPTIONS", highlight = "Max Buffs" },
+            },
+            {
+                -- First row of the Filter Quests cog (both clients; PR #4150).
+                module = "Quest Tracker",
+                title  = "Show All Quests",
+                desc   = "Lists every quest in your log in the EUI Quest Tracker, tracked or not (in the Filter Quests cog)",
+                nav    = { module = "EllesmereUIQuestTracker", page = "EUI Quest Tracker", section = "TRACKING", highlight = "Filter Quests" },
+            },
+        },
+        fixes = {
+            { module = "Bags", text = "The Hide and Clear links on the Pinned Items and Recent Items headers show their full text in every language." },
+            { module = "Cooldown Manager", text = "Icons keep the size you set when Edit Mode switches layouts." },
+            { module = "Quest Tracker", text = "Achievements, Professions and the other section titles in the EUI Quest Tracker have their +/- on the far right, like the Quests title." },
+            { module = "Quest Tracker", retail = true, text = "The quest list makes room for the scenario panel right away, even during a fight." },
+            { module = "Quest Tracker", retail = true, text = "Find-group buttons stay on your quests inside scenarios, dungeons and delves." },
+            { module = "Quest Tracker", retail = true, text = "The scenario panel keeps a little space from the left edge of a quest list you moved, and its title lines up with the Quests title." },
+            { module = "Unit Frames", forever = true, text = "The pet happiness icon's feed menu also lists food in your reagent bag." },
+            { module = "Localization", text = "Updated the Brazilian Portuguese, Korean and Traditional Chinese translations." },
+        },
+    },
     {
         version = "10.2.8",
         thanks = true,
@@ -764,11 +960,11 @@ EllesmereUI._WHATSNEW_PATCHES = {
                 nav    = { module = "EllesmereUINameplates", page = "Display", section = "CORE TEXT POSITIONS" },
             },
             {
-                -- Asked once at the spec change; the choice is a checkbox on the Profiles page (both clients).
+                -- Asked once at the spec change; the choice is a toggle of Global Settings > General (both clients).
                 module = "Profiles",
                 title  = "Go Back to Your Last Profile",
                 desc   = "Moving to a spec with no assigned profile asks once whether to go back to your last unassigned profile or stay; change your answer on the Profiles page",
-                nav    = { module = "_EUIProfiles", page = "Profiles" },
+                nav    = { module = "_EUIGlobal", page = "General", section = "PROFILES & BACKUPS", highlight = "Go Back to Last Unassigned Profile" },
             },
             {
                 -- BUFFS AND DEBUFFS on the Mini Frames page, with Target of Target selected (both clients; PR #4123).
@@ -1236,145 +1432,6 @@ EllesmereUI._WHATSNEW_PATCHES = {
             { module = "Quest Tracker", text = "With Quest Icons set to Map Style, campaign, important, legendary, meta and daily or weekly quests in the EUI Quest Tracker show their own world map pins." },
             { module = "Quest Tracker", retail = true, text = "A quest pop-up no longer pushes the EUI Quest Tracker's list down below an empty gap; it shows as a row at the top of the list." },
             { module = "Localization", text = "Brazilian Portuguese and Traditional Chinese translations updated." },
-        },
-    },
-    {
-        version = "10.1.8",
-        heroes = {},
-        features = {
-            {
-                -- The Recipe Rows dropdown of the Profession Crafting card on the Window Skins page (both clients).
-                module = "Blizzard Skins+",
-                title  = "Recipe Rows",
-                desc   = "The profession window's recipe icons and skill-up chance can each be turned off, and the chance now shows in the recipe's difficulty color in place of the colored square",
-                nav    = { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" },
-            },
-            {
-                -- The Level Up Toast row in GENERAL on the QoL page (both clients).
-                module = "Quality of Life",
-                title  = "Level Up Toast",
-                desc   = "Leveling up shows a clean new toast with your level and what it gave you, and on WoW Forever the spells waiting at your trainer",
-                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "GENERAL", highlight = "Level Up Toast" },
-            },
-            {
-                -- The Hide Unusable Item Tint row in UI on the QoL page (both clients).
-                module = "Quality of Life",
-                title  = "Hide Unusable Item Tint",
-                desc   = "Pick which of your characters show no red tint on items they cannot use in their bags and bank",
-                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "UI", highlight = "Hide Unusable Item Tint" },
-            },
-        },
-        fixes = {
-            { module = "Quest Tracker", text = "Folding the EUI Quest Tracker's Quests header now folds only the quests and world quests, so Professions, achievements and the other sections stay listed under their own headers." },
-            { module = "Quest Tracker", text = "The EUI Quest Tracker's Quest Log Order no longer reshuffles your quests when you open the map; new quests join beside their zone's quests." },
-            { module = "Quest Tracker", retail = true, text = "The focused quest's campaign or other quest type icon in the EUI Quest Tracker no longer glows." },
-            { module = "Raid & Party Frames", text = "The 30 Man and 40 Man raid sizes can switch at any group of 21 or more, also without a 25 Man size, and the largest size whose Switch At the group reaches is the one used." },
-        },
-    },
-    {
-        version = "10.1.7",
-        thanks = true,
-        heroes = {},
-        features = {
-            {
-                -- The Title Row Tabs row of the Profession Crafting card on the Window Skins page (WoW Forever).
-                module = "Blizzard Skins+",
-                forever = true,
-                title  = "Title Row Tabs",
-                desc   = "The profession tabs can sit in the profession window's title row, as on retail",
-                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIBlizzardSkin", page = "Blizzard Window Skins" } or nil,
-            },
-            {
-                -- A block type in each bar's block picker (both clients; PR #3984).
-                module = "Data Bars",
-                title  = "Group Role",
-                desc   = "A new block shows your group role and lets you set it from a left-click menu",
-                nav    = { module = "EllesmereUIDataBars", page = "DataBars" },
-            },
-            {
-                -- A block type in each bar's block picker (WoW Forever; PR #3985).
-                module = "Data Bars",
-                forever = true,
-                title  = "Loot Method",
-                desc   = "A new block shows the group's loot method, and the group leader can change the method and threshold from its menu",
-                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIDataBars", page = "DataBars" } or nil,
-            },
-            {
-                -- The Friendly Nameplate Settings cog on Friendly Nameplate Style (both clients; PR #3950).
-                module = "Nameplates",
-                title  = "Party & Raid Only",
-                desc   = "Friendly player nameplates can be limited to your party and raid outside instances; everyone else shows as a plain name or nothing",
-                nav    = { module = "EllesmereUINameplates", page = "Friendly Plates", section = "FRIENDLY PLAYERS", highlight = "Friendly Nameplate Style" },
-            },
-            {
-                -- The Frame Strata row closing each section of the Cursor page (both clients).
-                module = "Quality of Life",
-                title  = "Cursor Frame Strata",
-                desc   = "The cursor, GCD and cast bar circles each take a Frame Strata setting",
-                nav    = { module = "EllesmereUIQoL", page = "Cursor", section = "CURSOR", highlight = "Frame Strata" },
-            },
-            {
-                -- The Tint Known Items row in UI on the QoL page (both clients; PR #3858).
-                module = "Quality of Life",
-                title  = "Tint Known Items",
-                desc   = "Tints recipes, mounts, toys, cosmetics and pets you already know or own in your bags, bank, vendors, guild bank and the auction house",
-                nav    = { module = "EllesmereUIQoL", page = "QoL", section = "UI", highlight = "Tint Known Items" },
-            },
-            {
-                -- The Keystone Window Buttons row in GROUP FINDER on the QoL page (retail; PR #3986).
-                module = "Quality of Life",
-                retail = true,
-                title  = "Keystone Window Buttons",
-                desc   = "Ready Check and Countdown buttons can be added to the Mythic+ keystone window",
-                nav    = (not EllesmereUI.IS_FOREVER) and { module = "EllesmereUIQoL", page = "QoL", section = "GROUP FINDER", highlight = "Keystone Window Buttons" } or nil,
-            },
-            {
-                -- The Buff Stack Bar row in CLASS RESOURCE BAR on the Main Resources page (WoW Forever; PR #3979).
-                module = "Resource Bars",
-                forever = true,
-                title  = "Buff Stack Bar",
-                desc   = "Classes without a class resource can show the stacks of one buff, such as Maelstrom Weapon, as their class resource bar",
-                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIResourceBars", page = "Class, Power and Health Bars", section = "CLASS RESOURCE BAR", highlight = "Buff Stack Bar" } or nil,
-            },
-            {
-                -- The Red When Out of Range row in ACTIVE TOTEM BAR on the Totem Bars page (WoW Forever Shamans).
-                module = "Resource Bars",
-                forever = true,
-                title  = "Red When Out of Range",
-                desc   = "A totem on the Active Totem Bar turns red while you are out of range of its buff",
-                nav    = EllesmereUI.IS_FOREVER and { module = "EllesmereUIResourceBars", page = "Totem Bar", section = "ACTIVE TOTEM BAR", highlight = "Red When Out of Range" } or nil,
-            },
-            {
-                -- The Buff / Debuff Settings cogs on the Buffs Location row of the Boss Frames page (both clients; PR #3982).
-                module = "Unit Frames",
-                title  = "Boss Frame Cropped Icons",
-                desc   = "Boss buffs and debuffs can be cropped, with Adjust Crop, like the other frames' auras",
-                nav    = { module = "EllesmereUIUnitFrames", page = "Boss Frames", section = "BUFFS AND DEBUFFS", highlight = "Buffs Location" },
-            },
-            {
-                -- The Debuff Position cog on Debuff Size, target and focus only, so the link selects the target (both clients; PR #3983).
-                module = "Unit Frames",
-                title  = "Larger Own Debuffs",
-                desc   = "Your own debuffs on target and focus can show larger than the rest, and first",
-                nav    = { module = "EllesmereUIUnitFrames", page = "Main Frames", section = "BUFFS AND DEBUFFS", highlight = "Debuff Size",
-                           preSelect = function()
-                               if EllesmereUI._setUnitFrameUnit then EllesmereUI._setUnitFrameUnit("target") end
-                               EllesmereUI._pendingUnitSelect = "target"
-                           end },
-            },
-        },
-        fixes = {
-            { module = "Blizzard Skins+", forever = true, text = "The profession window no longer shows Blizzard's textured band behind the skill bar." },
-            { module = "Cooldown Manager", text = "Glow at Stacks on a buff icon no longer appears in an empty spot away from the icon in dungeons." },
-            { module = "Cooldown Manager", forever = true, text = "Fire Nova's icon now also shows as unusable right after logging in with no Fire totem down, and once a Fire totem ends outside combat." },
-            { module = "General", text = "After switching profiles, Spec Overrides borders and values follow the new profile without a /reload." },
-            { module = "General", forever = true, text = "The Macro Factory's Food and Drink macros use Winter Veil's vendor food and drink, such as Graccu's Homemade Meat Pie and Green Garden Tea." },
-            { module = "Quest Tracker", retail = true, text = "The dungeon, delve and scenario block no longer covers the top of an EUI Quest Tracker linked to another element in Unlock Mode: the list moves down under it." },
-            { module = "Quest Tracker", retail = true, text = "On one of Blizzard's preset Edit Mode layouts, the EUI Quest Tracker now stands where Blizzard's quest tracker is, so dungeon and delve objectives line up with it; its settings page says how to move it." },
-            { module = "Quest Tracker", retail = true, text = "The EUI Quest Tracker's quest count counts only the quests in your quest log, not hidden entries, world quests or emissary quests still open." },
-            { module = "Raid & Party Frames", text = "The status icon now also marks group members who are in another phase." },
-            { module = "Resource Bars", text = "The Active Totem Bar shows totems in Blizzard's order (Earth, Fire, Water, Air for Shamans) instead of the order they were first put down." },
-            { module = "Localization", text = "Korean and Simplified Chinese translations updated." },
         },
     },
 }
@@ -1890,10 +1947,17 @@ initFrame:SetScript("OnEvent", function(self)
         if EllesmereUI._Offers("movers") then
             table.insert(euiBtnItems, 2, { key = "unlock",  label = "Hide Unlock Mode Menu Button" })
         end
+        local confirmSideCfg = { type="toggle", text="Confirm Button on Left",
+              tooltip="Place the confirm button to the left of Cancel in EllesmereUI's popups.",
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.confirmButtonOnLeft == true end,
+              setValue=function(v)
+                  EllesmereUIDB = EllesmereUIDB or {}
+                  EllesmereUIDB.confirmButtonOnLeft = v
+              end }
         local euiBtnRow
         if langCfg then
             euiBtnRow, h = W:DualRow(parent, y, euiBtnCfg,
-                IS_STANDALONE and EllesmereUI.BlankRowCfg() or { type="toggle", text="Disable Sync Icons",
+                IS_STANDALONE and confirmSideCfg or { type="toggle", text="Disable Sync Icons",
                   getValue=function()
                       return EllesmereUIDB and EllesmereUIDB.hideSyncIcons or false
                   end,
@@ -1958,6 +2022,11 @@ initFrame:SetScript("OnEvent", function(self)
                       end },
                 },
             })
+        end
+
+        -- Row 4: Confirm Button on Left (a standalone with the language row has it beside EUI Buttons)
+        if not (IS_STANDALONE and langCfg) then
+            _, h = W:DualRow(parent, y, confirmSideCfg, EllesmereUI.BlankRowCfg());  y = y - h
         end
 
         _, h = W:Spacer(parent, y, 20);  y = y - h
@@ -2269,7 +2338,7 @@ initFrame:SetScript("OnEvent", function(self)
         -- Automatic Backups (the list lives on the Profiles page)
         local function BackupsOff() return not EllesmereUI.ProfileBackup_Enabled() end
         local function AllProfilesOn() return EllesmereUIDB and EllesmereUIDB.profileBackupsAllProfiles == true end
-        _, h = W:SectionHeader(parent, "BACKUPS", y);  y = y - h
+        _, h = W:SectionHeader(parent, "PROFILES & BACKUPS", y);  y = y - h
         local backupsRow
         backupsRow, h = W:DualRow(parent, y,
             { type="toggle", text="Enable Automatic Backups",
@@ -2336,6 +2405,19 @@ initFrame:SetScript("OnEvent", function(self)
                   v = floor(v + 0.5)
                   EllesmereUIDB.profileBackupsKeep = (v ~= EllesmereUI.PROFILE_BACKUPS_MAX) and v or nil
               end });  y = y - h
+        -- What a spec (class) with no assigned profile does: the answer to the
+        -- one-time question of the spec handler (EllesmereUI_Profiles.lua).
+        _, h = W:DualRow(parent, y,
+            { type="toggle", text="Go Back to Last Unassigned Profile",
+              tooltip=EllesmereUI.IS_FOREVER
+                  and "At login, a class with no assigned profile goes back to the last profile you used that is assigned to no class."
+                  or "After a spec change or a login, a spec with no assigned profile goes back to the last profile you used that is assigned to no spec.",
+              getValue=function() return EllesmereUIDB and EllesmereUIDB.unassignedSpecRule == "back" end,
+              setValue=function(v)
+                  if not EllesmereUIDB then return end
+                  EllesmereUIDB.unassignedSpecRule = v and "back" or "stay"
+              end },
+            EllesmereUI.BlankRowCfg());  y = y - h
 
         -- Hint line: where the list lives, with a link that opens the
         -- Profiles page and flashes its Backups card once.
@@ -2557,8 +2639,9 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.optionsShortcutUndo = nil
             end
             EllesmereUI._ApplyOptionsShortcuts()
-            -- Backups section to defaults (off); the backup list stays
+            -- Profiles & Backups section to defaults (off); the backup list stays
             if EllesmereUIDB then
+                EllesmereUIDB.unassignedSpecRule = nil
                 EllesmereUIDB.profileBackupsEnabled = nil
                 EllesmereUIDB.profileBackupsKeep = nil
                 EllesmereUIDB.profileBackupsDaily = nil
@@ -2593,6 +2676,7 @@ initFrame:SetScript("OnEvent", function(self)
                 EllesmereUIDB.hideUnlockMenuButton = nil
                 EllesmereUIDB.hideReloadMenuButton = nil
                 EllesmereUIDB.showMinimapButton = nil
+                EllesmereUIDB.confirmButtonOnLeft = nil
                 EllesmereUIDB.hideSyncIcons = nil
                 EllesmereUIDB.hideSyncIconsOnlyFull = nil
                 EllesmereUIDB.unlockOverlapMethod = nil
@@ -2662,7 +2746,7 @@ initFrame:SetScript("OnEvent", function(self)
         local seg = EllesmereUI.BuildSegmentedControl({
             parent     = parent,
             keys       = { "spec", "cond" },
-            labels     = { spec = "Spec Overrides", cond = "Conditional Overrides" },
+            labels     = { spec = EllesmereUI.IS_FOREVER and "Class Overrides" or "Spec Overrides", cond = "Conditional Overrides" },
             width      = BTN_W * 2,
             square     = true,
             height     = BTN_H,

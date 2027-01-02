@@ -498,7 +498,7 @@ function GO.AttachInline(rgn, desc, colorRgn)
         })
     end
     -- The search index pass stops after the cog (it indexes the cog's rows);
-    -- Compare's pass also takes the custom colour the swatches below add.
+    -- Compare's pass also takes the custom color the swatches below add.
     local function colorOn() return not colorOff() end
     if EllesmereUI._prebuilding then
         local cap = EllesmereUI._PrebuildCapture
@@ -538,7 +538,7 @@ function GO.AttachInline(rgn, desc, colorRgn)
             overrideSize = 20,
         })
         -- Compare Profiles (cmpGate, EUI_Profiles_Compare.lua): the swatches'
-        -- colours count only where the glow takes a colour in A or in B.
+        -- colors count only where the glow takes a color in A or in B.
         local cc = srgn._captureCfg
         local accs = cc and (cc.accessors or { cc }) or {}
         -- The mode is one more setting, the trio read as the cog row's list;

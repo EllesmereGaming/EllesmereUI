@@ -72,6 +72,10 @@ function ns.RegisterTBBUnlockElements()
                     local c = t and t.bars and t.bars[idx]
                     return ns.TBBBorderMatchPad(c, tbbFrames[idx])
                 end,
+                getOutset = function()
+                    local t = ns.GetTrackedBuffBars()
+                    return ns.TBBOutset(t and t.bars and t.bars[idx])
+                end,
                 isHidden = function()
                     local t = ns.GetTrackedBuffBars()
                     local b = t and t.bars
@@ -250,6 +254,12 @@ function ns.RegisterTBBUnlockElements()
                     local t = ai and ns.GetTrackedBuffBars()
                     local c = t and t.bars and t.bars[ai]
                     return ns.TBBBorderMatchPad(c, ai and tbbFrames[ai])
+                end,
+                getOutset = function()
+                    local gid = ns.TBBLocalGidForGlobal(gk)
+                    local ai = gid and ns.TBBGroupAnchorIndex(gid)
+                    local t = ai and ns.GetTrackedBuffBars()
+                    return ns.TBBOutset(t and t.bars and t.bars[ai])
                 end,
                 isHidden = function()
                     local gid = ns.TBBLocalGidForGlobal(gk)

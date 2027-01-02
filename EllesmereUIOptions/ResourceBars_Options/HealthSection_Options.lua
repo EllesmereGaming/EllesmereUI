@@ -978,7 +978,7 @@ function ns.ERB_BuildHealthSection(parent, y, ctx)
     -- Thresholds have their own per-spec system, so lock the slot during a Spec Overrides editing session.
     if not EllesmereUI._prebuilding then
         EllesmereUI.SpecOverrides_AttachEditLock(healthColorRow._rightRegion,
-            "Thresholds have their own per-spec system and can't be edited while editing a spec group")
+            EllesmereUI.IS_FOREVER and "Thresholds have their own per-class system and can't be edited while editing a class group" or "Thresholds have their own per-spec system and can't be edited while editing a spec group")
     end
     end   -- close Health Bar hidden-while-disabled gate
 

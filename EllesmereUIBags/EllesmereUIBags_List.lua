@@ -135,6 +135,8 @@ local function StampItem(d)
         _bindLoc:SetBagAndSlot(d.bag, d.slot)
         if C_Item.IsBoundToAccountUntilEquip(_bindLoc) then bindType = IB.ToBnetAccountUntilEquipped end
     end
+    -- Some warbound items report bind on pickup and carry the account flag instead.
+    if bindType == IB.OnAcquire and C_Item.IsItemBindToAccount(d.itemLink) then bindType = IB.ToBnetAccount end
     if info.isBound and BIND_SOULBOUND[bindType] then
         d._lvBind = EllesmereUI.L("SB")
     else

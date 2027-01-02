@@ -725,7 +725,8 @@ local function FindOurIconForBlizzChild(barKey, blizzChild)
         end
         ns._cdmChildClaimMap = m
     end
-    if m[blizzChild] == barKey then return blizzChild end
+    -- Whichever bar draws it: an icon past Max Icons sits in its Overflow To bar's list.
+    if m[blizzChild] then return blizzChild end
     local icons = cdmBarIcons[barKey]
     if not icons then return nil end
     for _, icon in ipairs(icons) do

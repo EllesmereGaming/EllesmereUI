@@ -1073,7 +1073,8 @@ local function SkinChatFrame(cf)
                     local btn = children[i]
                     if btn and btn:IsObjectType("CheckButton") or (btn and btn:IsObjectType("Button")) then
                         clFilterBtns[#clFilterBtns + 1] = btn
-                        if btn.GetRegions then
+                        -- (the arrow that lists the filters that do not fit is nothing but textures)
+                        if btn.GetRegions and btn ~= _G.CombatLogQuickButtonFrame_CustomAdditionalFilterButton then
                             local regions = { btn:GetRegions() }
                             for j = 1, #regions do
                                 local rgn = regions[j]

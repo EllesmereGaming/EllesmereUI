@@ -36,6 +36,7 @@ local learned = {}  -- spell IDs learned since the last check
 local pending = { player = {}, pet = {} } -- spell names to uprank once out of combat with an empty cursor
 -- Read tables, reused by every read
 local playerTop, petTop, petSlots, counts = {}, {}, {}, {}
+local topIDs = {}  -- every highest rank in the player's spellbook: two spells can share a name
 
 local function Plain(v, kind)
     if not issecretvalue(v) and type(v) == (kind or "number") then return v end
@@ -46,6 +47,7 @@ end
 -------------------------------------------------------------------------------
 local function ReadPlayerTop()
     wipe(playerTop)
+    wipe(topIDs)
     for line = 1, (C_SpellBook.GetNumSpellBookSkillLines() or 0) do
         local li = C_SpellBook.GetSpellBookSkillLineInfo(line)
         if li and not li.offSpecID then
@@ -54,7 +56,10 @@ local function ReadPlayerTop()
                    and not C_SpellBook.IsSpellBookItemPassive(slot, PLAYER)
                    and not C_SpellBook.IsSpellBookItemLowRank(slot, PLAYER) then
                     local info = C_SpellBook.GetSpellBookItemInfo(slot, PLAYER)
-                    if info and info.spellID and info.name then playerTop[info.name] = info.spellID end
+                    if info and info.spellID and info.name then
+                        playerTop[info.name] = info.spellID
+                        topIDs[info.spellID] = true
+                    end
                 end
             end
         end
@@ -152,7 +157,7 @@ local function SwapSlot(action, hasPlayer, hasPet)
             PlaceAction(action)
             ClearCursor()
             counts[petNew] = (counts[petNew] or 0) + 1
-        elseif playerNew and playerNew ~= id and C_SpellBook.IsSpellKnown(id) then
+        elseif playerNew and playerNew ~= id and not topIDs[id] and C_SpellBook.IsSpellKnown(id) then
             C_Spell.PickupSpell(playerNew)
             PlaceAction(action)
             ClearCursor()

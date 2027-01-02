@@ -171,9 +171,10 @@ qolFrame:SetScript("OnEvent", function(self)
         -- The confirm's secure click does nothing in combat (Blizzard's
         -- template skips it there): say so instead of opening, or silently
         -- closing, a prompt that cannot act. The roll stays for after combat.
+        -- In the error line: our chat lines are muted in a raid fight.
         local function CombatRefused()
             if not InCombatLockdown() then return false end
-            EllesmereUI.PrintError(EllesmereUI.L("A bonus roll can only be confirmed out of combat."))
+            UIErrorsFrame:AddMessage(EllesmereUI.L("A bonus roll can only be confirmed out of combat."), 1.0, 0.3, 0.3, 1.0)
             return true
         end
 
@@ -544,16 +545,30 @@ qolFrame:SetScript("OnEvent", function(self)
         end
         local SLOTS_PER_FRAME = 3  -- check 3 slots per OnUpdate tick
 
+        -- A box of a kind that opens can itself still be locked: using it would fail, and
+        -- the failure would stop every box of its kind for the session.
+        local function IsLockedBox(bag, slot)
+            local tip = C_TooltipInfo.GetBagItem(bag, slot)
+            for _, line in ipairs(tip and tip.lines or {}) do
+                if line.leftText == LOCKED then return true end
+            end
+            return false
+        end
+
         local function IsOpenableByID(itemID, bag, slot)
             local cached = _openableCache[itemID]
             if cached ~= nil then return cached end
             local tip = C_TooltipInfo and C_TooltipInfo.GetBagItem and C_TooltipInfo.GetBagItem(bag, slot)
             if tip and tip.lines then
+                local openable = false
                 for _, line in ipairs(tip.lines) do
-                    if line and line.leftText and line.leftText == ITEM_OPENABLE then
-                        _openableCache[itemID] = true
-                        return true
-                    end
+                    -- Still locked: nothing is kept, so the next scan asks again.
+                    if line.leftText == LOCKED then return false end
+                    if line.leftText == ITEM_OPENABLE then openable = true end
+                end
+                if openable then
+                    _openableCache[itemID] = true
+                    return true
                 end
             end
             -- A brand-new item's data can still be loading server-side when
@@ -719,7 +734,7 @@ qolFrame:SetScript("OnEvent", function(self)
                         -- An excluded warbound container stays off the list, so one kept in the
                         -- bags starts no cycle on every bag update (step() still re-checks).
                         if _openableCache[info.itemID] and not _failedItems[info.itemID]
-                            and not IsWarboundExcluded(bag, slot) then
+                            and not IsWarboundExcluded(bag, slot) and not IsLockedBox(bag, slot) then
                             toOpen[#toOpen + 1] = { bag = bag, slot = slot }
                         end
                     end
@@ -1012,9 +1027,9 @@ qolFrame:SetScript("OnEvent", function(self)
             if trainBtn then trainBtn:Show(); RefreshButton(); return end
 
             trainBtn = CreateFrame("Button", "EUI_TrainAllButton", ClassTrainerFrame, "MagicButtonTemplate")
-            trainBtn:SetText("Train All")
+            trainBtn:SetText(EllesmereUI.L("Train All"))
             trainBtn:SetHeight(ClassTrainerTrainButton:GetHeight() or 22)
-            trainBtn:SetWidth(80)
+            trainBtn:SetWidth(math.max(80, math.ceil(trainBtn:GetTextWidth()) + 20))
             trainBtn:SetPoint("RIGHT", ClassTrainerTrainButton, "LEFT", -2, 0)
 
             trainBtn:SetScript("OnClick", function()
@@ -2365,7 +2380,7 @@ do
             bg:SetColorTexture(0.133, 0.133, 0.133, 1)
             local txt = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
             txt:SetPoint("CENTER")
-            txt:SetText("Click to Show")
+            txt:SetText(EllesmereUI.L("Click to Show"))
             txt:SetTextColor(0.7, 0.7, 0.7, 1)
             overlay:SetScript("OnClick", Reveal)
         end
@@ -2445,7 +2460,36 @@ do
     f:SetScript("OnEvent", function(self)
         self:UnregisterAllEvents()
         if EllesmereUIDB and EllesmereUIDB.autoAcceptRes then ApplyAutoAcceptRes() end
+        if EllesmereUIDB and EllesmereUIDB.autoReleaseBG then EllesmereUI._applyAutoRelease() end
     end)
+end
+
+-------------------------------------------------------------------------------
+--  Auto Release in Battlegrounds
+--  Releases on death, except while the player can resurrect themselves
+--  (Soulstone, Reincarnation). In Auto-Accept Resurrection's cog, but on its own.
+-------------------------------------------------------------------------------
+do
+    local frame
+
+    local function OnEvent()
+        local _, where = IsInInstance()
+        if where == "pvp" and not ns.HasUsableSelfRes() then RepopMe() end
+    end
+
+    function EllesmereUI._applyAutoRelease()
+        local on = EllesmereUIDB and EllesmereUIDB.autoReleaseBG
+        if on and not frame then
+            frame = CreateFrame("Frame")
+            frame:SetScript("OnEvent", OnEvent)
+        end
+        if not frame then return end
+        if on then
+            frame:RegisterEvent("PLAYER_DEAD")
+        else
+            frame:UnregisterEvent("PLAYER_DEAD")
+        end
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -3114,7 +3158,7 @@ do
                     fsWorldLbl:Hide()
                     anchor = fsWorldVal
                 else
-                    fsWorldLbl:SetText("(world)")
+                    fsWorldLbl:SetText(EllesmereUI.L("(world)"))
                     fsWorldLbl:ClearAllPoints()
                     fsWorldLbl:SetPoint("LEFT", fsWorldVal, "RIGHT", 3, 0)
                     fsWorldLbl:Show()
@@ -3136,7 +3180,7 @@ do
                     fsLocalLbl:Hide()
                     anchor = fsLocalVal
                 else
-                    fsLocalLbl:SetText("(local)")
+                    fsLocalLbl:SetText(EllesmereUI.L("(local)"))
                     fsLocalLbl:ClearAllPoints()
                     fsLocalLbl:SetPoint("LEFT", fsLocalVal, "RIGHT", 3, 0)
                     fsLocalLbl:Show()
@@ -3413,7 +3457,8 @@ do
         if not bindOwner then Build() end
         ClearOverrideBindings(bindOwner)
         Release()
-        holdBase = key and key:match("[^%-]+$")
+        -- The key after its modifiers; only the minus key itself ends in "-".
+        holdBase = key and (key:match("[^%-]+$") or "-")
         if key then SetOverrideBindingClick(bindOwner, true, key, "EUI_EnvPingHoldButton") end
     end
 end
@@ -4742,7 +4787,8 @@ do
         ag:SetScript("OnFinished", function() alertOverlay:Hide() end)
         alertOverlay._ag = ag
 
-        alertOverlay:SetScript("OnHide", function() ag:Stop() end)
+        -- Also runs as the whole interface is hidden: a stopped alert must not come back.
+        alertOverlay:SetScript("OnHide", function(self) ag:Stop(); self:Hide() end)
         alertOverlay:Hide()
     end
 

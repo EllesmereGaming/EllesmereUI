@@ -193,7 +193,7 @@ initFrame:SetScript("OnEvent", function(self)
                         { type="input", text="Amount", inputStyle="popup", inputJustify="CENTER", placeholder="Amount", inputWidth=110,
                           tooltip="Leave empty to move nothing.",
                           disabled=function() return not AutoGold.Enabled() end,
-                          disabledTooltip="Turn on Auto Deposit/Withdraw first.",
+                          disabledTooltip="Turn on Auto Deposit/Withdraw first.", rawTooltip=true,
                           getValue=function()
                               local g = AutoGold.Target()
                               return g and tostring(g) or ""
@@ -936,7 +936,7 @@ initFrame:SetScript("OnEvent", function(self)
                 "Fill Rows With Empty Slots", "Change Icon", "Duplicate", "Color", "Sort By", "Hide When Empty", "Show When Empty",
                 "Hide on This Character", "Whitelist", "Blacklist", "Rules", "Must Match All", "Match Any Of", "Must Not Match",
                 "Equipment Slot", "In an Equipment Set", "Not Collected Yet", "Vendor Price", "Priority",
-                "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button",
+                "Pinned Items", "Pins per Character", "Recent Items", "New Items Only", "Show Picked-Up Amount", "Show Clear Button", "Hide 'Hide' Button",
                 "Split Set Gear by Set", "Separate Sets in Bags", "Categorize Reagent Bag Items",
                 -- other names for them
                 "Enabled Categories", "Hide Categories with 0 Items", "Enabled Currencies", "Show Pinned Items", "Show Recent Items",

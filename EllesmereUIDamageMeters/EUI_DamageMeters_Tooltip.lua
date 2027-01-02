@@ -489,6 +489,15 @@ local function GatedEnemyPreview(bar, curSession, curSessionID, ApplyTTHeader, t
     return true
 end
 
+-- The word for a death recap event that names no spell, in the tooltip and in the
+-- window. A fall, lava and the like carry their kind; the game has a word for each.
+function ns.DMRecapWord(ev, evType, isHeal)
+    if isHeal then return L("Heal") end
+    if evType == "SWING_DAMAGE" then return L("Melee") end
+    local env = evType == "ENVIRONMENTAL_DAMAGE" and EUI.PlainString(ev.environmentalType)
+    return env and _G["ACTION_ENVIRONMENTAL_DAMAGE_" .. env:upper()] or L("Unknown")
+end
+
 local function PopulatePreview(bar, curSession, curSessionID, curDMType)
 
     if _ttFrame and _ttFrame._combatMsg then _ttFrame._combatMsg:Hide() end
@@ -596,9 +605,7 @@ local function PopulatePreview(bar, curSession, curSessionID, curDMType)
                 local spellName = ev.spellName
                 local nameSecret = IsSecret(spellName)
                 if not nameSecret and (not spellName or spellName == "") then
-                    if isHeal then spellName = "Heal"
-                    elseif evType == "SWING_DAMAGE" then spellName = "Melee"
-                    else spellName = "Unknown" end
+                    spellName = ns.DMRecapWord(ev, evType, isHeal)
                 end
                 b.label:SetTextColor(1, 1, 1); b.amount:SetTextColor(1, 1, 1)
                 -- Label: time before death + spell name, engine-formatted so a

@@ -30,6 +30,9 @@ local MaybeRelayout    = K.MaybeRelayout
 local AttachTextOffset = K.AttachTextOffset
 local BlockColorOf     = K.BlockColorOf
 local IconColorOf      = K.IconColorOf
+local ParkSecureFrame  = K.ParkSecureFrame
+local EnsureBagClick   = K.EnsureBagClick
+local BagClickLocked   = K.BagClickLocked
 
 -------------------------------------------------------------------------------
 --  GOLD (engine-level session ledger + cross-character store)
@@ -212,6 +215,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     AttachTextOffset(inst, goldText)   -- bagText chains to goldText
 
     function inst:Refresh()
+        EnsureBagClick(self, goldButton)
         local dg = D()
         K.SetBlockIcon(goldIcon, blockCfg)
         local barCfg = BC()
@@ -286,6 +290,11 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
             goldIcon:Show()
         else
             goldIcon:Hide(); iconSz = 0
+        end
+
+        if BagClickLocked(self) then
+            if ns._motion then GoldCount(self, goldText, money, isSide, blockCfg.useCoinColor == true and not mouseOver, dg.showSmall == true, ci, ab, fe) end
+            return
         end
 
         if isSide then
@@ -540,7 +549,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     end)
 
     function inst:Enable()
-        content:Show()
+        if not BagClickLocked(self) then content:Show() end
         if goldLedger.lastMoney == nil then
             goldLedger.lastMoney = GL.RecordCharacter()
             goldLedger.profit = 0
@@ -556,7 +565,7 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
     function inst:Disable()
         goldInstances[self] = nil
         UpdateGoldEvents()
-        content:Hide()
+        if not BagClickLocked(self) then content:Hide() end
     end
 
     function inst:GetAutoLength()
@@ -580,7 +589,8 @@ ns.BlockFactories.gold = function(blockCfg, slot, content, barCtx)
         self._dead = true
         goldInstances[self] = nil
         UpdateGoldEvents()
-        content:Hide()
+        ParkSecureFrame(self._bagClick, self.key .. "_bags")
+        if not BagClickLocked(self) then content:Hide() end
     end
 
     return inst

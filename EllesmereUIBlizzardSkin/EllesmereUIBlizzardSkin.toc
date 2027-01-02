@@ -4,7 +4,7 @@
 ## Group: EllesmereUI
 ## Notes: Clean and beautiful visual refreshes for Blizzard UI elements.
 ## Author: Ellesmere
-## Version: 10.2.8
+## Version: 10.3
 ## Dependencies: EllesmereUI
 ## SavedVariables: EllesmereUIBlizzardSkinDB, EllesmereUIDragonRidingDB
 ## IconTexture: Interface\AddOns\EllesmereUI\media\eg-logo.tga
@@ -12,6 +12,7 @@
 # Main Luas
 Core\EUI_BlizzardSkin_Core.lua
 Core\EUI_BlizzardSkin_Borders.lua
+Core\EUI_BlizzardSkin_GearScore.lua [AllowLoadGameType camelot]
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipSkin.lua
 Frames\Unmigrated\EUI_BlizzardSkin_Dialogs.lua
 Frames\Unmigrated\EUI_BlizzardSkin_TooltipAnchor.lua

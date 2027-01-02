@@ -395,13 +395,16 @@ end
 -- only to spell bindings). Now honored: creation defaults (hoverFriendly=true,
 -- hoverEnemy=false) would silently break enemy macros, so seed both flags true
 -- on existing bindings to stay unfiltered; toggles apply going forward.
+-- The bindings are the account's: once the account step below has run, their
+-- toggles are the player's own.
 EllesmereUI.RegisterMigration({
     id          = "clickcast_macro_hover_reaction_v1",
     scope       = "profile",
     description = "Keep existing hovercast macro bindings unfiltered now that Friendly/Enemy applies to them",
-    body        = function(ctx)
-        local rf = ctx.profile.addons and ctx.profile.addons.EllesmereUIRaidFrames
-        local cc = rf and rf.clickCast
+    body        = function()
+        local flags = EllesmereUIDB._migrations
+        if flags and flags.clickcast_frame_spell_reaction_v1 then return end
+        local cc = EllesmereUIDB.clickCast
         if type(cc) ~= "table" then return end
         local function seed(list)
             if type(list) ~= "table" then return end
@@ -770,55 +773,28 @@ EllesmereUI.RegisterMigration({
     end,
 })
 
--- Consolidates auto-seeded per-profile CDM buckets into spell LAYOUTS: collapses
--- identical duplicates into one, keeps distinct setups as their own layouts,
--- backs up originals (seeding copied one CDM setup into every profile, else
--- users would see a redundant layout each). Only auto-seeded buckets (no
--- `meta`) are touched; user-created/imported layouts are left alone.
+-- Points every profile's active spell layout at the profile's own auto-seeded
+-- bucket (no `meta`). Every bucket stays, equal ones too: the Cooldown Manager
+-- reads a profile's spells from the bucket of the profile's own name.
 EllesmereUI.RegisterMigration({
     id          = "cdm_consolidate_profile_layouts_v1",
     scope       = "global",
-    description = "Collapse identical auto-seeded per-profile CDM buckets into single spell layouts; keep distinct ones; dormant backup at spellAssignments._preConsolidateBackup.",
+    description = "Point each profile's active CDM spell layout at its own auto-seeded bucket.",
     body        = function(ctx)
         local db = ctx.db
         local sa = db and db.spellAssignments
         if not sa or type(sa.profiles) ~= "table" then return end
-        local DeepCopy = EllesmereUI._DeepCopy or (EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy)
 
-        -- Deep value-equality IGNORING "_"-prefixed bookkeeping keys (e.g.
-        -- _migrations), so copies differing only in flags count as identical.
-        local function ContentEqual(a, b)
-            if type(a) ~= type(b) then return false end
-            if type(a) ~= "table" then return a == b end
-            for k, v in pairs(a) do
-                if not (type(k) == "string" and k:sub(1, 1) == "_") then
-                    if not ContentEqual(v, b[k]) then return false end
-                end
-            end
-            for k in pairs(b) do
-                if not (type(k) == "string" and k:sub(1, 1) == "_") then
-                    if a[k] == nil then return false end
-                end
-            end
-            return true
-        end
-
-        -- Auto-seeded buckets have no `meta`; only they are consolidation candidates.
+        -- Auto-seeded buckets have no `meta`.
         local seeded = {}
         for name, bucket in pairs(sa.profiles) do
             if type(bucket) == "table" and not bucket.meta then
                 seeded[#seeded + 1] = name
             end
         end
-        if #seeded <= 1 then return end  -- nothing to collapse
+        if #seeded <= 1 then return end
 
-        -- One-time dormant backup of every bucket (safety net; recoverable).
-        if DeepCopy and not sa._preConsolidateBackup then
-            sa._preConsolidateBackup = DeepCopy(sa.profiles)
-        end
-
-        -- Active profile first so its name is the kept representative for the live
-        -- setup; the rest alphabetically for determinism.
+        -- Active profile first, the rest alphabetically for determinism.
         local activeName = db.activeProfile or "Default"
         table.sort(seeded)
         local ordered = {}
@@ -829,28 +805,11 @@ EllesmereUI.RegisterMigration({
             if n ~= activeName then ordered[#ordered + 1] = n end
         end
 
-        local kept = {}
-        local repOf = {}   -- every processed seeded name -> its surviving layout
-        for _, name in ipairs(ordered) do
-            local bucket = sa.profiles[name]
-            local rep
-            for _, kn in ipairs(kept) do
-                if ContentEqual(sa.profiles[kn].specProfiles or {}, bucket.specProfiles or {}) then
-                    rep = kn; break
-                end
-            end
-            if rep then
-                sa.profiles[name] = nil   -- identical duplicate: drop it
-                repOf[name] = rep
-            else
-                kept[#kept + 1] = name
-                repOf[name] = name
-            end
-        end
+        local repOf = {}   -- every seeded name -> its layout
+        for _, name in ipairs(ordered) do repOf[name] = name end
 
-        -- Active layout is remembered PER EUI PROFILE: point each profile at the
-        -- surviving layout holding its own pre-consolidation CDM, so a profile
-        -- switch loads that setup. Never clobber a user-set pointer.
+        -- Active layout is remembered PER EUI PROFILE: point each profile at its
+        -- own. Never clobber a user-set pointer.
         sa.activeLayoutByProfile = sa.activeLayoutByProfile or {}
         if db.profiles then
             for pname in pairs(db.profiles) do
@@ -859,7 +818,7 @@ EllesmereUI.RegisterMigration({
                 end
             end
         end
-        local activeRep = repOf[activeName] or kept[1] or activeName
+        local activeRep = repOf[activeName] or ordered[1] or activeName
         if not sa.activeLayoutByProfile[activeName] then
             sa.activeLayoutByProfile[activeName] = activeRep
         end
@@ -874,7 +833,7 @@ EllesmereUI.RegisterMigration({
 -- map (activeLayoutByProfile) becomes OPT-IN bindings (profileBindings) plus one
 -- account-wide active layout. Behavior-identical (profiles stay bound to the
 -- layout they used; user detaches by removing bindings). Runs AFTER
--- cdm_consolidate_profile_layouts_v1, inheriting deduped layouts+pointers.
+-- cdm_consolidate_profile_layouts_v1, inheriting its pointers.
 EllesmereUI.RegisterMigration({
     id          = "cdm_detach_spell_layouts_v1",
     scope       = "global",

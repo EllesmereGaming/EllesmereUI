@@ -323,6 +323,31 @@ local function BuildCDMLivePreview(parent, yOff)
     insertLine:SetWidth(2)
     insertLine:Hide()
 
+    -- The round outline of a masked icon shape while it is drawn; nil where the
+    -- square strips mark an icon (square shapes, no border).
+    local function MaskedOutline(s)
+        local fc = ns._ecmeFC[s]
+        local shape = fc and fc.shapeApplied and fc.shapeName
+        if shape and shape ~= "square" and shape ~= "csquare" and fc.shapeBorder:IsShown() then
+            return fc.shapeBorder
+        end
+    end
+
+    -- The accent mark of an icon (hovered, or the target of a swap): a masked
+    -- shape's outline takes the color and gets its own one back after it.
+    local function MarkSlot(s, on)
+        local outline = MaskedOutline(s)
+        if not outline then
+            if s._hlBrd then s._hlBrd:SetShown(on) end
+        elseif on and not s._outlineR then
+            s._outlineR, s._outlineG, s._outlineB, s._outlineA = outline:GetVertexColor()
+            outline:SetVertexColor(eg.r, eg.g, eg.b, 1)
+        elseif not on and s._outlineR then
+            outline:SetVertexColor(s._outlineR, s._outlineG, s._outlineB, s._outlineA)
+            s._outlineR = nil
+        end
+    end
+
     -- Two preview slots stacked in one column (a vertical bar: same X, one per row)
     local function StackedSlots(a, b)
         return a and b and a._baseX and b._baseX and a._baseY and b._baseY
@@ -380,9 +405,7 @@ local function BuildCDMLivePreview(parent, yOff)
         -- Clear swap highlight
         if swapTargetIdx then
             local s = previewSlots[swapTargetIdx]
-            if s and s._hlBrd then
-                s._hlBrd:Hide()
-            end
+            if s then MarkSlot(s, false) end
             swapTargetIdx = nil
         end
         dragMode = nil
@@ -567,7 +590,7 @@ local function BuildCDMLivePreview(parent, yOff)
             insertLine:Hide()
             if swapTargetIdx and swapTargetIdx ~= targetIdx then
                 local s = previewSlots[swapTargetIdx]
-                if s and s._hlBrd then s._hlBrd:Hide() end
+                if s then MarkSlot(s, false) end
             end
             if lastInsertIdx then
                 for i = 1, slotCount do
@@ -584,14 +607,14 @@ local function BuildCDMLivePreview(parent, yOff)
             end
             swapTargetIdx = targetIdx
             local s = previewSlots[targetIdx]
-            if s and s._hlBrd then s._hlBrd:Show() end
+            if s then MarkSlot(s, true) end
             return
         end
 
         -- Insert mode: clear swap highlight first
         if swapTargetIdx then
             local s = previewSlots[swapTargetIdx]
-            if s and s._hlBrd then s._hlBrd:Hide() end
+            if s then MarkSlot(s, false) end
             swapTargetIdx = nil
         end
 
@@ -895,41 +918,13 @@ local function BuildCDMLivePreview(parent, yOff)
 
         slot:SetScript("OnEnter", function()
             if dragSlot then return end
-            local bdHov = SelectedCDMBar()
-            -- Custom shapes: tint the shape border instead of square edges
-            if slot._shapeBorder and slot._shapeBorder:IsShown() then
-                slot._shapeBorder:SetVertexColor(eg.r, eg.g, eg.b, 1)
-            else
-                if slotBrd then slotBrd:Show() end
-            end
+            MarkSlot(slot, true)
             ShowSlotTip(slot)
         end)
         slot:SetScript("OnLeave", function()
             EllesmereUI.HideWidgetTooltip()
             if dragSlot then return end
-            local bdHov = SelectedCDMBar()
-            if slot._shapeBorder and slot._shapeBorder:IsShown() then
-                if slot._previewHostedBuff then
-                    -- Hosted buff: restore the persistent gold tint, not
-                    -- the bar border color.
-                    slot._shapeBorder:SetVertexColor(1, 0.82, 0.25, 1)
-                else
-                    local bR, bG, bB = 0, 0, 0
-                    if bdHov then
-                        bR, bG, bB = bdHov.borderR or 0, bdHov.borderG or 0, bdHov.borderB or 0
-                        if bdHov.borderClassColor then
-                            local _, ct = UnitClass("player")
-                            if ct then
-                                local cc = EllesmereUI.GetOwnClassColor(ct)
-                                if cc then bR, bG, bB = cc.r, cc.g, cc.b end
-                            end
-                        end
-                    end
-                    slot._shapeBorder:SetVertexColor(bR, bG, bB, 1)
-                end
-            else
-                if slotBrd then slotBrd:Hide() end
-            end
+            MarkSlot(slot, false)
         end)
 
         slot._slotIdx = idx
@@ -1026,37 +1021,9 @@ local function BuildCDMLivePreview(parent, yOff)
 
         -- After a drag ends, refresh hover highlights based on current cursor position
         local function RefreshHoverHighlight()
-            local bd = SelectedCDMBar()
-            local bR, bG, bB = 0, 0, 0
-            if bd then
-                bR, bG, bB = bd.borderR or 0, bd.borderG or 0, bd.borderB or 0
-                if bd.borderClassColor then
-                    local _, ct = UnitClass("player")
-                    if ct then
-                        local cc = EllesmereUI.GetOwnClassColor(ct)
-                        if cc then bR, bG, bB = cc.r, cc.g, cc.b end
-                    end
-                end
-            end
             for i = 1, MAX_PREVIEW_ICONS do
                 local s = previewSlots[i]
-                if s then
-                    local hovered = s:IsShown() and s:IsMouseOver()
-                    local hasShape = s._shapeBorder and s._shapeBorder:IsShown()
-                    if hasShape then
-                        if hovered then
-                            s._shapeBorder:SetVertexColor(eg.r, eg.g, eg.b, 1)
-                        else
-                            s._shapeBorder:SetVertexColor(bR, bG, bB, 1)
-                        end
-                    elseif s._hlBrd then
-                        if hovered then
-                            s._hlBrd:Show()
-                        else
-                            s._hlBrd:Hide()
-                        end
-                    end
-                end
+                if s then MarkSlot(s, s:IsVisible() and s:IsMouseOver()) end
             end
         end
 
@@ -1154,7 +1121,7 @@ local function BuildCDMLivePreview(parent, yOff)
                     insertLine:Hide()
                     if swapTargetIdx then
                         local sw = previewSlots[swapTargetIdx]
-                        if sw and sw._hlBrd then sw._hlBrd:Hide() end
+                        if sw then MarkSlot(sw, false) end
                         swapTargetIdx = nil
                     end
 
@@ -1234,23 +1201,7 @@ local function BuildCDMLivePreview(parent, yOff)
             dragSlot = self; dragIdx = si
             EllesmereUI.HideWidgetTooltip()
             -- Clear hover highlight on the dragged slot
-            if self._shapeBorder and self._shapeBorder:IsShown() then
-                local bd2 = SelectedCDMBar()
-                local bR2, bG2, bB2 = 0, 0, 0
-                if bd2 then
-                    bR2, bG2, bB2 = bd2.borderR or 0, bd2.borderG or 0, bd2.borderB or 0
-                    if bd2.borderClassColor then
-                        local _, ct = UnitClass("player")
-                        if ct then
-                            local cc = EllesmereUI.GetOwnClassColor(ct)
-                            if cc then bR2, bG2, bB2 = cc.r, cc.g, cc.b end
-                        end
-                    end
-                end
-                self._shapeBorder:SetVertexColor(bR2, bG2, bB2, 1)
-            elseif self._hlBrd then
-                self._hlBrd:Hide()
-            end
+            MarkSlot(self, false)
             local ghost = EnsureDragGhost()
             local iSz = bd.iconSize or 36
             ghost:SetSize(iSz, iSz)
@@ -1261,6 +1212,12 @@ local function BuildCDMLivePreview(parent, yOff)
             ghost:Show()
             self:SetAlpha(0.3)
             self:SetFrameLevel(pf:GetFrameLevel())
+            -- The settings can close during a drag (combat, Escape): a hidden frame
+            -- gets no OnUpdate, so the drag ends here, without a drop.
+            pf:SetScript("OnHide", function()
+                insertIdx = nil
+                FinishDrag()
+            end)
             -- Start cursor tracking + mouse-up detection
             pf:SetScript("OnUpdate", function(_, dt)
                 -- Detect mouse release
@@ -2065,16 +2022,17 @@ local function BuildCDMLivePreview(parent, yOff)
             -- this CD/utility bar. Square-family shapes use the dedicated
             -- gold strips; masked shapes tint the shape border instead
             -- (their square strips are hidden, like the hover highlight).
+            slot._outlineR = nil   -- painted anew above: no hover color to take back
+            local outline = MaskedOutline(slot)
             if slot._hostBrd then
-                if slot._previewHostedBuff
-                   and not (slot._shapeBorder and slot._shapeBorder:IsShown()) then
+                if slot._previewHostedBuff and not outline then
                     slot._hostBrd:Show()
                 else
                     slot._hostBrd:Hide()
                 end
             end
-            if slot._previewHostedBuff and slot._shapeBorder and slot._shapeBorder:IsShown() then
-                slot._shapeBorder:SetVertexColor(1, 0.82, 0.25, 1)
+            if slot._previewHostedBuff and outline then
+                outline:SetVertexColor(1, 0.82, 0.25, 1)
             end
 
             -- Stack count preview text

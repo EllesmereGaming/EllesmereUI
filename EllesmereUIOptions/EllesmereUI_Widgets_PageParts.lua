@@ -1064,13 +1064,13 @@ end
 -- onSelect(), onToggle(newState), onDelete(), onEdit(), onContext(tile),
 -- height (66), textRight (-52), titleUnclamped, editSize (16), editTooltip,
 -- editSnap (keep pixel snapping on the pencil), inherited (the look of an
--- inherited tile without its tooltip), ghost (its colour). Returns height, tile.
+-- inherited tile without its tooltip), ghost (its color). Returns height, tile.
 function EllesmereUI.BuildManagerTile(parentFrame, y, opts)
     local fontPath = opts.fontPath
     local PP = EllesmereUI.PanelPP
     local TILE_H = opts.height or 66
     local IR, IG, IB = 0.55, 0.72, 1
-    local G = opts.ghost   -- Compare: an entry only in the other profile, in its colour
+    local G = opts.ghost   -- Compare: an entry only in the other profile, in its color
     local tile = CreateFrame("Button", nil, parentFrame)
     tile:SetSize(opts.width, TILE_H)
     tile:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", 0, y)

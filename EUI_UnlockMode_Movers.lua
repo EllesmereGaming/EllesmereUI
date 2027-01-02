@@ -703,12 +703,8 @@ local function CreateMover(barKey)
             local extra = (elem and elem.getBottomExtra and (elem.getBottomExtra(bk) or 0) or 0) * elemScale
             -- Visual insets (optional, e.g. a Blizzard Style unit frame whose stock
             -- box carries transparent padding round its art): the mover outlines
-            -- the rect inside them. Left, right, top, bottom in the bar's units.
-            local il, ir, it, ib = 0, 0, 0, 0
-            if elem and elem.getInsets then
-                local l, r, t, bt = elem.getInsets(bk)
-                if l then il, ir, it, ib = l * elemScale, (r or 0) * elemScale, (t or 0) * elemScale, (bt or 0) * elemScale end
-            end
+            -- the rect inside them. Left, right, top, bottom in UIParent units.
+            local il, ir, it, ib = UM.MoverInsets(self2, b)
             local w = (b:GetWidth() or 50) * elemScale - il - ir
             local h = (b:GetHeight() or 50) * elemScale + extra - it - ib
             if w > 10 then baseW = w end
@@ -1622,11 +1618,7 @@ local function CreateMover(barKey)
         -- Visual insets (optional, e.g. a Blizzard Style unit frame whose stock
         -- box carries transparent padding round its art): the mover outlines
         -- the rect inside them. UIParent units.
-        local il, ir, it, ib = 0, 0, 0, 0
-        if elem and elem.getInsets then
-            local l, r, t, bt = elem.getInsets(bk)
-            if l then il, ir, it, ib = l * elemScale, (r or 0) * elemScale, (t or 0) * elemScale, (bt or 0) * elemScale end
-        end
+        local il, ir, it, ib = UM.MoverInsets(self, b)
         -- Read size directly from the bar frame. Since the mover is anchored
         -- to the bar, we need the size in the mover's coordinate space.
         -- elemScale converts from bar space to UIParent (mover parent) space.
@@ -1762,16 +1754,7 @@ local function CreateMover(barKey)
         -- Visual insets (see Sync): the bar's box sits outside the mover by
         -- these, UIParent units. The bar is placed from the mover's rect plus
         -- them, and the mover re-attaches inside them.
-        self._dragIL, self._dragIR, self._dragIT, self._dragIB = 0, 0, 0, 0
-        if elem and elem.getInsets then
-            local bIn = UM.GetBarFrame(self._barKey)
-            local l, r, t, bt = elem.getInsets(self._barKey)
-            if l and bIn then
-                local es = bIn:GetEffectiveScale() / UIParent:GetEffectiveScale()
-                self._dragIL, self._dragIR = l * es, (r or 0) * es
-                self._dragIT, self._dragIB = (t or 0) * es, (bt or 0) * es
-            end
-        end
+        self._dragIL, self._dragIR, self._dragIT, self._dragIB = UM.MoverInsets(self, UM.GetBarFrame(self._barKey))
         -- Below-frame extra (see Sync), UIParent units: the mover wraps it, so
         -- its center sits half of it below the bar's own center.
         self._dragExtra = 0
@@ -2761,6 +2744,8 @@ local function CreateMover(barKey)
                                         local half = ((targetF:GetWidth() or 0) * tS - (childF:GetWidth() or 0) * cS) / 2
                                         offX = snap((flush == "RIGHT") and half or -half)
                                     end
+                                    local gapX, gapY = UM.SideGap(pmKey, childF, targetKey, targetF, sideVal)
+                                    offX, offY = offX + gapX, offY + gapY
                                 end
                                 -- Set anchor relationship, flush offsets included (the record a
                                 -- side pick plus a drag to the edge leaves behind)
@@ -3399,6 +3384,7 @@ local function CreateMover(barKey)
         mover._syncCogSize = nil
         if not cogMenu then
             cogMenu = CreateFrame("Frame", nil, UM.unlockFrame)
+            cogMenu._close = CloseCogMenu
             cogMenu:SetFrameStrata("FULLSCREEN_DIALOG")
             UM.SetMoverOverlayLevel(cogMenu)
             -- Built once: background, border and the arrow-key hint at the top.
@@ -3813,7 +3799,7 @@ local function CreateMover(barKey)
                     return rowFrame, lbl, box
                 end
                 do
-                    local _, lbl = MakeAnchorRow(EllesmereUI.Lf("Anchored to: %1$s", tgtName))
+                    local _, lbl = MakeAnchorRow(EllesmereUI.Lf("Anchored to: %1$s", EllesmereUI.L(tgtName)))
                     lbl:SetTextColor(0.55, 0.55, 0.55, 0.9)
                 end
                 if aiM.mode == "POINT" then
@@ -3892,7 +3878,7 @@ local function CreateMover(barKey)
         local hasTarget = curTgt and curTgt ~= "_disable_" and curTgt ~= "_select_"
         if hasTarget then
             local tgtName = UM.GetBarLabel(curTgt) or curTgt
-            selElemLbl:SetText(EllesmereUI.Lf("Snap Target: %1$s", "|cFF0CD29D" .. tgtName .. "|r"))
+            selElemLbl:SetText(EllesmereUI.Lf("Snap Target: %1$s", "|cFF0CD29D" .. EllesmereUI.L(tgtName) .. "|r"))
             selElemLbl:SetTextColor(0.75, 0.75, 0.75, 0.9)
         else
             selElemLbl:SetText(EllesmereUI.L("Select Snap Target"))
@@ -4574,6 +4560,7 @@ local function CreateMover(barKey)
             end)
         end
         cogClickCatcher:Show()
+        UM.cogMenu = cogMenu
     end
 
     cogBtn:SetScript("OnClick", function()

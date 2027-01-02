@@ -936,7 +936,7 @@ local function LayoutTopNameBar(s, baseH, powerH, healthBar, tnb, tnbBg, tnbText
     return topBarH
 end
 
--- Live name refresh for every raid + party button. Fired by the external
+-- Live name refresh for every raid, party and Extra Frames button. Fired by the external
 -- nickname-provider callbacks so changes apply instantly without a /reload.
 function ns.RefreshAllNames()
     local s = db and db.profile
@@ -944,7 +944,7 @@ function ns.RefreshAllNames()
     local function refresh(unit, btn)
         local d = GetFFD(btn)
         -- Party buttons read through the party proxy so a per-party cap applies.
-        local bs = (d and d._isParty) and (ns._scaledPartyProxy or s) or s
+        local bs = (d and d._isParty) and (ns._scaledPartyProxy or s) or (d and d._isExtra and ns._scaledExtraProxy) or s
         if d then ns.RF_TextNames(d, unit) end
         -- The Top Name Bar keeps the level in front of the name as the name does.
         local attach = ns.RF_TextNameAttach(bs)
@@ -960,6 +960,7 @@ function ns.RefreshAllNames()
     end
     for unit, btn in pairs(unitToButton) do refresh(unit, btn) end
     for unit, btn in pairs(ns._partyUnitToButton) do refresh(unit, btn) end
+    for unit, btn in pairs(ns._xfUnitToButton) do refresh(unit, btn) end
 end
 
 -- A preview text's color for its color mode: accent, class (classToken: the sample member's

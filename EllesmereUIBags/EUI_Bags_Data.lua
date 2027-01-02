@@ -304,6 +304,10 @@ local ARMORY_ARMOR_SLOTS = {
     INVTYPE_FINGER    = { 140, "INVTYPE_FINGER" },
     INVTYPE_TRINKET   = { 150, "INVTYPE_TRINKET" },
 }
+-- WoW Forever: what the character wears in the ranged slot, wands among it.
+local ARMORY_FOREVER_RANGED = EllesmereUI.IS_FOREVER and {
+    INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true, INVTYPE_RELIC = true,
+}
 
 -- Sort key, label and name of an equip slot's group (no name: Other)
 local function ArmorySlot(equipSlot, classID, subclassID)
@@ -312,6 +316,9 @@ local function ArmorySlot(equipSlot, classID, subclassID)
     end
     if equipSlot == "INVTYPE_WEAPONOFFHAND" or equipSlot == "INVTYPE_HOLDABLE" or equipSlot == "INVTYPE_SHIELD" then
         return 180, EllesmereUI.L("OH"), "OH"
+    end
+    if ARMORY_FOREVER_RANGED and ARMORY_FOREVER_RANGED[equipSlot] then
+        return 190, _G["INVTYPE_RANGED"] or EllesmereUI.L("Ranged"), "Ranged"
     end
     if classID == IC_WEAPON then
         if subclassID == ARMORY_IDS.wand then

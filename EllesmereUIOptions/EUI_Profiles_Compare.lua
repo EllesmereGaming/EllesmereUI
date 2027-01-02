@@ -71,11 +71,11 @@ local _, ns = ...
 local PP = EllesmereUI.PanelPP
 local L, Lf = EllesmereUI.L, EllesmereUI.Lf
 
--- Compare colour: EllesmereUI.COMPARE_RGB (Panel), one hue for every piece of
+-- Compare color: EllesmereUI.COMPARE_RGB (Panel), one hue for every piece of
 -- the mode. The left bar's shape is the main tell, not the hue.
 local CMP_RGB = EllesmereUI.COMPARE_RGB or { 12/255, 210/255, 157/255 }
 local CMP_R, CMP_G, CMP_B = CMP_RGB[1], CMP_RGB[2], CMP_RGB[3]
-local CMP_HEX = string.format("|cff%02x%02x%02x", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5)
+local CMP_HEX = EllesmereUI.HexColor(CMP_R, CMP_G, CMP_B)
 
 local EPS = 1e-4
 
@@ -98,7 +98,7 @@ local EXCLUDED = {
 
 local function Excluded(module)
     if not module then return nil end
-    return EXCLUDED[module] or (EllesmereUI.ModuleAccountWide and EllesmereUI.ModuleAccountWide(module)) or nil
+    return EXCLUDED[module] or (EllesmereUI.ModuleAccountWide(module)) or nil
 end
 
 -- Modules whose raw differences sit on the profile root (the unlock anchor
@@ -116,12 +116,14 @@ end
 
 -- Bookkeeping no row shows: an id counter, the bar picked in the menu, the
 -- spec whose bar glows the page edits. Bags, Mythic+ Timer: keys nothing reads
--- any more.
+-- any more. Cooldown Manager's spec: the Bar Glows from before their own store.
 local INTERNAL_KEYS = {
     ["EllesmereUIBags"]            = { bankHideEmptyWhenNested = true, bankSubGroupBy = true },
     ["EllesmereUIDataBars"]        = { nextBarId = true, selectedBarId = true },
-    ["EllesmereUICooldownManager"] = { activeSpecKey = true },
-    ["EllesmereUIMythicTimer"]     = { titleAlign = true, timerAlign = true, deathAlign = true, objectiveAlign = true },
+    ["EllesmereUICooldownManager"] = { activeSpecKey = true, spec = true },
+    ["EllesmereUINameplates"]     = { friendlyNPCStyle = true },
+    ["EllesmereUIMythicTimer"]     = { titleAlign = true, timerAlign = true, deathAlign = true, objectiveAlign = true,
+        bestObjectiveSplits = true, fastestRunSplits = true, _activeRunSplits = true },
 }
 
 -- Position subtrees: no row shows them, so the sidebar tooltip counts the
@@ -171,7 +173,7 @@ local S = {
 local FS, PS = "\31", "\30"   -- fkey separators, as EllesmereUI_SpecOverrides.lua
 
 local function Registry()
-    return EllesmereUI.Lite and EllesmereUI.Lite._dbRegistry
+    return EllesmereUI.Lite._dbRegistry
 end
 
 local function ProfilesDB()
@@ -230,7 +232,7 @@ local function SameDeep(a, b, depth)
         if not (color and k == "a") and not SameDeep(v, b[k], depth) then return false end
     end
     for k, v in pairs(b) do
-        if a[k] == nil and v ~= nil and not (color and k == "a") then return false end
+        if a[k] == nil and not Blank(v) and not (color and k == "a") then return false end
     end
     return true
 end
@@ -238,7 +240,7 @@ end
 EllesmereUI.CompareSameDeep = SameDeep
 
 -- Raw difference of two module tables (both filled with defaults): every
--- differing leaf as an fkey (folder FS seg PS seg ...), colours as one leaf.
+-- differing leaf as an fkey (folder FS seg PS seg ...), colors as one leaf.
 -- Keys starting with "_" are internal markers and are skipped. px: numbers
 -- are positions, compared in whole pixels (POSITION_KEYS, anchor links).
 local function RawWalk(a, b, folder, prefix, out, depth, px)
@@ -431,14 +433,14 @@ function EllesmereUI.CompareSpellDiff(a, b, ma, mb)
         if #out > 8 then
             local n = #out - 8
             for i = #out, 9, -1 do out[i] = nil end
-            out[9] = EllesmereUI.Lf and EllesmereUI.Lf("and %1$d more", n) or ("and " .. n .. " more")
+            out[9] = EllesmereUI.Lf("and %1$d more", n)
         end
         return out
     end
     local add, drop = Names(b, a, mb, ma), Names(a, b, ma, mb)
     local lines = {}
-    if #add > 0 then lines[#lines + 1] = "|cff0cd29d+ " .. table.concat(add, ", ") .. "|r" end
-    if #drop > 0 then lines[#lines + 1] = "|cffd97070- " .. table.concat(drop, ", ") .. "|r" end
+    if #add > 0 then lines[#lines + 1] = CMP_HEX .. "+ " .. table.concat(add, ", ") .. "|r" end
+    if #drop > 0 then lines[#lines + 1] = EllesmereUI.COLOR_CODES.BAD .. "- " .. table.concat(drop, ", ") .. "|r" end
     return table.concat(lines, "\n")
 end
 
@@ -532,7 +534,7 @@ S.login = {
 -- Runs them with the module's profile, look and Unlock Mode links on B
 -- (S.latches: Latch below); all of it is put back (S.PushBack).
 function S.RunLogin(folder, copy)
-    local fn, ns = S.login[folder], EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[folder]
+    local fn, ns = S.login[folder], EllesmereUI._ModuleNS[folder]
     if not (fn and copy and type(ns) == "table") or S.swapped then return end
     local saved, links, latch, setNP = {}, {}, nil, nil
     local live = LiveProfileOf(folder)
@@ -729,7 +731,7 @@ end
 -- raid value, so a party_ difference there is seen nowhere.
 local function DropDeadPartyKeys(folder, a, b, out)
     if folder ~= "EllesmereUIRaidFrames" then return end
-    local rf = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUIRaidFrames
+    local rf = EllesmereUI._ModuleNS.EllesmereUIRaidFrames
     local sections = rf and rf._PARTY_KEY_SECTION
     if type(sections) ~= "table" then return end
     local prefix = folder .. FS .. "party_"
@@ -758,15 +760,8 @@ local function DropStartKeys(folder, a, b, out)
     local top = folder .. FS
     for _, k in ipairs(START_KEYS[folder] or {}) do out[top .. k:gsub("%.", PS)] = nil end
     if folder == "EllesmereUICooldownManager" then
-        -- made by the first build: a spec's Bar Glows with none switched on, and
-        -- the hidden bar for removed spells
+        -- made by the first build: the hidden bar for removed spells
         for _, t in ipairs({ a, b }) do
-            for id, e in pairs(t.spec or {}) do
-                local key, on = top .. "spec" .. PS .. tostring(id), false
-                for _, m in pairs(type(e) == "table" and e.mappings or {}) do on = on or m.enabled ~= false end
-                out[key .. PS .. "selectedMapping"] = nil
-                if not on then out[key] = nil end
-            end
             for i, bd in ipairs(t.cdmBars and t.cdmBars.bars or {}) do
                 if bd.isGhostBar then out[top .. "cdmBars" .. PS .. "bars" .. PS .. i] = nil end
             end
@@ -820,7 +815,7 @@ end
 local ROOT_FIELDS = { "numberFormat", "darkMode", "customColors", "euiAccent", "chatBubbles" }
 local BuildSpellCopy   -- below
 local function BuildRootCopies()
-    local DeepCopy = EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+    local DeepCopy = EllesmereUI.Lite.DeepCopy
     local a, b = S.aRoot, S.bRoot
     if not (DeepCopy and a and b) then S.root = nil; return end
     local r = { fields = {} }
@@ -864,7 +859,7 @@ end
 -- UnderB runs (EllesmereUI._cdmCompareSpecProfiles, EUI_CDM_Store.lua). Read
 -- without creating anything; B without a bucket reads empty.
 BuildSpellCopy = function()
-    local DeepCopy = EllesmereUI.Lite and EllesmereUI.Lite.DeepCopy
+    local DeepCopy = EllesmereUI.Lite.DeepCopy
     local sa = EllesmereUIDB and EllesmereUIDB.spellAssignments
     local bucket = type(sa) == "table" and type(sa.profiles) == "table" and sa.profiles[S.bName]
     local sp = type(bucket) == "table" and bucket.specProfiles
@@ -876,7 +871,7 @@ BuildSpellCopy = function()
     -- resolved against B's store (ComputeLiveSpecKey, EUI_CDM_Spec.lua). Unset
     -- on Retail: both stores use the live spec's.
     S.specA, S.specB = nil, nil
-    local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUICooldownManager
+    local ns = EllesmereUI._ModuleNS.EllesmereUICooldownManager
     if EllesmereUI.IS_FOREVER and ns and ns.GetActiveSpecKey then
         local i = C_SpecializationInfo.GetSpecialization()
         local id = i and i ~= 0 and C_SpecializationInfo.GetSpecializationInfo(i)
@@ -958,15 +953,16 @@ function S.Unshown()
     local a, b, names = S.aRoot, S.bRoot, {}
     if not (a and b) then return nil end
     local function Name(folder)
-        names[#names + 1] = L(EllesmereUI.GetModuleTitle and EllesmereUI:GetModuleTitle(folder) or folder)
+        names[#names + 1] = L(EllesmereUI:GetModuleTitle(folder) or folder)
     end
     local shared = EllesmereUI.ModuleAccountWide
     for folder in pairs(S.copies) do
         local differs = not (shared and shared(folder)) and (next(RawOf(folder)) ~= nil
-            or folder == "EllesmereUICooldownManager" and SpellsDiffer())
+            or folder == "EllesmereUICooldownManager" and SpellsDiffer()
+            or folder == "EllesmereUIActionBars" and not SameDeep(a.abSpells, b.abSpells))   -- also another spec's
         if differs then Name(folder) end
     end
-    if (a.disableWindowSkins or false) ~= (b.disableWindowSkins or false) then names[#names + 1] = EllesmereUI.L("Window Skins") end
+    if EllesmereUI.ProfileChangesWindowSkins(b) then names[#names + 1] = EllesmereUI.L("Window Skins") end
     local r = S.root
     if r and (r.fonts or r.nfDiff or r.colorDiff or not SameDeep(a.euiAccent, r.fields.euiAccent)
         or not SameDeep(a.chatBubbles, r.fields.chatBubbles)) then Name("_EUIGlobal") end
@@ -1069,10 +1065,9 @@ do
         if depth == 0 then watch:Hide() end
     end
     watch:SetScript("OnUpdate", function() S.Unwind(0) end)
-    -- Before Lite writes db.profile into the saved copy.
-    if EllesmereUI.Lite and EllesmereUI.Lite.RegisterPreLogout then
-        EllesmereUI.Lite.RegisterPreLogout(function() S.Unwind(0) end)
-    end
+    -- Before Lite writes db.profile into the saved copy, and before the
+    -- callbacks that read it (fonts, the override harvest).
+    EllesmereUI.Lite.RegisterPreLogout(function() S.Unwind(0) end, true)
     -- For a module's _compareAlign and manager checks: fn runs with db.profile
     -- pointing at copy; after (optional) runs once the profile is back.
     -- Returns pcall's results.
@@ -1124,8 +1119,8 @@ UnderB = function(fn, ...)
             if fontsSwapped and EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
             if r.nfDiff and EllesmereUI.RefreshNumberFormat then pcall(EllesmereUI.RefreshNumberFormat) end
             if r.colorDiff then
-                if EllesmereUI.GetCustomColorsDB then pcall(EllesmereUI.GetCustomColorsDB) end
-                if EllesmereUI.InvalidateColorCache then pcall(EllesmereUI.InvalidateColorCache) end
+                pcall(EllesmereUI.GetCustomColorsDB)
+                pcall(EllesmereUI.InvalidateColorCache)
             end
         end
         -- The CDM keeps the last key it resolved: A's again, or its spec check
@@ -1154,7 +1149,7 @@ UnderB = function(fn, ...)
     -- it follow the swap and none is left on the copy.
     for db in pairs(saved) do
         if db.folder == "EllesmereUINameplates" then
-            local mns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS.EllesmereUINameplates
+            local mns = EllesmereUI._ModuleNS.EllesmereUINameplates
             local I = type(mns) == "table" and rawget(mns, "_npInternals")
             npSet = type(I) == "table" and rawget(I, "SetProfile") or nil
             npDB = npSet and db
@@ -1176,7 +1171,7 @@ UnderB = function(fn, ...)
             savedFonts, fontsSwapped = EllesmereUIDB.fonts, true
             EllesmereUIDB.fonts = r.fonts
             -- Under pcall: nothing between the swap and the put-back may raise.
-            if EllesmereUI.InvalidateFontCache then pcall(EllesmereUI.InvalidateFontCache) end
+            pcall(EllesmereUI.InvalidateFontCache)
         end
         -- The palette rebuilds lazily from the root fields: drop it so a read
         -- under B rebuilds from B, never from a palette A left behind.
@@ -1224,7 +1219,7 @@ local function UnderBKey(folder, page, fn, scratch)
         if not inB then return end
         vb.setter(key)
         -- a builder's kept table may hang off the selection
-        if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
+        EllesmereUI.RunCompareRebinds()
         fn()
     end)
     S.Unwind(depth)
@@ -1260,7 +1255,7 @@ do
         EllesmereUI._cdmCompareTbbSmooth = not toReal and S.smoothB or nil
         if S.npSet then pcall(S.npSet, S.npDB.profile) end
         if S.latch then pcall(toReal and Latch.Put or Latch.Clear, S.latch) end
-        if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
+        EllesmereUI.RunCompareRebinds()
     end
     function EllesmereUI.CompareInA(fn, ...)
         if not (S.peekBuilding and S.swapped) then return nil end
@@ -1281,7 +1276,7 @@ end
 -- root data a module reads itself (Action Bars' bar spells).
 function EllesmereUI.CompareProfileRoot()
     if S.swapped and S.bRoot then return S.bRoot end
-    return EllesmereUI.GetActiveProfileData and EllesmereUI.GetActiveProfileData() or nil
+    return EllesmereUI.GetActiveProfileData() or nil
 end
 
 -- B's copy of a module's profile while Compare runs, with both profiles'
@@ -1323,7 +1318,7 @@ local function ColorOf(p)
     return nil
 end
 
--- One accessor's value as its control shows it; colour accessors return the
+-- One accessor's value as its control shows it; color accessors return the
 -- rgb. full: long strings are not cut (the text compared, not the text shown).
 local function ChipText(acc, p, full)
     if not p then return nil end
@@ -1383,7 +1378,7 @@ end
 
 -- A row differs only where its control would show something else (the same box
 -- text, screen pixel or dropdown entry reads as equal). A swatch without opacity
--- (hasAlpha false) counts by its colour alone. An order (cmpOrder): only the
+-- (hasAlpha false) counts by its color alone. An order (cmpOrder): only the
 -- keys both lists hold, nil in either profile is no difference; returns true
 -- and both shared lists when they differ.
 local function AccDiffers(acc, pa, pb)
@@ -1494,12 +1489,12 @@ do
         return changed
     end
 
-    -- A colour is one value: the channel keys (r g b a in a table, or
-    -- <name>R/G/B/A) of the colour a getter reads, with an opacity key of its
-    -- own (<name>Alpha, <name>Opacity). A getter that reads several colours:
+    -- A color is one value: the channel keys (r g b a in a table, or
+    -- <name>R/G/B/A) of the color a getter reads, with an opacity key of its
+    -- own (<name>Alpha, <name>Opacity). A getter that reads several colors:
     -- the one the differing keys belong to. Returns nil without one, else its
     -- keys and whether every differing key is one of them.
-    function Ov.Colour(all, cand)
+    function Ov.Color(all, cand)
         local has, fams, n, pick = {}, {}, 0, nil
         for _, fk in ipairs(all) do has[fk] = true end
         local function Fam(fk)
@@ -1565,7 +1560,7 @@ do
 
     -- The keys behind one accessor that matter here, traced once per read of
     -- a page (tr: shared by its A and B read): { all, cand, cond, and for a
-    -- colour col, colOk (Ov.Colour) } or false.
+    -- color col, colOk (Ov.Color) } or false.
     function Ov.Keys(acc, folder, tr)
         local k = tr[acc]
         if k ~= nil then return k end
@@ -1574,10 +1569,10 @@ do
         local cs, cd = S.ovCand[folder] or {}, S.ovCond[folder] or {}
         if reads then
             local all, cand, cname = {}, {}, nil
-            -- a colour A never set reads as its missing table only: its
+            -- a color A never set reads as its missing table only: its
             -- channels join where a layer holds one
-            local colour = acc.type == "colorpicker"
-            if colour then
+            local color = acc.type == "colorpicker"
+            if color then
                 local more = {}
                 for fk in pairs(reads) do
                     local t = fk .. PS
@@ -1595,7 +1590,7 @@ do
             if #cand > 0 or cname then
                 table.sort(all); table.sort(cand)
                 k = { all = all, cand = cand, cond = cname }
-                if colour and #cand > 0 then k.col, k.colOk = Ov.Colour(all, cand) end
+                if color and #cand > 0 then k.col, k.colOk = Ov.Color(all, cand) end
             end
         end
         tr[acc] = k
@@ -1729,7 +1724,7 @@ do
         return t
     end
 
-    -- B's colour is not whole: a channel that neither its override nor its
+    -- B's color is not whole: a channel that neither its override nor its
     -- base holds.
     function Ov.Partial(col)
         for _, fk in ipairs(col) do
@@ -1740,7 +1735,7 @@ do
         return false
     end
 
-    -- A's current override values of a colour's keys (key -> value).
+    -- A's current override values of a color's keys (key -> value).
     function Ov.Now(col)
         local Layer = EllesmereUI.SpecOverrides_OverrideLayer
         local out = {}
@@ -1752,7 +1747,7 @@ do
         return out
     end
 
-    -- What A's group must hold so that it shows B's colour: B's own value of
+    -- What A's group must hold so that it shows B's color: B's own value of
     -- a channel; where B holds none, its base value if A's base differs, else
     -- nothing. Empty when B overrides no channel (a removal).
     function Ov.Plan(col)
@@ -1780,7 +1775,7 @@ do
         return cand
     end
 
-    -- A's override of the colour is the one Ov.Plan asks for. One recorded as a
+    -- A's override of the color is the one Ov.Plan asks for. One recorded as a
     -- whole value also holds the channels the plan leaves to the base.
     function Ov.Settled(col)
         local now, plan = Ov.Now(col), Ov.Plan(col)

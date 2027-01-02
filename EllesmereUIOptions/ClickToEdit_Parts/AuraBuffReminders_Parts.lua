@@ -121,6 +121,7 @@ local KINDS = {
     { key = "consumable:pet_passive", label = "Passive Pet", nav = Nav("PETS", "Passive Pet") },
     { key = "consumable:wrong_pet", label = "Wrong Demon", nav = Nav("WARLOCK", "Wrong Demon") },
     { key = "aura:soulstone", label = "Soulstone", nav = Nav("WARLOCK") },
+    { key = "consumable:runeforge", label = "Missing Runeforge", nav = Nav("DEATH KNIGHT", "Missing Runeforge") },
     -- WoW Forever: CONSUMABLES and SELF BUFFS
     { key = "forever:camp", label = "Camp Benefits", nav = Nav("CONSUMABLES", "Camp Benefits") },
     { key = "forever:sleepingbag", label = "Sleeping Bag", nav = Nav("CONSUMABLES", "Sleeping Bag") },
@@ -152,6 +153,7 @@ local KINDS = {
     { key = "forever:gather", label = "Gathering Tracking", nav = Nav("SELF BUFFS", "Gathering Tracking") },
     -- Its row is named by the game: the section.
     { key = "forever:treasure", label = "Find Treasure", nav = Nav("SELF BUFFS") },
+    { key = "forever:stance", label = "Stance", nav = Nav("SELF BUFFS", "Stance") },
     -- Custom spells: "forever:<spell ID>".
     { pattern = "^forever:%d+$", label = "Custom Spells", nav = Nav("SELF BUFFS", "Add Custom Spell") },
     -- Class reminders: each section is a checkbox grid (its cells are named by the game).

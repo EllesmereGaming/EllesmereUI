@@ -491,8 +491,7 @@ local function BuildLivePreview(parent, yOff)
                     col = idx % stride
                     row = math.floor(idx / stride)
                 end
-                -- dispCol/dispRow = visual position after order flips; col stays the content
-                -- column so vertical-centering math below still measures the right buttons.
+                -- dispCol/dispRow = visual position after order flips.
                 local dispCol, dispRow = col, row
                 if isVertical then
                     if colFlip then dispCol = gridCols - 1 - dispCol end
@@ -504,20 +503,9 @@ local function BuildLivePreview(parent, yOff)
 
                 local xOff, yOff
                 if isVertical then
-                    -- Vertical: center each column vertically when last column is shorter
-                    local countInCol
-                    if cornerFill then
-                        -- Row-major fill: column c holds every gridCols-th button.
-                        countInCol = math.floor((previewCount - 1 - col) / gridCols) + 1
-                    else
-                        local colStart = col * stride + 1
-                        local colEnd = math.min(colStart + stride - 1, previewCount)
-                        countInCol = colEnd - colStart + 1
-                    end
-                    local colH = countInCol * scaledBtnH + (countInCol - 1) * scaledPad
-                    local colOffY = Snap((gridH - colH) / 2)
+                    -- Vertical: every column starts at the top, as on the bar
                     xOff = Snap(gridStartX + dispCol * (scaledBtnW + scaledPad))
-                    yOff = startY - colOffY - Snap(dispRow * (scaledBtnH + scaledPad))
+                    yOff = startY - Snap(dispRow * (scaledBtnH + scaledPad))
                 else
                     -- Horizontal: left-align rows to match actual bar layout
                     xOff = Snap(gridStartX + dispCol * (scaledBtnW + scaledPad))

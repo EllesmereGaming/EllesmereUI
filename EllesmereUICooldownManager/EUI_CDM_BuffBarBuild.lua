@@ -14,7 +14,7 @@ I.broken = true
 local pcall = pcall
 
 local TBB_POPULAR_BUFFS, _tbbWake, GroupGrowOf = I.TBB_POPULAR_BUFFS, I._tbbWake, I.GroupGrowOf
-local GroupSpacingOf, ResetReflowStates = I.GroupSpacingOf, I.ResetReflowStates
+local ResetReflowStates = I.ResetReflowStates
 local tbbFrames, ApplyTrackedBuffBarSettings = I.tbbFrames, I.ApplyTrackedBuffBarSettings
 local CreateTrackedBuffBarFrame = I.CreateTrackedBuffBarFrame
 local EffectiveIconSpellID, TBBUsesVisCondition = I.EffectiveIconSpellID, I.TBBUsesVisCondition
@@ -186,7 +186,7 @@ function ns.BuildTrackedBuffBars()
             if prevInGroup then
                 -- Grouped: position relative to the previous member
                 local growDir = (GroupGrowOf(tbb, gid) or "DOWN"):upper()
-                local spacing = GroupSpacingOf(tbb, gid) or 2
+                local spacing = ns.TBBGroupGap(gid, tbb)
                 bar:ClearAllPoints()
                 if growDir == "UP" then
                     bar:SetPoint("BOTTOM", prevInGroup, "TOP", 0, spacing)
@@ -220,19 +220,17 @@ function ns.BuildTrackedBuffBars()
                     pos = _tbbPos[posKey]
                     unlockKey = "TBB_" .. posKey
                 end
-                if pos and pos.point then
-                    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
-                    if not anchored or not bar:GetLeft() then
-                        bar:ClearAllPoints()
+                local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
+                if not anchored or not bar:GetLeft() then
+                    local point, relPoint = "CENTER", "CENTER"
+                    local x, y = 0, 200 - (i - 1) * ((cfg.height or 24) + 4)
+                    if pos and pos.point then
+                        point, relPoint = pos.point, pos.relPoint or pos.point
+                        x, y = pos.x or 0, pos.y or 0
                         if pos.scale then pcall(function() bar:SetScale(pos.scale) end) end
-                        bar:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
                     end
-                else
-                    local anchored = EllesmereUI.IsUnlockAnchored and EllesmereUI.IsUnlockAnchored(unlockKey)
-                    if not anchored or not bar:GetLeft() then
-                        bar:ClearAllPoints()
-                        bar:SetPoint("CENTER", UIParent, "CENTER", 0, 200 - (i - 1) * ((cfg.height or 24) + 4))
-                    end
+                    bar:ClearAllPoints()
+                    bar:SetPoint(point, UIParent, relPoint, ns.TBBSnapPlace(bar, point, relPoint, x, y))
                 end
             end
 

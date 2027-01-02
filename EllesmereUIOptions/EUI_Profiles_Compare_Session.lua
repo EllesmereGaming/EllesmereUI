@@ -36,7 +36,7 @@ local CollectSlots, ReadCfgs, RowDiffs, RowTitle, ShowMark = I.CollectSlots, I.R
 
 local End, Start, StartPeek, StopPeek   -- forward
 
--- A 2 px compare-colour frame round the options window while compare runs
+-- A 2 px compare-color frame round the options window while compare runs
 -- (on the click area, the window's visible body; motion and clicks pass).
 local winFrame
 local function WindowFrame(on)
@@ -84,11 +84,11 @@ local PeekKeep = { open = {} }
 -- True while Hold to Peek is held: no gold override borders (RequestGoldWalk).
 function EllesmereUI.ComparePeeking() return S.peeking and true or false end
 function PeekKeep.GoldBack()
-    if EllesmereUI.SpecOverrides_RequestGoldWalk then EllesmereUI.SpecOverrides_RequestGoldWalk(true) end
+    EllesmereUI.SpecOverrides_RequestGoldWalk(true)
 end
 -- The outlines a peek's build made, on whole pixels in the frame it shows.
 function PeekKeep.Seat()
-    if EllesmereUI.SeatNewLayers then EllesmereUI.SeatNewLayers() end
+    EllesmereUI.SeatNewLayers()
 end
 -- True while Hold to Peek shows an entry only A has (StartPeek).
 function EllesmereUI.ComparePeekGone()
@@ -193,7 +193,7 @@ end
 -- into the list it draws. Nil on other modules.
 function Spells.Scratch()
     if not S.spellB or EllesmereUI:GetActiveModule() ~= CDM_FOLDER then return nil end
-    local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER]
+    local ns = EllesmereUI._ModuleNS[CDM_FOLDER]
     local key = I.SpecKeyB(ns)
     local t = {}
     for k, v in pairs(S.spellB) do t[k] = k == key and EllesmereUI.Lite.DeepCopy(v) or v end
@@ -331,7 +331,7 @@ function Take.InPreview(fn)
         end
         if not vb then return end
         vb.setter(pv.key)
-        if EllesmereUI.RunCompareRebinds then EllesmereUI.RunCompareRebinds() end
+        EllesmereUI.RunCompareRebinds()
         fn()
     end)
     S.Unwind(depth)
@@ -523,7 +523,7 @@ end
 -- end, but for the list on its right (its tiles take clicks) and the row of a
 -- selector that stays in use. Above it only
 -- the page's background changes: a little darker, with a breath of the shown
--- side's colour, on a frame of the panel's own under everything the page
+-- side's color, on a frame of the panel's own under everything the page
 -- draws (the page's scroll frame sits three levels over it, this one two).
 Take.VEIL = 0.3
 Take.BAND_DARK, Take.BAND_TINT = 0.25, 0.01
@@ -565,7 +565,7 @@ function Take.MakeVeil(g)
         local r, gr, b = CMP_R, CMP_G, CMP_B
         local mgr = Take.Pv and Take.Pv.mgr
         if mgr and not mgr.isB then r, gr, b = AccentRGB() end
-        -- black, then the colour over it, as one fill
+        -- black, then the color over it, as one fill
         local a = 1 - (1 - Take.BAND_DARK) * (1 - Take.BAND_TINT)
         local c = Take.BAND_TINT / a
         u:SetColorTexture(r * c, gr * c, b * c, a)
@@ -733,7 +733,7 @@ function Take.PreviewGuard()
     PP.Size(g._imp, 64, 22)
     PP.Point(g._imp, "RIGHT", g._back, "LEFT", -8, 0)
     g._imp:SetFrameLevel(bar:GetFrameLevel() + 2)
-    Fit(g._imp, EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
+    Fit(g._imp, EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLORS, function()
         local fn = Take.Pv and Take.Pv.onImport
         Take.EndPreview()
         if fn then fn() end
@@ -850,9 +850,9 @@ function Take.PreviewGuard()
     return g
 end
 
--- The banner for the profile shown: its name, and the line in its colour.
+-- The banner for the profile shown: its name, and the line in its color.
 -- both (a custom manager both profiles have): a tab each, the one shown open to
--- the page below. The veil (Take.MakeVeil) has no colour of the side's: green
+-- the page below. The veil (Take.MakeVeil) has no color of the side's: green
 -- there says only "differs".
 function Take.BannerSide(g, onB, both)
     local x, r, gr, b = 0, AccentRGB()
@@ -927,7 +927,7 @@ function Take.InSight(region)
     return true
 end
 
--- Editing Spec stays usable under the cover: a frame in the colour of the
+-- Editing Spec stays usable under the cover: a frame in the color of the
 -- profile shown takes its clicks. So do the page's ComparePreviewClicks. g nil:
 -- gone.
 function Take.LiftSpec(g, onB)
@@ -1202,7 +1202,7 @@ function Take.MarkPreview()
     for _, b in ipairs({ false, true }) do
         m.isB, m.view = b, b and m.pair.b or m.pair.a
         Take.InPreview(function()
-            local held = EllesmereUI.RunCompareRebinds and EllesmereUI.RunCompareRebinds()
+            local held = EllesmereUI.RunCompareRebinds()
             vals[b] = ReadCfgs(cfgs, pv.module)
             held = nil
         end)
@@ -1543,9 +1543,9 @@ end
 
 local function GoldLine(s)
     local c = Take.GOLD
-    return string.format("|cff%02x%02x%02x%s|r", c[1] * 255 + 0.5, c[2] * 255 + 0.5, c[3] * 255 + 0.5, (tostring(s):gsub("|", "||")))
+    return EllesmereUI.ColorText((tostring(s):gsub("|", "||")), c[1], c[2], c[3])
 end
-local function CmpLine(s) return string.format("|cff%02x%02x%02x%s|r", CMP_R * 255 + 0.5, CMP_G * 255 + 0.5, CMP_B * 255 + 0.5, s) end
+local function CmpLine(s) return EllesmereUI.ColorText(s, CMP_R, CMP_G, CMP_B) end
 
 -- What the tile's last line says of it.
 local function StateLine(e)
@@ -1609,7 +1609,7 @@ function EllesmereUI.CompareManager()
 end
 
 -- Its tile: gold as every override, with an edge running into the compare
--- colour while it counts; a click shows the manager. Returns the height.
+-- color while it counts; a click shows the manager. Returns the height.
 function EllesmereUI.CompareManagerTile(parent, y, e, opts)
     local h, tile = EllesmereUI.BuildManagerTile(parent, y, {
         width = opts.width, fontPath = opts.fontPath, height = opts.height, textRight = -12,
@@ -1654,7 +1654,7 @@ function Take.PreviewManager(e, isB, key, from)
             if b then ApplyOverrides(e.folder, view, false)
             else
                 ApplyOverrides(e.folder, view, false, S.aRoot,
-                    EllesmereUI.Conditions_AppliedGid and EllesmereUI.Conditions_AppliedGid() or nil)
+                    EllesmereUI.Conditions_AppliedGid() or nil)
             end
             return view
         end
@@ -1831,7 +1831,7 @@ function Take.TileSlots()
                 t.add(e)
                 if not t.has(e) then return end
                 local module, page = EllesmereUI:GetActiveModule(), EllesmereUI:GetActivePage()
-                local pv = EllesmereUI.PageVariants and EllesmereUI.PageVariants(module, page)
+                local pv = EllesmereUI.PageVariants(module, page)
                 if pv then pv.setter(e.key) end
                 C_Timer.After(0, function() Take.ScrollToTile(e.key) end)
             end }
@@ -1866,7 +1866,7 @@ function Take.DressGhost(tile, e, w, h)
         g._imp = CreateFrame("Button", nil, g)
         PP.Size(g._imp, 56, 16)
         PP.Point(g._imp, "RIGHT", tile, "RIGHT", -10, 0)
-        EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLOURS, function()
+        EllesmereUI.MakeStyledButton(g._imp, EllesmereUI.L("Import"), 11, Take.BTN_COLORS, function()
             EllesmereUI.HideWidgetTooltip()
             if g._e then Take.ImportTile(g._e) end
         end)
@@ -1893,7 +1893,7 @@ function Take.DressGhost(tile, e, w, h)
         for _, d in ipairs(g._dash) do d:Hide() end
     end
     -- a custom manager that counts: gold at the top running into the compare
-    -- colour, as the mark of a row with an override
+    -- color, as the mark of a row with an override
     if e.mgr and not g._edge then
         g._edge = g:CreateTexture(nil, "OVERLAY")
         PP.Width(g._edge, 2)
@@ -2022,49 +2022,43 @@ local function InstallHooks()
     -- A typed page search wins over Only differences: its results take the
     -- place of the note, which comes back with the filter.
     local typed = false
-    if EllesmereUI.ApplyInlineSearch then
-        hooksecurefunc(EllesmereUI, "ApplyInlineSearch", function(_, query)
-            local now = query ~= nil and query ~= ""
-            if now == typed then return end
-            typed = now
-            if not S.active then return end
-            if now then Take.FilterNote(false)
-            else S.filterPending = S.filterPending or S.onlyDiff; RequestWalk() end
-        end)
-    end
-    if EllesmereUI.SelectModule then hooksecurefunc(EllesmereUI, "SelectModule", onNewPage) end
-    if EllesmereUI.SelectPage then hooksecurefunc(EllesmereUI, "SelectPage", onNewPage) end
-    if EllesmereUI.RefreshPage then
-        hooksecurefunc(EllesmereUI, "RefreshPage", function(_, force)
-            -- A refresh from elsewhere while a preview stands: a rebuild
-            -- (undo) shows A again and ends it, a re-read is done under B.
-            if Take.Pv and Take.Pv.ready then
-                if force then
-                    local picture = Take.Pv.picture
-                    Take.PvDown()
-                    Take.pvEnd = GetTime()
-                    S.peekBuild = nil
-                    if picture then picture() end
-                elseif not S.swapped then
-                    Take.RereadPv()
-                    Take.HideSelectors(true)
-                    Take.MarkPreview()
-                end
-            end
-            -- The peek's own builds (StartPeek, StopPeek) walk by themselves.
-            if S.peekBuild then return end
+    hooksecurefunc(EllesmereUI, "ApplyInlineSearch", function(_, query)
+        local now = query ~= nil and query ~= ""
+        if now == typed then return end
+        typed = now
+        if not S.active then return end
+        if now then Take.FilterNote(false)
+        else S.filterPending = S.filterPending or S.onlyDiff; RequestWalk() end
+    end)
+    hooksecurefunc(EllesmereUI, "SelectModule", onNewPage)
+    hooksecurefunc(EllesmereUI, "SelectPage", onNewPage)
+    hooksecurefunc(EllesmereUI, "RefreshPage", function(_, force)
+        -- A refresh from elsewhere while a preview stands: a rebuild
+        -- (undo) shows A again and ends it, a re-read is done under B.
+        if Take.Pv and Take.Pv.ready then
             if force then
-                S.filterPending = true
-                -- Undo, a page or module reset: other pages may have changed too.
-                local module = S.active and EllesmereUI:GetActiveModule()
-                if module then S.passDirty[module] = true end
+                local picture = Take.Pv.picture
+                Take.PvDown()
+                Take.pvEnd = GetTime()
+                S.peekBuild = nil
+                if picture then picture() end
+            elseif not S.swapped then
+                Take.RereadPv()
+                Take.HideSelectors(true)
+                Take.MarkPreview()
             end
-            onPage()
-        end)
-    end
-    if EllesmereUI.SpecOverrides_Apply then
-        hooksecurefunc(EllesmereUI, "SpecOverrides_Apply", RequestRestart)
-    end
+        end
+        -- The peek's own builds (StartPeek, StopPeek) walk by themselves.
+        if S.peekBuild then return end
+        if force then
+            S.filterPending = true
+            -- Undo, a page or module reset: other pages may have changed too.
+            local module = S.active and EllesmereUI:GetActiveModule()
+            if module then S.passDirty[module] = true end
+        end
+        onPage()
+    end)
+    hooksecurefunc(EllesmereUI, "SpecOverrides_Apply", RequestRestart)
     -- A jump to one setting (search result, "Open Settings" notice) lands on
     -- a row Only differences may hide: the filter goes off first.
     local nav = EllesmereUI.NavigateToElementSettings
@@ -2076,7 +2070,7 @@ local function InstallHooks()
             if S.active and S.onlyDiff then
                 S.onlyDiff = false
                 UpdateOnlyButton()
-                if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
+                EllesmereUI.SetInlineRowFilter(nil)
                 Take.FilterNote(false)
             end
             return nav(...)
@@ -2092,22 +2086,18 @@ local function InstallHooks()
             return edit(...)
         end
     end
-    if EllesmereUI.SpecOverrides_CondTransition then
-        hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", function()
-            S.condMoved = S.active or S.building ~= nil
-            RequestRestart()
-        end)
-    end
+    hooksecurefunc(EllesmereUI, "SpecOverrides_CondTransition", function()
+        S.condMoved = S.active or S.building ~= nil
+        RequestRestart()
+    end)
     -- A context change (party, instance, keybind tier) that flips only B's
     -- ladder never transitions A: B's group is resolved again on every
     -- recheck. In combat the recheck defers and its regen drain lands here.
-    if EllesmereUI.Conditions_Recheck then
-        hooksecurefunc(EllesmereUI, "Conditions_Recheck", function()
-            if (S.active or S.building == 2) and not InCombatLockdown() and ResolveBGid() ~= S.bGid then
-                RequestRestart()
-            end
-        end)
-    end
+    hooksecurefunc(EllesmereUI, "Conditions_Recheck", function()
+        if (S.active or S.building == 2) and not InCombatLockdown() and ResolveBGid() ~= S.bGid then
+            RequestRestart()
+        end
+    end)
     -- A write can reach other pages (shared keys, other selections): once
     -- the writes go quiet for a second, the written modules are counted
     -- again, so tab pills and the sidebar follow without a page change.
@@ -2135,25 +2125,17 @@ local function InstallHooks()
         if module then S.passDirty[module] = true; RequestPassFlush() end
         RequestWalk()
     end
-    if EllesmereUI._NotifySettingWrite then
-        hooksecurefunc(EllesmereUI, "_NotifySettingWrite", OnWrite)
-    end
+    hooksecurefunc(EllesmereUI, "_NotifySettingWrite", OnWrite)
     -- Checklist clicks and drops skip _NotifySettingWrite (opt-in there,
     -- opts.notifyWrites): the list widgets tell Compare directly.
     EllesmereUI.CompareWrite = OnWrite
-    if EllesmereUI.SwitchProfile then
-        hooksecurefunc(EllesmereUI, "SwitchProfile", function() if S.active then End() end end)
-    end
-    if EllesmereUI.DeleteProfile then
-        hooksecurefunc(EllesmereUI, "DeleteProfile", function(name)
-            if S.active and (name == S.bName or name == S.aName) then End() end
-        end)
-    end
-    if EllesmereUI.RenameProfile then
-        hooksecurefunc(EllesmereUI, "RenameProfile", function(old)
-            if S.active and (old == S.bName or old == S.aName) then End() end
-        end)
-    end
+    hooksecurefunc(EllesmereUI, "SwitchProfile", function() if S.active then End() end end)
+    hooksecurefunc(EllesmereUI, "DeleteProfile", function(name)
+        if S.active and (name == S.bName or name == S.aName) then End() end
+    end)
+    hooksecurefunc(EllesmereUI, "RenameProfile", function(old)
+        if S.active and (old == S.bName or old == S.aName) then End() end
+    end)
     -- Unconditional: a start still building (S.active not yet set) ends too.
     -- Not while Unlock Mode opens (it hides the panel): compare keeps running
     -- and shows its ghosts there (Ghosts.OnUnlock ends it if the panel stays shut).
@@ -2165,7 +2147,7 @@ local function InstallHooks()
         -- The custom Buff and Debuff Manager are live meanwhile: a pull suspends
         -- Unlock Mode without telling, the frames would fight with the base ones.
         -- Only now: the page still on screen would open their editing session.
-        if EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(false) end
+        EllesmereUI.SpecOverrides_BaseManagers(false)
     end)
     -- Opened while a fight holds Unlock Mode back (until half a second after it):
     -- the page shows and writes the base managers again. (Unlock Mode itself
@@ -2239,7 +2221,7 @@ End = function(keep)
     Spells.ClearMarks()
     if EllesmereUI.SetStrike then ClearStrikes() end
     S.active, S.building, S.again = false, nil, nil
-    if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
+    EllesmereUI._specOvBtnPageState()
     if not keep and EllesmereUI.SpecOverrides_BaseManagers then EllesmereUI.SpecOverrides_BaseManagers(false) end
     if not keep and EllesmereUI._SO_QueueManagerSession then EllesmereUI._SO_QueueManagerSession() end
     S.token = S.token + 1
@@ -2252,6 +2234,7 @@ End = function(keep)
     S.specA, S.specB = nil, nil
     S.ovA, S.ovB, S.ovName = nil, nil, nil
     wipe(S.ovCand); wipe(S.ovCond); wipe(S.ovSig); wipe(S.peekCopies)
+    EllesmereUI.CompareForgetCfgs()
     if I.TourSync then I.TourSync() end
     for region in pairs(marked) do HideMark(region) end
     local banner, previewHint = I.Strip()
@@ -2267,10 +2250,10 @@ End = function(keep)
         end
         WindowFrame(false)
         PushCounts(true)
-        if EllesmereUI.RefreshCompareLocks then EllesmereUI.RefreshCompareLocks() end
-        if EllesmereUI.SetInlineRowFilter then EllesmereUI.SetInlineRowFilter(nil) end
+        EllesmereUI.RefreshCompareLocks()
+        EllesmereUI.SetInlineRowFilter(nil)
         Take.FilterNote(false)
-        if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(false) end
+        EllesmereUI.SetCompareExpand(false)
     end
     -- A peek showing B's build, or tiles only in B: the page is built again.
     if Take.FlushTiles(keep) or peekBuilt then EllesmereUI:RefreshPage(true)
@@ -2281,7 +2264,7 @@ End = function(keep)
         if EllesmereUI:GetActiveModule() ~= CDM_FOLDER or EllesmereUI:GetActivePage() ~= Spells.GLOW_PAGE then
             EllesmereUI:InvalidateModulePageCache(CDM_FOLDER)
         elseif not peekBuilt then
-            local ns = EllesmereUI._ModuleNS and EllesmereUI._ModuleNS[CDM_FOLDER]
+            local ns = EllesmereUI._ModuleNS[CDM_FOLDER]
             if ns and ns.BarGlowHeaderRedraw then pcall(ns.BarGlowHeaderRedraw) end
         end
     end
@@ -2307,7 +2290,7 @@ Start = function(bName, keep)
     S.condMoved = nil
     -- A profile switch leaves Default Editing Mode until the next page build:
     -- A would show its spec's override values against B's defaults.
-    if EllesmereUI.SpecOverrides_ResumeDefaultView then EllesmereUI.SpecOverrides_ResumeDefaultView() end
+    EllesmereUI.SpecOverrides_ResumeDefaultView()
     InstallHooks()
     if I.TourStart then I.TourStart(keep) end
     S.token = S.token + 1
@@ -2365,12 +2348,12 @@ Start = function(bName, keep)
             S.active, S.building, S.again = true, nil, nil
             -- Unlock Mode opened and closed while this was building
             if EllesmereUI.SpecOverrides_BaseManagers and not Ghosts.UnlockSession() then EllesmereUI.SpecOverrides_BaseManagers(true) end
-            if EllesmereUI.RefreshCompareLocks then EllesmereUI.RefreshCompareLocks() end
+            EllesmereUI.RefreshCompareLocks()
             -- the Settings Overrides button is locked while this runs
-            if EllesmereUI._specOvBtnPageState then EllesmereUI._specOvBtnPageState() end
+            EllesmereUI._specOvBtnPageState()
             InvalidateMenus()
             S.filterPending = S.onlyDiff
-            if EllesmereUI.SetCompareExpand then EllesmereUI.SetCompareExpand(true) end
+            EllesmereUI.SetCompareExpand(true)
             RunPass()
             PushCounts()
             local banner = EnsureBanner()
@@ -2430,6 +2413,7 @@ local function BuildPicker()
         1, 1, 1, 0.7, 1, 1, 1, 0.9, 1, 1, 1, 0.5, 1, 1, 1, 0.6)
     cancel._lbl:SetText(EllesmereUI.L("Cancel"))
     cancel:SetScript("OnClick", function() Close() end)
+    f._cancel = cancel
     EllesmereUI:RegisterOnHide(function() Close() end)
     return f
 end
@@ -2477,6 +2461,7 @@ local function OpenPicker()
     end
     if picker._ddLbl then picker._ddLbl:SetText(EllesmereUI.L("Choose a profile")) end
     SetStartEnabled(false)
+    EllesmereUI.PlacePopupButtons(picker, picker._cancel, picker._start, 16, 13)
     picker._dimmer:Show()
 end
 

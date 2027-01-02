@@ -788,7 +788,7 @@ local function BuildMainChatResizeGrip(cf)
     local MIN_W, MIN_H = 220, 100
     local sizing = false
     local startX, startY, startW, startH, anchorLeft, anchorTop
-    local curW, curH, axis, shiftWas
+    local curW, curH, axis
     local ticker = CreateFrame("Frame")
     ticker:Hide()
     ticker:SetScript("OnUpdate", function()
@@ -800,10 +800,13 @@ local function BuildMainChatResizeGrip(cf)
         local shiftDown = IsShiftKeyDown()
         local newW, newH
         if shiftDown then
-            if not shiftWas then
+            -- The first pull picks the side, not the press itself
+            if not axis and math.abs(dx) + math.abs(dy) >= 3 then
                 axis = (math.abs(dx) >= math.abs(dy)) and "w" or "h"
             end
-            if axis == "w" then
+            if not axis then
+                newW, newH = startW, startH
+            elseif axis == "w" then
                 newW, newH = math.max(MIN_W, startW + dx), startH
             else
                 newW, newH = startW, math.max(MIN_H, startH + dy)
@@ -824,7 +827,6 @@ local function BuildMainChatResizeGrip(cf)
         ClearFramePoints(cf)
         SetFramePoint(cf, "TOPLEFT", UIParent, "BOTTOMLEFT", anchorLeft, anchorTop)
         SetFramePoint(cf, "BOTTOMRIGHT", UIParent, "BOTTOMLEFT", anchorLeft + newW, anchorTop - newH)
-        shiftWas = shiftDown
         -- The visible stack is positioned numerically; sync per tick so the
         -- panels ride the drag with zero lag.
         if ECHAT.PositionChatPanelsNow then ECHAT.PositionChatPanelsNow() end
@@ -853,7 +855,7 @@ local function BuildMainChatResizeGrip(cf)
         startX, startY = cx / es, cy / es
         startW, startH = w, h
         curW, curH = w, h
-        shiftWas = false
+        axis = nil
         sizing = true
         ticker:Show()
         -- Held for the whole drag: the cursor can slide off the grip mid-

@@ -1226,6 +1226,8 @@ local function SkinCharacterSheet()
         -- Demon Hunter
         [577] = { weapons = { [W_WARGLAIVE]=1, [W_AXE1H]=1, [W_SWORD1H]=1, [W_FIST]=1 } }, -- Havoc
         [581] = { weapons = { [W_WARGLAIVE]=1, [W_AXE1H]=1, [W_SWORD1H]=1, [W_FIST]=1 } }, -- Vengeance
+        -- Devourer: daggers and off-hands are a guess; better one hint too many than one too few.
+        [1480] = { weapons = { [W_WARGLAIVE]=1, [W_AXE1H]=1, [W_SWORD1H]=1, [W_FIST]=1, [W_DAGGER]=1 }, offhand=true }, -- Devourer
         -- Druid
         [102] = { weapons = { [W_STAFF]=1, [W_POLEARM]=1, [W_MACE2H]=1, [W_DAGGER]=1, [W_MACE1H]=1 }, offhand=true }, -- Balance
         [103] = { weapons = { [W_STAFF]=1, [W_POLEARM]=1, [W_MACE2H]=1, [W_FIST]=1 } },                               -- Feral
@@ -1658,7 +1660,7 @@ local function SkinCharacterSheet()
         local showPvP = EllesmereUIDB and EllesmereUIDB.showPvpItemLevel
         local pvpVisible = false
         if showPvP and avgItemLevelPvP and avgItemLevelPvP > 0 and GetFFD(frame).pvpIlvlText then
-            GetFFD(frame).pvpIlvlText:SetText(format("PvP iLvl: |cff00cc66%d|r", math.floor(avgItemLevelPvP)))
+            GetFFD(frame).pvpIlvlText:SetText(EllesmereUI.Lf("PvP iLvl: |cff00cc66%d|r", math.floor(avgItemLevelPvP)))
             GetFFD(frame).pvpIlvlText:SetShown(isCharTab)
             pvpVisible = isCharTab
         elseif GetFFD(frame).pvpIlvlText then
@@ -2104,7 +2106,7 @@ local function SkinCharacterSheet()
                 color = GetCategoryColor("Attack"),
                 stats = {
                     { name = "Spell Power", func = function() return GetSpellBonusDamage(7) end, tooltip = L("Increases the power of your spells and abilities") },
-                    { name = "Attack Speed", func = function() return UnitAttackSpeed("player") or 0 end, format = "%.2f", tooltip = L("Attacks per second") },
+                    { name = "Attack Speed", func = function() return UnitAttackSpeed("player") or 0 end, format = "%.2f", tooltip = L("Seconds between two attacks") },
                 }
             },
             {
@@ -2620,8 +2622,9 @@ local function SkinCharacterSheet()
                         if currencyInfo then
                             local earned = currencyInfo.totalEarned or 0
                             local maximum = currencyInfo.maxQuantity or 0
-                            GameTooltip:AddLine(L(stat.name) .. L(" Crests"), scR, scG, scB, 1)
-                            GameTooltip:AddLine(string.format("%d / %d", earned, maximum), 1, 1, 1, true)
+                            -- Only the crest rows are crests; a maximum of 0 is no cap.
+                            GameTooltip:AddLine(stat.showCrestKey and (L(stat.name) .. L(" Crests")) or L(stat.name), scR, scG, scB, 1)
+                            GameTooltip:AddLine(maximum > 0 and string.format("%d / %d", earned, maximum) or tostring(earned), 1, 1, 1, true)
                         end
                     -- Secondary stats with raw rating
                     elseif stat.rawFunc then
@@ -3714,17 +3717,19 @@ local function SkinCharacterSheet()
         local eyeTex = eyeBtn:CreateTexture(nil, "OVERLAY")
         eyeTex:SetAllPoints()
         eyeTex:SetTexture(EYE_VISIBLE)
-        eyeBtn:SetScript("OnClick", function()
+        local function OnEnter(self)
+            self:SetAlpha(0.8)
+            EllesmereUI.ShowWidgetTooltip(self, hidden and "Show Item Text" or "Hide Item Text", { width = 135 })
+        end
+        eyeBtn:SetScript("OnClick", function(self)
             hidden = not hidden
             eyeTex:SetTexture(hidden and EYE_INVISIBLE or EYE_VISIBLE)
             if GetFFD(frame).textOverlayFrame then
                 GetFFD(frame).textOverlayFrame:SetAlpha(hidden and 0 or 1)
             end
+            if self:IsMouseOver() then OnEnter(self) end
         end)
-        eyeBtn:SetScript("OnEnter", function(self)
-            self:SetAlpha(0.8)
-            EllesmereUI.ShowWidgetTooltip(self, hidden and "Show Item Text" or "Hide Item Text", { width = 135 })
-        end)
+        eyeBtn:SetScript("OnEnter", OnEnter)
         eyeBtn:SetScript("OnLeave", function(self)
             self:SetAlpha(0.4)
             EllesmereUI.HideWidgetTooltip()
@@ -4590,7 +4595,7 @@ local function EnsureCalcTab(frame)
     label:SetFont(fontPath, 9, "")
     label:SetPoint("CENTER", calcTab, "CENTER", 0, 0)
     label:SetJustifyH("CENTER")
-    label:SetText("Upgrades")
+    label:SetText(EllesmereUI.L("Upgrades"))
 
     local EG = EllesmereUI.ELLESMERE_GREEN or { r = 0.05, g = 0.82, b = 0.62 }
     local underline = calcTab:CreateTexture(nil, "OVERLAY", nil, 6)

@@ -193,12 +193,13 @@ ns.BlockFactories.xprep = function(blockCfg, slot, content, barCtx)
             if UnitLevel then level = UnitLevel("player") end
             local label, context, values = ProgressLabel(curXP, maxXP)
             if context then
-                label = label .. (values and " XP" or "") .. " to level " .. (level + 1)
+                label = values and EllesmereUI.Lf("%1$s XP to level %2$d", label, level + 1)
+                    or EllesmereUI.Lf("%1$s to level %2$d", label, level + 1)
             end
             local ar, ag, ab = ns.GetAccent()
             local rested = GetXPExhaustion() or 0
             return {
-                label = label, tooltipLabel = "Level " .. level .. " XP",
+                label = label, tooltipLabel = EllesmereUI.Lf("Level %d XP", level),
                 minV = 0, maxV = maxXP, curV = curXP,
                 r = ar, g = ag, b = ab, rested = rested, isXP = true,
             }

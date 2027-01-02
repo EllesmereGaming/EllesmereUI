@@ -16,7 +16,9 @@ if EUI_CLIENT_BLOCKED then return end -- pre-12.1 client failsafe (EllesmereUI_C
 --    frame's tracker registers every unit event for BOTH "player" and
 --    "vehicle", the pet frame's for both "pet" and "player". Painters read
 --    frame._euiUnit (the live token) at paint time, so a vehicle swap needs no
---    event surgery at all.
+--    event surgery at all. TrackerOnEvent lets only the live token's events
+--    through: the other one's would repaint the frame for nothing, and their
+--    paint stamp would eat the frame's own event of the same moment.
 --  - targettarget/focustarget have no unit events of their own; ONE shared
 --    0.5s ticker repaints them (value channels every tick, identity channels
 --    only when the GUID actually changed), and the parent unit's UNIT_TARGET
@@ -598,6 +600,7 @@ local function TrackerOnEvent(self, event, unitToken, ...)
     if not frame or not frame:IsShown() then return end
     local chans = self._euiChannelsByEvent[event]
     if not chans then return end
+    if self._euiShared and not issecretvalue(unitToken) and unitToken ~= frame._euiUnit then return end
     -- Boss slots re-sort mid-encounter (a new add takes boss2, the old one
     -- moves to boss3) and no event promises to name the move: the unit
     -- events of the new occupant kept painting health and casts under the
@@ -610,6 +613,7 @@ local function TrackerOnEvent(self, event, unitToken, ...)
             self._euiGuid = guid
             if old ~= nil and old ~= guid then
                 Engine.RepaintAll(frame, "UnitChanged")
+                ns.UF_RefreshUnitAuras(frame._euiUnit)
                 return
             end
         end
@@ -679,6 +683,7 @@ function Engine.Attach(frame, unit, channels)
         frame:HookScript("OnShow", function(f) Engine.RepaintAll(f, "Show") end)
     end
     local secondary = SECONDARY_TOKEN[unit]
+    t._euiShared = secondary ~= nil
     local byEvent = t._euiChannelsByEvent
     for i = 1, #channels do
         local ch = channels[i]
@@ -1073,7 +1078,10 @@ local function BossSettleRun()
     bossSettlePending = false
     for i = 1, 5 do
         local f = unitFrames[BOSS_TOKENS[i]]
-        if f and f:IsShown() then Engine.RepaintAll(f, "UnitChanged") end
+        if f and f:IsShown() then
+            Engine.RepaintAll(f, "UnitChanged")
+            ns.UF_RefreshUnitAuras(BOSS_TOKENS[i])
+        end
     end
 end
 local function BossSettle()

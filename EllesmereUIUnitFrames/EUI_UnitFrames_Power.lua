@@ -437,7 +437,8 @@ end
 -- background's last gradient, so the power-colored repaint on every power
 -- update writes nothing while nothing changed; force paints anyway (after a
 -- pass that may have swapped the texture, ns.UF_TexBgTint). Opacity stays the
--- texture's own (Bar Background, customPowerBgAlpha). Every writer of a power
+-- texture's own (Bar Background, customPowerBgAlpha), put back where the paint
+-- itself writes that one alpha: a Gradient and a tint. Every writer of a power
 -- background's color goes through here. unit: the unit the bar shows (nil: the
 -- player), read only while powerBgGradientEndMode is set (the end color follows
 -- that unit's power color: ns.UF_GradientEndRGB).
@@ -463,10 +464,12 @@ function ns.UF_PaintPowerBg(bg, s, r, g, b, force, unit)
         end
         m.on, m.dir, m.r, m.g, m.b, m.er, m.eg, m.eb = plain, dir, r, g, b, er, eg, eb
         EllesmereUI.Gradient.Solid(bg, dir, r, g, b, 1, er, eg, eb, 1)
+        bg:SetAlpha((s.customPowerBgAlpha or 100) / 100)
         return
     end
     if m then m.on = false end
-    EllesmereUI.Gradient.Solid(bg, nil, r, g, b, 1)
+    local a = s and bg._euiTexPath and (s.customPowerBgAlpha or 100) / 100 or 1
+    EllesmereUI.Gradient.Solid(bg, nil, r, g, b, a)
 end
 
 -- The options preview's power background (a texture of its own, never
@@ -483,6 +486,8 @@ function ns.UF_PaintPowerBgPreview(tex, s, path, r, g, b)
             if endMode then er, eg, eb = ns.UF_GradientEndRGB(endMode, nil, nil, er, eg, eb) end
             EllesmereUI.Gradient.Repaint(tex, s.powerBgGradientDir, r, g, b, 1, er, eg, eb, 1)
         end
+        -- The tint wrote the texture's one alpha: the opacity again, as live.
+        tex:SetAlpha((s and s.customPowerBgAlpha or 100) / 100)
         return
     end
     if tex._euiTexPath then

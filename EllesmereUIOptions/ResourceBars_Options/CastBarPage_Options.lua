@@ -228,7 +228,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                           or not EllesmereUI.GetBorderCompanion(cb.borderTexture, "sepV")
                   end,
                   disabledTooltip = function()
-                      if IconOnPortrait() then return "Embed in Player Portrait" end
+                      if IconOnPortrait() then return EllesmereUI.DisabledTooltip("Embed in Player Portrait", "disabled") end
                       if EllesmereUI.BlizzStyle.Get("castbar") then
                           return EllesmereUI.DisabledTooltip(EllesmereUI.BlizzStyle.Label("castbar"), "disabled")
                       end
@@ -237,7 +237,7 @@ function ns.ERB_BuildCastBarPage(pageName, parent, yOffset)
                       return "This option requires a border style with matching art, such as Pixels."
                   end,
                   rawTooltip = function()
-                      if EllesmereUI.BlizzStyle.Get("castbar") then return true end
+                      if IconOnPortrait() or EllesmereUI.BlizzStyle.Get("castbar") then return true end
                       local p = DB()
                       return (p and p.castBar.showIconDivider) and true or false
                   end,

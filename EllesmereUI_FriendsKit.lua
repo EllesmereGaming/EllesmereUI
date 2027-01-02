@@ -1255,11 +1255,15 @@ local function BuildInfo(accountInfo)
                 (gi.areaName ~= "" and " - " or "") .. ruleset)
         end
     end
-    if text == "" then
-        local cp = gi and gi.clientProgram
-        if gi and gi.isOnline and (cp == "App" or cp == "BSAp") then
+    -- A friend only in the Battle.net app: the rich presence is the line, and
+    -- Blizzard wraps it in a color code even when it is empty.
+    local cp = gi and gi.clientProgram
+    if gi and gi.isOnline and (cp == "App" or cp == "BSAp") then
+        local presence = gi.richPresence
+        if presence == nil or (not EllesmereUI.IsSecret(presence) and presence == "") then
             local loc = GetLocale()
-            text = (loc == "enUS" or loc == "enGB") and EllesmereUI.L("In App") or "Battle.Net"
+            text = LocationColor(accountInfo):WrapTextInColorCode(
+                (loc == "enUS" or loc == "enGB") and EllesmereUI.L("In App") or "Battle.Net")
         end
     end
     -- Legacy ||EUI:Group|| tags are stripped from any note we display.

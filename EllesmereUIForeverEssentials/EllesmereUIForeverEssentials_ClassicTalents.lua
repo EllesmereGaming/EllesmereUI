@@ -116,7 +116,8 @@ local function TalentClick(b, button)
     if not nodeID then return end
     if button == "RightButton" then
         if (staged[nodeID] or 0) > 0 and C_Traits.RefundRank(configID, nodeID) then
-            staged[nodeID] = staged[nodeID] - 1
+            local left = staged[nodeID] - 1
+            staged[nodeID] = left > 0 and left or nil
         end
     elseif C_Traits.PurchaseRank(configID, nodeID) then
         staged[nodeID] = (staged[nodeID] or 0) + 1
@@ -517,7 +518,7 @@ end
 -- The micro menu's Talents button opens the window too, through a click layer
 -- of ours over it (module.MicroClickLayer), in combat as well: the window is a
 -- plain frame. Our other panels that open the talents (the Data Bars micro
--- menu block, Quickdraw) click EUI_TalentsRoute: a secure click that goes to
+-- menu block, the minimap's menu, Quickdraw) click EUI_TalentsRoute: a secure click that goes to
 -- the window's toggle while the feature is on and to the game's Talents micro
 -- button otherwise. Made at load, out of combat; aimed by Bind.
 if not InCombatLockdown() then

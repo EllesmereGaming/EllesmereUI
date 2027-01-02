@@ -146,34 +146,101 @@ end
 -- a Dark Mode override is edited (an override must not capture a change that
 -- flips its own condition); the class resource bar never does. Its cog holds
 -- the shared palette.
--- Undo: a tick sets that module's Dark Mode keys (Unit Frames every frame,
--- Raid Frames the fill mode it remembers), so one step covers the three
--- modules' profiles together (one root table for the session: a step keeps
--- its identity). Undo writes them back, then runs each module's full refresh.
-local DMUndoRoot, DMUndoAfter
+-- Undo: a tick keeps its own record (_undoRecord): the Dark Mode keys of the
+-- ticked module alone (Themes.DARK). Undo writes those back and rechecks the
+-- override condition, so a Dark Mode override comes and goes the way a tick
+-- by hand switches it. Never a diff of the profile: the flip's own writes
+-- would be in it, and the recheck would bank them for the wrong owner.
+local DMUndoRecord
+local dmUndoOpen   -- the record of the tick being written
 do
-    local FOLDERS = {
-        unitFrames = "EllesmereUIUnitFrames",
-        raidFrames = "EllesmereUIRaidFrames",
-        resourceBars = "EllesmereUIResourceBars",
-    }
-    local root = {}
-    DMUndoRoot = function()
-        local reg = EllesmereUI.Lite._dbRegistry
-        for id, folder in pairs(FOLDERS) do
-            local prof
-            for i = 1, #reg do
-                if reg[i].folder == folder then prof = reg[i].profile break end
-            end
-            root[id] = type(prof) == "table" and prof or nil
+    -- The live table of entry e, its path walked anew (an override apply can
+    -- put another table there), or nil.
+    local function Slot(u, e)
+        local reg, t = EllesmereUI.Lite._dbRegistry, nil
+        for i = 1, #reg do
+            if reg[i].folder == u.m.folder then t = reg[i].profile break end
         end
-        return root
+        if t and e.path then t = rawget(t, e.path[1]) end
+        return type(t) == "table" and t or nil
     end
-    DMUndoAfter = function()
-        for _, folder in pairs(FOLDERS) do EllesmereUI.RunModuleRefresh(folder) end
-        EllesmereUI.RefreshDarkMode()
-        if EllesmereUI.Conditions_Recheck then EllesmereUI.Conditions_Recheck() end
+    local function Value(u, e)
+        local t = Slot(u, e)
+        return t and rawget(t, e.key)
     end
+    -- What the override condition reads (the providers' isOn): undo writes it
+    -- before the recheck, whoever holds it.
+    local function IsInput(e)
+        return e.key == "darkTheme" or (e.key == "healthColorMode" and not e.path)
+    end
+    local function Write(u, side, heldOnes)
+        for i = 1, #u do
+            local e = u[i]
+            local t = Slot(u, e)
+            if t and (e.held or false) == heldOnes then t[e.key] = e[side] end
+        end
+        local ok, err = pcall(EllesmereUI.RunModuleRefresh, u.m.folder)
+        if not ok then geterrorhandler()(err) end
+    end
+    DMUndoRecord = {
+        new = function() return { gid = {} } end,
+        open = function(u) dmUndoOpen = u end,
+        -- The tick's setter names the module, before it writes.
+        take = function(u, id)
+            u.m = EllesmereUI._Themes.DARK[id]
+            u.gid.old = EllesmereUI.Conditions_AppliedGid()
+            local reg = EllesmereUI.Lite._dbRegistry
+            for i = 1, #reg do
+                if reg[i].folder == u.m.folder then
+                    u.m.keys(reg[i].profile, function(t, path, key)
+                        u[#u + 1] = { path = path, key = key, old = rawget(t, key) }
+                    end)
+                    break
+                end
+            end
+        end,
+        close = function(u)
+            if dmUndoOpen == u then dmUndoOpen = nil end
+            if not u.m then return false end
+            u.gid.new = EllesmereUI.Conditions_AppliedGid()
+            -- The tick switched the override: a key an override holds (the
+            -- party target or pet Fill Color) has another owner on each side.
+            local cap = u.gid.old ~= u.gid.new and Looks.BuildCaptured()
+            local changed = false
+            for i = 1, #u do
+                local e = u[i]
+                e.new = Value(u, e)
+                if e.old ~= e.new then changed = true end
+                if cap and not IsInput(e) and Looks.IsCaptured(u.m.folder, e.path, e.key, cap) then
+                    e.held, u.held = true, true
+                end
+            end
+            return changed
+        end,
+        holds = function(u, side)
+            if u.held and EllesmereUI.Conditions_AppliedGid() ~= u.gid[side] then return false end
+            for i = 1, #u do
+                if Value(u, u[i]) ~= u[i][side] then return false end
+            end
+            return true
+        end,
+        -- Not the held ones: holds compares their owner.
+        writes = function(u, tbl, key)
+            for i = 1, #u do
+                local e = u[i]
+                if e.key == key and not e.held and Slot(u, e) == tbl then return true end
+            end
+            return false
+        end,
+        apply = function(u, side)
+            Write(u, side, false)
+            EllesmereUI.RefreshDarkMode()
+            EllesmereUI.Conditions_Recheck()
+            -- After the switch: each value lands with the owner it had. Another
+            -- override in effect by now (the group changed since) owns none of them.
+            if u.held and EllesmereUI.Conditions_AppliedGid() == u.gid[side] then Write(u, side, true) end
+        end,
+    }
 end
 
 local function BuildDarkModeHalf(rgn)
@@ -196,10 +263,12 @@ local function BuildDarkModeHalf(rgn)
             rgn, 210, rgn:GetFrameLevel() + 2, items,
             function(id) return DMOn(id) end,
             function(id, v)
+                if dmUndoOpen then DMUndoRecord.take(dmUndoOpen, id) end
                 EllesmereUI.SetDarkModeAll(v, function(p) return p.id == id end)
                 EllesmereUI:RefreshPage()
             end, nil, nil, nil, nil, nil,
-            { undoDeep = DMUndoRoot, undoAfter = DMUndoAfter })
+            { undoDeep = true })   -- a step; what it keeps is the record's
+        cbDD._undoRecord = DMUndoRecord
         PP.Point(cbDD, "RIGHT", rgn, "RIGHT", -20, 0)
         rgn._control = cbDD
         rgn._lastInline = nil
@@ -415,7 +484,7 @@ function _G._EUI_BuildAppearanceBarsPage(pageName, parent, yOffset)
           getValue = function() return "_placeholder" end,
           setValue = function() end } or EllesmereUI.BlankRowCfg());  y = y - h
     -- Bar Texture's options undo steps keep each module's own texture, as
-    -- the look rows do (Dark Mode keeps its own undo root).
+    -- the look rows do (Dark Mode keeps its own record).
     if fillRow then fillRow._leftRegion._undoRecord = Looks.UndoRecord end
     if HAS_DARK then BuildDarkModeHalf(fillRow._rightRegion) end
     y = Looks.BuildNoteSlot(parent, y, TAB, { "texture" })

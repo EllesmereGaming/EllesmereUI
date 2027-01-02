@@ -415,7 +415,8 @@ local KIT_DEBUFF_SIZE, KIT_BUFF_SIZE = 15, 15
 -- the same row) at the kit's Debuff Size and X/Y, which Auto Resize scales
 -- like any other icon. `p` = the profile (or the preview overlay) the view
 -- reads; one table per scaled geometry, its size/offsets refreshed per call.
-function ns.RF_KitViewKeys(p)
+-- sc: the icon scale, where it is not the live one.
+function ns.RF_KitViewKeys(p, sc)
     local g = p and ns.RF_KitGeom(p.partyKitScale)
     if not g then return nil end
     local v = g.view
@@ -428,7 +429,7 @@ function ns.RF_KitViewKeys(p)
         v.dispellableDebuffLocation = "same"
         g.view = v
     end
-    local sc = ns._partyIndicatorScale or 1
+    sc = sc or ns._partyIndicatorScale or 1
     v.debuffSize = (p.partyKitDebuffSize or KIT_DEBUFF_SIZE) * sc
     v.debuffOffsetX = g.auraRow.x + (p.partyKitDebuffX or 0) * sc
     v.debuffOffsetY = g.auraRow.y + (p.partyKitDebuffY or 0) * sc

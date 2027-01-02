@@ -2107,6 +2107,16 @@ local function CreateUnlockFrame()
             if UM.anchorDropdownCatcher then UM.anchorDropdownCatcher:Hide() end
             return
         end
+        -- The Grow Direction menu and an element's cog menu likewise
+        if UM.growDropdownFrame and UM.growDropdownFrame:IsShown() then
+            UM.growDropdownFrame:Hide()
+            UM.growDropdownCatcher:Hide()
+            return
+        end
+        if UM.cogMenu and UM.cogMenu:IsShown() then
+            UM.cogMenu._close()
+            return
+        end
         -- If in width/height/anchor pick mode, cancel it instead of closing
         if UM.pickModeMover and UM.pickMode then
             CancelPickMode()

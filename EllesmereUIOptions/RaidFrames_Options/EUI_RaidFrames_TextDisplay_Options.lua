@@ -402,7 +402,7 @@ function ns.RFO_BuildTextDisplay(W, parent, y, opts)
     local addCfg = { type = "button", text = "+ Add Text", width = 220,
         onClick = function() if addOpen then addOpen() end end,
         disabled = function() return #addOrder == 0 end,
-        disabledTooltip = "Every text is shown." }
+        disabledTooltip = "Every text is shown.", rawTooltip = true }
     cells[#cells + 1] = addCfg
 
     local function Config(c)

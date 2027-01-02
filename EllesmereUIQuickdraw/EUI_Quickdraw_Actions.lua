@@ -635,7 +635,7 @@ ns.ResolveAction = ResolveAction
 --
 -- WHICH cell reaches here is the snippet's answer rather than the live view's
 -- selection; see OnPostClick.
-local function FireInsecure(slot)
+local function FireInsecure(slot, bagsToggled)
     if not slot then return end
     if slot.kind == "battlepet" and slot.guid and C_PetJournal then
         C_PetJournal.SummonPetByGUID(slot.guid)
@@ -659,10 +659,11 @@ local function FireInsecure(slot)
         C_MountJournal.SummonByID(type(id) == "number" and id or 0)
 
     elseif slot.kind == "panel" then
-        -- Only the panels ResolveAction had no micro button for. Out of combat
+        -- The panels ResolveAction had no button for, and Bags. Out of combat
         -- only, which is the game's rule rather than ours: an insecure
         -- ShowUIPanel is refused in a fight, and it refuses it quietly.
-        ns.PanelFire(ns.PanelDef(slot))
+        -- The Bags entry's macro may have toggled the bags already.
+        if not bagsToggled then ns.PanelFire(ns.PanelDef(slot)) end
 
     elseif slot.kind == "spec" or slot.kind == "dynamicspec" then
         local index = SpecIndexFor(slot)

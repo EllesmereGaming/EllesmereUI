@@ -192,7 +192,6 @@ end
 local lastLocationText
 local function UpdateLocation()
     if not locationFrame then return end
-    if InCombatLockdown() then return end
     -- Color before the text dedup so toggles/ruleset changes repaint the same zone.
     local mp = EBS.db and EBS.db.profile.minimap
     if mp and mp.zoneReactiveColor then

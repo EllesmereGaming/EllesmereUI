@@ -250,11 +250,11 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             local bg = popup:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.077, 0.068, 0.058, 1)
             P.brd = EllesmereUI.MakeRoundedBorder(popup, 1, 1, 1, 0.15, bg)
             local titleFs = EllesmereUI.MakeFont(popup, 15, nil, 1, 1, 1, 1)
-            titleFs:SetPoint("TOP", popup, "TOP", 0, -14); titleFs:SetText("Sync From")
+            titleFs:SetPoint("TOP", popup, "TOP", 0, -14); titleFs:SetText(EllesmereUI.L("Sync From"))
             local subFs = EllesmereUI.MakeFont(popup, 11, nil, 1, 1, 1, 0.45)
             subFs:SetPoint("TOP", titleFs, "BOTTOM", 0, -4)
             subFs:SetWidth(DDW); subFs:SetJustifyH("CENTER")
-            subFs:SetText("Choose the spec to copy trinkets, pots, racials & buff presets from")
+            subFs:SetText(EllesmereUI.L("Choose the spec to copy trinkets, pots, racials & buff presets from"))
             local search = CreateFrame("EditBox", nil, popup)
             PP.Size(search, DDW, 26)
             search:SetPoint("TOP", subFs, "BOTTOM", 0, -10)
@@ -264,7 +264,7 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
             local sbg = search:CreateTexture(nil, "BACKGROUND"); sbg:SetAllPoints(); sbg:SetColorTexture(0, 0, 0, 0.4)
             EllesmereUI.MakeRoundedBorder(search, 1, 1, 1, 0.10, sbg)
             local ph = search:CreateFontString(nil, "OVERLAY"); ph:SetFont(FONT_PATH, 11, "")
-            ph:SetTextColor(0.5, 0.5, 0.5, 0.6); ph:SetPoint("LEFT", search, "LEFT", 6, 0); ph:SetText("Search...")
+            ph:SetTextColor(0.5, 0.5, 0.5, 0.6); ph:SetPoint("LEFT", search, "LEFT", 6, 0); ph:SetText(EllesmereUI.L("Search..."))
             search:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
             -- Scrollable, capped list: a long cross-class spec list scrolls
             -- (mousewheel) inside a fixed max height instead of running off the
@@ -3876,15 +3876,72 @@ local function BuildCDMBarsPage(pageName, parent, yOffset)
               BD().showCooldownEdge = v and true or nil
               ns.BuildAllCDMBars(); Refresh()
           end }
+    local function ImmuneBars()
+        local p = DB(); return p and p.cdmBars
+    end
+    local function ImmuneOff()
+        local c = ImmuneBars(); return not (c and c.immuneMarks)
+    end
+    local function SetImmune(key, v)
+        local c = ImmuneBars()
+        if c then c[key] = v end
+        if ns.RefreshImmuneMarks then ns.RefreshImmuneMarks() end
+    end
+    local immuneCfg = { cmpShared=true, type="toggle", text="Show Immune Indicator (global)",
+          tooltip=EllesmereUI.IS_FOREVER
+              and "Marks spells that cannot be cast on your target's creature type, and bleeds, poisons and diseases the type is usually immune to."
+              or "Marks spells that cannot be cast on your target's creature type.",
+          getValue=function() return not ImmuneOff() end,
+          setValue=function(v)
+              SetImmune("immuneMarks", v and true or false)
+              EllesmereUI:RefreshPage()
+          end }
     _, h = W:DualRow(parent, y, strataCfg, edgeCfg);  y = y - h
+    local immuneRgn
     if EllesmereUI.IS_FOREVER then
         _, h = W:DualRow(parent, y, glowCombatCfg, trinketCfg);  y = y - h
+        local immuneRow
+        immuneRow, h = W:DualRow(parent, y, immuneCfg, slashCfg or EllesmereUI.BlankRowCfg());  y = y - h
+        immuneRgn = immuneRow._leftRegion
+    else
+        local immuneRow
+        immuneRow, h = W:DualRow(parent, y, glowCombatCfg, immuneCfg);  y = y - h
+        immuneRgn = immuneRow._rightRegion
         if slashCfg then
             _, h = W:DualRow(parent, y, slashCfg, EllesmereUI.BlankRowCfg());  y = y - h
         end
-    else
-        _, h = W:DualRow(parent, y, glowCombatCfg, slashCfg or EllesmereUI.BlankRowCfg());  y = y - h
     end
+    local immuneRows = {
+        { type="slider", label="Symbol Size", min=20, max=100, step=1,
+          get=function() local c = ImmuneBars(); return (c and c.immuneMarkSize) or 45 end,
+          set=function(v) SetImmune("immuneMarkSize", v) end },
+        { type="slider", label="Dim Strength", min=0, max=90, step=1,
+          get=function() local c = ImmuneBars(); return (c and c.immuneMarkDim) or 20 end,
+          set=function(v) SetImmune("immuneMarkDim", v) end },
+        { type="dropdown", label="Symbol Position",
+          tooltip="None hides the symbols and only dims the icon.",
+          values={ NONE="None", CENTER="Center", TOPLEFT="Top Left", TOPRIGHT="Top Right", BOTTOMLEFT="Bottom Left", BOTTOMRIGHT="Bottom Right" },
+          order={ "NONE", "CENTER", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+          get=function() local c = ImmuneBars(); return (c and c.immuneMarkCorner) or "TOPRIGHT" end,
+          set=function(v) SetImmune("immuneMarkCorner", v) end },
+    }
+    if EllesmereUI.IS_FOREVER then
+        table.insert(immuneRows, 1, { type="toggle", label="Can't Be Cast",
+            tooltip="Dims spells that cannot be cast on your target's creature type, such as Shackle Undead on a Beast.",
+            get=function() local c = ImmuneBars(); return not (c and c.immuneMarkBlocked == false) end,
+            set=function(v) SetImmune("immuneMarkBlocked", v and true or false) end })
+        table.insert(immuneRows, 2, { type="toggle", label="Likely Immune",
+            tooltip="Shows an amber sign on bleeds, poisons and diseases when your target is an Elemental or Mechanical, and on bleeds when it is Undead. Many of them are immune, but not all. Never shown on raid bosses.",
+            get=function() local c = ImmuneBars(); return not (c and c.immuneMarkLikely == false) end,
+            set=function(v) SetImmune("immuneMarkLikely", v and true or false) end })
+    end
+    EllesmereUI.BuildInlineCog(immuneRgn, {
+        title = "Immune Indicator Settings",
+        captureRegion = immuneRgn,
+        disabled = ImmuneOff,
+        disabledTooltip = "Show Immune Indicator (global)",
+        rows = immuneRows,
+    })
     else
     _, h = W:DualRow(parent, y, strataCfg, glowCombatCfg);  y = y - h
     if EllesmereUI.IS_FOREVER then

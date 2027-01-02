@@ -204,8 +204,8 @@ end
 -- label, cmpPre; Compare shows "<prefix>: <item>").
 local DUAL_VALUES = { show = "Show", hide = "Hide", off = "None" }
 local DUAL_ORDER = { "show", "hide", "off" }
--- the menu's box colours: Show in the profile's own colour (A the accent,
--- B the compare colour), Hide in the hide lane's red
+-- the menu's box colors: Show in the profile's own color (A the accent,
+-- B the compare color), Hide in the hide lane's red
 local function DualTint(v, isB)
     if v == "show" then
         local c = isB and EllesmereUI.COMPARE_RGB
@@ -369,6 +369,12 @@ do
     local cogAccs = setmetatable({}, { __mode = "k" })    -- opts -> accessors
     local regionCfg = setmetatable({}, { __mode = "k" })  -- rgn -> { cog, n, cfg }
 
+    -- Emptied as a comparison ends: a value can name its own key, and a weak
+    -- table never frees such an entry.
+    function EllesmereUI.CompareForgetCogs()
+        wipe(cogAccs); wipe(regionCfg)
+    end
+
     local function Fn(f) return type(f) == "function" and f or nil end
 
     local function Build(opts)
@@ -411,7 +417,7 @@ do
             elseif not full then
                 return
             elseif t == "togglecolor" then
-                -- the switch, and its colour while it is on in A or B
+                -- the switch, and its color while it is on in A or B
                 local getT = Fn(row.getToggle) or Fn(row.get)
                 if getT then
                     accs[#accs + 1] = { type = "toggle", text = row.label, cmpPre = title, getValue = getT,
@@ -1510,7 +1516,7 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
             end -- isHeader else
         end
         -- Compare Profiles: one row per element only the other profile has, its
-        -- name in the compare colour and "Only in", Import on hover (CompareExtraRow)
+        -- name in the compare color and "Only in", Import on hover (CompareExtraRow)
         for _, e in ipairs(cmpExtras) do
             local row = AcquireRow("cmpx", MakeTextRow, child)
             row:ClearAllPoints()
@@ -1661,7 +1667,8 @@ function EllesmereUI.BuildVisOptsCBDropdown(parentFrame, ddW, fLevel, items, get
                             hdrHasVisible = true
                         end
                     else
-                        if t == "" or strfind(strlower(r.label), t, 1, true) then
+                        -- (a class-colored name without its color codes)
+                        if t == "" or strfind(strlower((r.label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))), t, 1, true) then
                             -- Show header if this is the first visible child
                             if lastHdr and not hdrHasVisible then
                                 lastHdr:Show()
